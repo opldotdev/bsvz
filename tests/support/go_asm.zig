@@ -3,7 +3,7 @@ const bsvz = @import("bsvz");
 
 const Opcode = bsvz.script.opcode.Opcode;
 
-pub fn appendPushData(bytes: *std.ArrayListUnmanaged(u8), allocator: std.mem.Allocator, data: []const u8) !void {
+pub fn appendPushData(bytes: *std.ArrayList(u8), allocator: std.mem.Allocator, data: []const u8) !void {
     if (data.len == 0) {
         try bytes.append(allocator, 0x00);
         return;
@@ -26,7 +26,7 @@ pub fn appendPushData(bytes: *std.ArrayListUnmanaged(u8), allocator: std.mem.All
     try bytes.appendSlice(allocator, data);
 }
 
-pub fn appendIntegerToken(bytes: *std.ArrayListUnmanaged(u8), allocator: std.mem.Allocator, value: i64) !void {
+pub fn appendIntegerToken(bytes: *std.ArrayList(u8), allocator: std.mem.Allocator, value: i64) !void {
     if (value == 0) {
         try bytes.append(allocator, @intFromEnum(Opcode.OP_0));
         return;
@@ -44,7 +44,7 @@ pub fn appendIntegerToken(bytes: *std.ArrayListUnmanaged(u8), allocator: std.mem
     try appendPushData(bytes, allocator, encoded);
 }
 
-pub fn appendOpcodeToken(bytes: *std.ArrayListUnmanaged(u8), allocator: std.mem.Allocator, token: []const u8) !void {
+pub fn appendOpcodeToken(bytes: *std.ArrayList(u8), allocator: std.mem.Allocator, token: []const u8) !void {
     if (std.mem.eql(u8, token, "2MUL")) {
         try bytes.append(allocator, 0x8d);
         return;
@@ -61,7 +61,7 @@ pub fn appendOpcodeToken(bytes: *std.ArrayListUnmanaged(u8), allocator: std.mem.
 }
 
 pub fn assembleScript(allocator: std.mem.Allocator, script_asm: []const u8) ![]u8 {
-    var bytes: std.ArrayListUnmanaged(u8) = .empty;
+    var bytes: std.ArrayList(u8) = .empty;
     defer bytes.deinit(allocator);
 
     var index: usize = 0;

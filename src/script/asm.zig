@@ -89,7 +89,7 @@ fn readOp(script: []const u8, pos: *usize) ?struct { op: u8, data: []const u8 } 
 pub fn toAsmAlloc(allocator: std.mem.Allocator, script: Script) Error![]const u8 {
     if (script.bytes.len == 0) return allocator.alloc(u8, 0);
 
-    var parts: std.ArrayListUnmanaged([]const u8) = .empty;
+    var parts: std.ArrayList([]const u8) = .empty;
     defer {
         for (parts.items) |p| allocator.free(p);
         parts.deinit(allocator);
@@ -139,7 +139,7 @@ fn tokenToOpcodeByte(tok: []const u8) ?u8 {
 pub fn fromAsmAlloc(allocator: std.mem.Allocator, str: []const u8) Error![]u8 {
     if (str.len == 0) return allocator.alloc(u8, 0);
 
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var out: std.ArrayList(u8) = .empty;
     errdefer out.deinit(allocator);
 
     var it = std.mem.tokenizeScalar(u8, str, ' ');

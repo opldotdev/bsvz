@@ -39,7 +39,7 @@ fn hashOpcode(kind: Kind) ?opcode {
 
 /// Locking script bytes: stack-split R from sig, optional hash, compare to `value`, `OP_CHECKSIG`.
 pub fn encodeLock(a: std.mem.Allocator, kind: Kind, value: []const u8) ![]u8 {
-    var buf: std.ArrayListUnmanaged(u8) = .empty;
+    var buf: std.ArrayList(u8) = .empty;
     errdefer buf.deinit(a);
     try buf.appendSlice(a, &stack_split_prefix);
     if (hashOpcode(kind)) |hop| {

@@ -103,7 +103,7 @@ pub fn validate(script: Script) Error!void {
 }
 
 pub fn parseAlloc(allocator: std.mem.Allocator, script: Script) Error![]chunk.ScriptChunk {
-    var chunks: std.ArrayListUnmanaged(chunk.ScriptChunk) = .empty;
+    var chunks: std.ArrayList(chunk.ScriptChunk) = .empty;
     errdefer chunks.deinit(allocator);
     try chunks.ensureTotalCapacityPrecise(allocator, try countChunks(script));
 

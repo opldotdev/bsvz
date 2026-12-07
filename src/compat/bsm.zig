@@ -10,7 +10,7 @@ pub const Error = error{
     AddressMismatch,
 };
 
-fn appendPayload(list: *std.ArrayListUnmanaged(u8), allocator: std.mem.Allocator, message: []const u8) !void {
+fn appendPayload(list: *std.ArrayList(u8), allocator: std.mem.Allocator, message: []const u8) !void {
     var vi_buf: [9]u8 = undefined;
     const hlen = try primitives.varint.VarInt.encodeInto(&vi_buf, h_bsv.len);
     try list.appendSlice(allocator, vi_buf[0..hlen]);
@@ -22,7 +22,7 @@ fn appendPayload(list: *std.ArrayListUnmanaged(u8), allocator: std.mem.Allocator
 
 /// Double-SHA256 of the BSM-prefixed payload (`VarInt(len) || prefix || VarInt(len) || message`).
 pub fn messageDigestAlloc(allocator: std.mem.Allocator, message: []const u8) ![32]u8 {
-    var list: std.ArrayListUnmanaged(u8) = .empty;
+    var list: std.ArrayList(u8) = .empty;
     errdefer list.deinit(allocator);
     try appendPayload(&list, allocator, message);
     const owned = try list.toOwnedSlice(allocator);

@@ -72,7 +72,7 @@ pub fn runCase(allocator: std.mem.Allocator, case: Case) !void {
 }
 
 fn decodeScriptHex(allocator: std.mem.Allocator, text: []const u8) ![]u8 {
-    var normalized: std.ArrayListUnmanaged(u8) = .empty;
+    var normalized: std.ArrayList(u8) = .empty;
     defer normalized.deinit(allocator);
 
     var index: usize = 0;

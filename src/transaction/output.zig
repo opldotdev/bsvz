@@ -169,7 +169,7 @@ test "output hashAll matches concatenated serialized bytes hash" {
         },
     };
 
-    var bytes_: std.ArrayListUnmanaged(u8) = .empty;
+    var bytes_: std.ArrayList(u8) = .empty;
     defer bytes_.deinit(allocator);
     for (outputs) |output| {
         const start = bytes_.items.len;

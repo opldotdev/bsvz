@@ -70,7 +70,7 @@ pub fn electrumEncryptAlloc(
     const cipher = try aescbc.aesCbcEncrypt(allocator, message, key_e, iv, false);
     defer allocator.free(cipher);
 
-    var prefix: std.ArrayListUnmanaged(u8) = .empty;
+    var prefix: std.ArrayList(u8) = .empty;
     defer prefix.deinit(allocator);
     try prefix.appendSlice(allocator, magic);
     if (!no_key) {

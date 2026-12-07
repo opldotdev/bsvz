@@ -32,7 +32,7 @@ fn scriptHexForPushesAndOps(
     pushes: []const []const u8,
     ops: []const u8,
 ) ![]u8 {
-    var bytes: std.ArrayListUnmanaged(u8) = .empty;
+    var bytes: std.ArrayList(u8) = .empty;
     defer bytes.deinit(allocator);
 
     for (pushes) |push| {
@@ -68,7 +68,7 @@ fn scriptHexWithOpsPushOps(
     push_data: []const u8,
     suffix_ops: []const bsvz.script.opcode.Opcode,
 ) ![]u8 {
-    var bytes: std.ArrayListUnmanaged(u8) = .empty;
+    var bytes: std.ArrayList(u8) = .empty;
     defer bytes.deinit(allocator);
 
     for (prefix_ops) |op| {
@@ -88,7 +88,7 @@ fn scriptHexWithOpsPushdata1Ops(
     push_data: []const u8,
     suffix_ops: []const bsvz.script.opcode.Opcode,
 ) ![]u8 {
-    var bytes: std.ArrayListUnmanaged(u8) = .empty;
+    var bytes: std.ArrayList(u8) = .empty;
     defer bytes.deinit(allocator);
 
     for (prefix_ops) |op| {
