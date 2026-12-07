@@ -33,6 +33,7 @@ Crypto, keys, script, transactions, SPV, BEEF, and broadcast. 27 BRC standards c
 - `script`: ScriptNum, parser/chunks, full modern BSV opcode surface plus legacy/reference semantics, execution engine, transaction-aware CHECKSIG/CHECKMULTISIG, configurable policy enforcement, ASM encode/decode, script builder (appendPushData/appendOpcodes), type detection (isP2PKH/isP2PK/isData/isMultiSigOut), templates (P2PKH, OP_RETURN, PushDrop, R-puzzle, OP_TRUE, Push TX), script clone/ownership
 - `spv`: MerklePath parse/serialize/computeRoot/combine/verify, MerkleTreeParent, ancestor traversal, BEEF verification, pluggable chain tracker interface
 - `message`: BRC-77 signed messages (sign/verify) and BRC-78 encrypted messages (encrypt/decrypt)
+- `auth`: BRC-52 certificates (the signed serialization, verification against the certifier, field encryption)
 - `broadcast`: WhatsOnChain, TAAL, and Arc HTTP broadcast clients
 
 **Script interpreter test corpus:**
@@ -85,6 +86,7 @@ exe.root_module.addImport("bsvz", bsvz.module("bsvz"));
 | `bsvz.transaction.fees` | Fee calculation, change distribution, total input/output satoshis |
 | `bsvz.transaction.fee_model` | Pluggable fee models (satoshis-per-kilobyte) |
 | `bsvz.message` | BRC-77 portable signed messages (`signed`); BRC-78 portable encrypted messages (`encrypted`) |
+| `bsvz.auth` | BRC-52 identity certificates (`certificates`): serialization, verification, field cipher |
 | `bsvz.compat` | P2PKH address, WIF encode/decode, Bitcoin Signed Message, ECIES |
 | `bsvz.spv` | MerklePath, MerkleTreeParent, BlockHeader, SPV and BEEF verification |
 | `bsvz.broadcast` | WhatsOnChain, TAAL, Arc HTTP broadcast clients |
@@ -120,6 +122,7 @@ exe.root_module.addImport("bsvz", bsvz.module("bsvz"));
 | BRC&#8209;43 | [Security Levels, Protocol IDs, Key IDs](https://bsv.brc.dev/key-derivation/0043) | `primitives.brc43`, `primitives.ec` (`deriveChild`) |
 | BRC&#8209;47 | [Bare Multi-Signature](https://bsv.brc.dev/scripts/0047) | `script` |
 | BRC&#8209;48 | [Pay to Push Drop](https://bsv.brc.dev/scripts/0048) | `script.templates.pushdrop` |
+| BRC&#8209;52 | [Identity Certificates](https://bsv.brc.dev/peer-to-peer/0052) | `auth.certificates` |
 | BRC&#8209;61 | [Compound Merkle Path Format](https://bsv.brc.dev/transactions/0061) | `spv.MerklePath` |
 | BRC&#8209;62 | [BEEF Transactions](https://bsv.brc.dev/transactions/0062) | `transaction.beef` |
 | BRC&#8209;67 | [Simplified Payment Verification](https://bsv.brc.dev/transactions/0067) | `spv` |
