@@ -14,6 +14,14 @@ jobs:
         zig: ["0.16.0", "master"]
     steps:
       - uses: actions/checkout@v5
+      # The Go script corpus suites read ../go-sdk/script/interpreter/data/script_tests.json.
+      # Pinned to go-sdk v1.7.1, the corpus the row accounting was written against;
+      # v1.7.2 added 50 rows to the file.
+      - name: Fetch go-sdk script corpus (v1.7.1)
+        run: |
+          git init -q ../go-sdk
+          git -C ../go-sdk fetch -q --depth 1 https://github.com/bsv-blockchain/go-sdk f12ad4dadca392833290e9c50a5d50381d28848c
+          git -C ../go-sdk checkout -q FETCH_HEAD
       - uses: mlugg/setup-zig@v2
         with:
           version: ${{ matrix.zig }}
