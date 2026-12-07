@@ -118,7 +118,7 @@ fn formatLegacyPreimage(
     const normalized_subscript = try stripCodeSeparators(allocator, subscript.bytes);
     defer allocator.free(normalized_subscript);
 
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var out: std.ArrayList(u8) = .empty;
     defer out.deinit(allocator);
 
     var int_buf_4: [4]u8 = undefined;
@@ -371,13 +371,13 @@ fn legacySingleBugBytes() [32]u8 {
     return bytes;
 }
 
-fn appendVarInt(list: *std.ArrayListUnmanaged(u8), value: usize, allocator: std.mem.Allocator) !void {
+fn appendVarInt(list: *std.ArrayList(u8), value: usize, allocator: std.mem.Allocator) !void {
     var buf: [9]u8 = undefined;
     const len = try primitives.varint.VarInt.encodeInto(&buf, value);
     try list.appendSlice(allocator, buf[0..len]);
 }
 
-fn appendLegacyInput(list: *std.ArrayListUnmanaged(u8), allocator: std.mem.Allocator, input: @import("input.zig").Input, script_bytes: []const u8, sequence: u32) !void {
+fn appendLegacyInput(list: *std.ArrayList(u8), allocator: std.mem.Allocator, input: @import("input.zig").Input, script_bytes: []const u8, sequence: u32) !void {
     try list.appendSlice(allocator, &input.previous_outpoint.txid.bytes);
 
     var int_buf_4: [4]u8 = undefined;
@@ -391,7 +391,7 @@ fn appendLegacyInput(list: *std.ArrayListUnmanaged(u8), allocator: std.mem.Alloc
     try list.appendSlice(allocator, &int_buf_4);
 }
 
-fn appendLegacyOutput(list: *std.ArrayListUnmanaged(u8), allocator: std.mem.Allocator, output: Output) !void {
+fn appendLegacyOutput(list: *std.ArrayList(u8), allocator: std.mem.Allocator, output: Output) !void {
     var int_buf_8: [8]u8 = undefined;
     std.mem.writeInt(i64, &int_buf_8, output.satoshis, .little);
     try list.appendSlice(allocator, &int_buf_8);
@@ -399,14 +399,14 @@ fn appendLegacyOutput(list: *std.ArrayListUnmanaged(u8), allocator: std.mem.Allo
     try list.appendSlice(allocator, output.locking_script.bytes);
 }
 
-fn appendLegacySinglePlaceholderOutput(list: *std.ArrayListUnmanaged(u8), allocator: std.mem.Allocator) !void {
+fn appendLegacySinglePlaceholderOutput(list: *std.ArrayList(u8), allocator: std.mem.Allocator) !void {
     const satoshis = @as([8]u8, @splat(0xff));
     try list.appendSlice(allocator, &satoshis);
     try list.append(allocator, 0x00);
 }
 
 fn stripCodeSeparators(allocator: std.mem.Allocator, script_bytes: []const u8) ![]u8 {
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var out: std.ArrayList(u8) = .empty;
     defer out.deinit(allocator);
 
     var cursor: usize = 0;

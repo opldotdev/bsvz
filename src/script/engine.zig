@@ -1501,7 +1501,7 @@ fn buildScriptCode(
 }
 
 fn stripCodeSeparatorsAlloc(allocator: std.mem.Allocator, script_bytes: []const u8) Error![]u8 {
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var out: std.ArrayList(u8) = .empty;
     defer out.deinit(allocator);
 
     var cursor: usize = 0;
@@ -1559,7 +1559,7 @@ fn stripCodeSeparatorsAlloc(allocator: std.mem.Allocator, script_bytes: []const 
 }
 
 fn encodePushDataElement(allocator: std.mem.Allocator, data: []const u8) Error![]u8 {
-    var bytes: std.ArrayListUnmanaged(u8) = .empty;
+    var bytes: std.ArrayList(u8) = .empty;
     defer bytes.deinit(allocator);
 
     if (data.len == 0) {
@@ -1593,7 +1593,7 @@ fn findAndDeletePushData(
     script_bytes: []const u8,
     target_push: []const u8,
 ) Error![]u8 {
-    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var out: std.ArrayList(u8) = .empty;
     defer out.deinit(allocator);
 
     var cursor: usize = 0;
@@ -1645,7 +1645,7 @@ fn buildMultisigUnlockingScript(
     signatures: []const crypto.TxSignature,
 ) !Script {
     var total_len: usize = 1;
-    var encoded_sigs: std.ArrayListUnmanaged([]u8) = .empty;
+    var encoded_sigs: std.ArrayList([]u8) = .empty;
     defer {
         for (encoded_sigs.items) |encoded| allocator.free(encoded);
         encoded_sigs.deinit(allocator);
@@ -1678,7 +1678,7 @@ fn buildChecksigUnlockingScript(
     signatures: []const crypto.TxSignature,
 ) !Script {
     var total_len: usize = 0;
-    var encoded_sigs: std.ArrayListUnmanaged([]u8) = .empty;
+    var encoded_sigs: std.ArrayList([]u8) = .empty;
     defer {
         for (encoded_sigs.items) |encoded| allocator.free(encoded);
         encoded_sigs.deinit(allocator);
@@ -1757,7 +1757,7 @@ test "engine executes arithmetic over script numbers larger than i64" {
     const expected_push = try encodePushDataElement(allocator, expected);
     defer allocator.free(expected_push);
 
-    var script_bytes: std.ArrayListUnmanaged(u8) = .empty;
+    var script_bytes: std.ArrayList(u8) = .empty;
     defer script_bytes.deinit(allocator);
     try script_bytes.appendSlice(allocator, left_push);
     try script_bytes.appendSlice(allocator, right_push);
@@ -1809,7 +1809,7 @@ test "engine matches exact empty-input hash opcode vectors" {
         const expected_push = try encodePushDataElement(allocator, case.expected);
         defer allocator.free(expected_push);
 
-        var script_bytes: std.ArrayListUnmanaged(u8) = .empty;
+        var script_bytes: std.ArrayList(u8) = .empty;
         defer script_bytes.deinit(allocator);
         try script_bytes.append(allocator, @intFromEnum(opcode.Opcode.OP_0));
         try script_bytes.append(allocator, @intFromEnum(case.op));
@@ -1889,7 +1889,7 @@ test "engine matches go-sdk OP_LSHIFT vectors" {
         const shift_push = try encodePushDataElement(allocator, shift_encoded);
         defer allocator.free(shift_push);
 
-        var script_bytes: std.ArrayListUnmanaged(u8) = .empty;
+        var script_bytes: std.ArrayList(u8) = .empty;
         defer script_bytes.deinit(allocator);
         try script_bytes.appendSlice(allocator, initial_push);
         try script_bytes.appendSlice(allocator, shift_push);
@@ -1952,7 +1952,7 @@ test "engine matches go-sdk OP_RSHIFT vectors" {
         const shift_push = try encodePushDataElement(allocator, shift_encoded);
         defer allocator.free(shift_push);
 
-        var script_bytes: std.ArrayListUnmanaged(u8) = .empty;
+        var script_bytes: std.ArrayList(u8) = .empty;
         defer script_bytes.deinit(allocator);
         try script_bytes.appendSlice(allocator, initial_push);
         try script_bytes.appendSlice(allocator, shift_push);
@@ -2173,7 +2173,7 @@ test "engine supports altstack and deep stack access opcodes" {
 
 fn appendEncodedPushForTest(
     allocator: std.mem.Allocator,
-    bytes: *std.ArrayListUnmanaged(u8),
+    bytes: *std.ArrayList(u8),
     item: []const u8,
 ) !void {
     const push = try encodePushDataElement(allocator, item);
@@ -2189,7 +2189,7 @@ fn encodeScriptNumBytesForTest(allocator: std.mem.Allocator, value: i128) ![]u8 
 
 fn appendScriptNumPushForTest(
     allocator: std.mem.Allocator,
-    bytes: *std.ArrayListUnmanaged(u8),
+    bytes: *std.ArrayList(u8),
     value: i128,
 ) !void {
     const encoded = try encodeScriptNumBytesForTest(allocator, value);
@@ -2357,7 +2357,7 @@ test "engine stack copy and permutation opcodes preserve exact byte order" {
     };
 
     for (cases) |case| {
-        var script_bytes: std.ArrayListUnmanaged(u8) = .empty;
+        var script_bytes: std.ArrayList(u8) = .empty;
         defer script_bytes.deinit(allocator);
 
         for (case.initial) |item| {
@@ -2411,7 +2411,7 @@ test "engine stack opcodes fail at the exact underflow boundary" {
     };
 
     for (cases) |case| {
-        var script_bytes: std.ArrayListUnmanaged(u8) = .empty;
+        var script_bytes: std.ArrayList(u8) = .empty;
         defer script_bytes.deinit(allocator);
 
         for (case.initial) |item| {
@@ -2732,7 +2732,7 @@ test "engine checkmultisig errors on the first checked malformed signature under
     const valid_sig_bytes = try sig_a.toChecksigFormat(allocator);
     defer allocator.free(valid_sig_bytes);
 
-    var unlocking_bytes: std.ArrayListUnmanaged(u8) = .empty;
+    var unlocking_bytes: std.ArrayList(u8) = .empty;
     defer unlocking_bytes.deinit(allocator);
     try unlocking_bytes.append(allocator, @intFromEnum(opcode.Opcode.OP_1));
     const valid_push = try encodePushDataElement(allocator, valid_sig_bytes);
@@ -2799,7 +2799,7 @@ test "engine checkmultisig not turns a malformed signature into true without der
 
     const invalid_sig_bytes = [_]u8{@intCast(@import("../transaction/templates/p2pkh_spend.zig").default_scope)};
 
-    var unlocking_bytes: std.ArrayListUnmanaged(u8) = .empty;
+    var unlocking_bytes: std.ArrayList(u8) = .empty;
     defer unlocking_bytes.deinit(allocator);
     try unlocking_bytes.append(allocator, @intFromEnum(opcode.Opcode.OP_1));
     const invalid_push = try encodePushDataElement(allocator, &invalid_sig_bytes);
@@ -2938,7 +2938,7 @@ test "engine checkmultisig treats a malformed signature as false without dersig"
 
     const invalid_sig_bytes = [_]u8{@intCast(@import("../transaction/templates/p2pkh_spend.zig").default_scope)};
 
-    var unlocking_bytes: std.ArrayListUnmanaged(u8) = .empty;
+    var unlocking_bytes: std.ArrayList(u8) = .empty;
     defer unlocking_bytes.deinit(allocator);
     try unlocking_bytes.append(allocator, @intFromEnum(opcode.Opcode.OP_1));
     const invalid_push = try encodePushDataElement(allocator, &invalid_sig_bytes);
@@ -3230,7 +3230,7 @@ test "engine checkmultisig rejects illegal forkid under legacy strict policy" {
     const checksig_bytes = try tx_signature.toChecksigFormat(allocator);
     defer allocator.free(checksig_bytes);
 
-    var unlocking_bytes: std.ArrayListUnmanaged(u8) = .empty;
+    var unlocking_bytes: std.ArrayList(u8) = .empty;
     defer unlocking_bytes.deinit(allocator);
     try unlocking_bytes.append(allocator, @intFromEnum(opcode.Opcode.OP_0));
     const sig_push = try encodePushDataElement(allocator, checksig_bytes);
@@ -3295,7 +3295,7 @@ test "engine checkmultisig not accepts a forkid signature when forkid mode is en
 
     const forkid_invalid_signature = [_]u8{ 0x30, 0x06, 0x02, 0x01, 0x01, 0x02, 0x01, 0x01, 0x41 };
 
-    var unlocking_bytes: std.ArrayListUnmanaged(u8) = .empty;
+    var unlocking_bytes: std.ArrayList(u8) = .empty;
     defer unlocking_bytes.deinit(allocator);
     try unlocking_bytes.append(allocator, @intFromEnum(opcode.Opcode.OP_0));
     const sig_push = try encodePushDataElement(allocator, &forkid_invalid_signature);
@@ -3390,7 +3390,7 @@ test "engine checkmultisig surfaces malformed signature before ordinary 2-of-3 f
     defer allocator.free(invalid_sig_bytes);
     invalid_sig_bytes[0] = 0x31;
 
-    var unlocking_bytes: std.ArrayListUnmanaged(u8) = .empty;
+    var unlocking_bytes: std.ArrayList(u8) = .empty;
     defer unlocking_bytes.deinit(allocator);
     try unlocking_bytes.append(allocator, @intFromEnum(opcode.Opcode.OP_0));
     const valid_push = try encodePushDataElement(allocator, valid_sig_bytes);
@@ -3465,7 +3465,7 @@ test "engine legacy checksig removes pushed signature copies from script code wh
     const checksig_push = try encodePushDataElement(allocator, checksig_bytes);
     defer allocator.free(checksig_push);
 
-    var locking_bytes: std.ArrayListUnmanaged(u8) = .empty;
+    var locking_bytes: std.ArrayList(u8) = .empty;
     defer locking_bytes.deinit(allocator);
     try locking_bytes.appendSlice(allocator, checksig_push);
     try locking_bytes.append(allocator, @intFromEnum(opcode.Opcode.OP_DROP));
@@ -3542,7 +3542,7 @@ test "engine enforces NULLDUMMY for checkmultisig when enabled" {
     const checksig_bytes = try tx_signature.toChecksigFormat(allocator);
     defer allocator.free(checksig_bytes);
 
-    var unlocking_bytes: std.ArrayListUnmanaged(u8) = .empty;
+    var unlocking_bytes: std.ArrayList(u8) = .empty;
     defer unlocking_bytes.deinit(allocator);
     try unlocking_bytes.append(allocator, @intFromEnum(opcode.Opcode.OP_1));
     const sig_push = try encodePushDataElement(allocator, checksig_bytes);
@@ -3622,7 +3622,7 @@ test "engine multisig nullfail only trips on non-empty failing signatures" {
     const checksig_bytes = try tx_signature.toChecksigFormat(allocator);
     defer allocator.free(checksig_bytes);
 
-    var failing_unlocking_bytes: std.ArrayListUnmanaged(u8) = .empty;
+    var failing_unlocking_bytes: std.ArrayList(u8) = .empty;
     defer failing_unlocking_bytes.deinit(allocator);
     try failing_unlocking_bytes.append(allocator, @intFromEnum(opcode.Opcode.OP_0));
     const sig_push = try encodePushDataElement(allocator, checksig_bytes);
@@ -3712,7 +3712,7 @@ test "engine multisig nullfail scans later signatures after checkmultisig-not fa
 
     const der_like_invalid_signature = [_]u8{ 0x30, 0x06, 0x02, 0x01, 0x01, 0x02, 0x01, 0x01, 0x01 };
 
-    var unlocking_bytes: std.ArrayListUnmanaged(u8) = .empty;
+    var unlocking_bytes: std.ArrayList(u8) = .empty;
     defer unlocking_bytes.deinit(allocator);
     try unlocking_bytes.append(allocator, @intFromEnum(opcode.Opcode.OP_0));
     try unlocking_bytes.append(allocator, @intFromEnum(opcode.Opcode.OP_0));
@@ -3870,7 +3870,7 @@ test "engine multisig nulldummy takes precedence over nullfail" {
     const checksig_bytes = try tx_signature.toChecksigFormat(allocator);
     defer allocator.free(checksig_bytes);
 
-    var unlocking_bytes: std.ArrayListUnmanaged(u8) = .empty;
+    var unlocking_bytes: std.ArrayList(u8) = .empty;
     defer unlocking_bytes.deinit(allocator);
     try unlocking_bytes.append(allocator, @intFromEnum(opcode.Opcode.OP_1));
     const sig_push = try encodePushDataElement(allocator, checksig_bytes);
@@ -4005,7 +4005,7 @@ test "engine checkmultisig not reports nullfail before false but after nulldummy
         @intCast(@import("../transaction/templates/p2pkh_spend.zig").default_scope),
     };
 
-    var unlocking_bytes: std.ArrayListUnmanaged(u8) = .empty;
+    var unlocking_bytes: std.ArrayList(u8) = .empty;
     defer unlocking_bytes.deinit(allocator);
     try unlocking_bytes.append(allocator, @intFromEnum(opcode.Opcode.OP_1));
     const malformed_push = try encodePushDataElement(allocator, &nonempty_invalid_signature);
@@ -4042,7 +4042,7 @@ test "engine checkmultisig not reports nullfail before false but after nulldummy
 test "engine allows more than 20 multisig pubkeys after genesis" {
     const allocator = std.testing.allocator;
 
-    var script_bytes: std.ArrayListUnmanaged(u8) = .empty;
+    var script_bytes: std.ArrayList(u8) = .empty;
     defer script_bytes.deinit(allocator);
 
     try script_bytes.append(allocator, @intFromEnum(opcode.Opcode.OP_0));
@@ -4225,7 +4225,7 @@ test "engine surfaces malformed control flow and bounds errors" {
 test "engine byte and splice ops preserve exact boundary semantics" {
     const allocator = std.testing.allocator;
 
-    var cat_script: std.ArrayListUnmanaged(u8) = .empty;
+    var cat_script: std.ArrayList(u8) = .empty;
     defer cat_script.deinit(allocator);
     try appendEncodedPushForTest(allocator, &cat_script, "ab");
     try appendEncodedPushForTest(allocator, &cat_script, "cd");
@@ -4235,7 +4235,7 @@ test "engine byte and splice ops preserve exact boundary semantics" {
     defer cat_state.deinit(allocator);
     try expectExactStackItems(cat_state.stack.items, &.{"abcd"});
 
-    var split_at_zero_script: std.ArrayListUnmanaged(u8) = .empty;
+    var split_at_zero_script: std.ArrayList(u8) = .empty;
     defer split_at_zero_script.deinit(allocator);
     try appendEncodedPushForTest(allocator, &split_at_zero_script, "abc");
     try split_at_zero_script.append(allocator, @intFromEnum(opcode.Opcode.OP_0));
@@ -4245,7 +4245,7 @@ test "engine byte and splice ops preserve exact boundary semantics" {
     defer split_at_zero_state.deinit(allocator);
     try expectExactStackItems(split_at_zero_state.stack.items, &.{ "", "abc" });
 
-    var split_at_len_script: std.ArrayListUnmanaged(u8) = .empty;
+    var split_at_len_script: std.ArrayList(u8) = .empty;
     defer split_at_len_script.deinit(allocator);
     try appendEncodedPushForTest(allocator, &split_at_len_script, "abc");
     try split_at_len_script.append(allocator, @intFromEnum(opcode.Opcode.OP_3));
@@ -4272,7 +4272,7 @@ test "engine numeric ops keep division modulo and range semantics exact" {
     };
 
     for (div_cases) |case| {
-        var script_bytes: std.ArrayListUnmanaged(u8) = .empty;
+        var script_bytes: std.ArrayList(u8) = .empty;
         defer script_bytes.deinit(allocator);
         try appendScriptNumPushForTest(allocator, &script_bytes, case.left);
         try appendScriptNumPushForTest(allocator, &script_bytes, case.right);
@@ -4298,7 +4298,7 @@ test "engine numeric ops keep division modulo and range semantics exact" {
     };
 
     for (mod_cases) |case| {
-        var script_bytes: std.ArrayListUnmanaged(u8) = .empty;
+        var script_bytes: std.ArrayList(u8) = .empty;
         defer script_bytes.deinit(allocator);
         try appendScriptNumPushForTest(allocator, &script_bytes, case.left);
         try appendScriptNumPushForTest(allocator, &script_bytes, case.right);
@@ -4311,7 +4311,7 @@ test "engine numeric ops keep division modulo and range semantics exact" {
         try expectExactStackItems(state.stack.items, &.{expected});
     }
 
-    var min_script: std.ArrayListUnmanaged(u8) = .empty;
+    var min_script: std.ArrayList(u8) = .empty;
     defer min_script.deinit(allocator);
     try appendScriptNumPushForTest(allocator, &min_script, -5);
     try appendScriptNumPushForTest(allocator, &min_script, 2);
@@ -4322,7 +4322,7 @@ test "engine numeric ops keep division modulo and range semantics exact" {
     defer allocator.free(min_expected);
     try expectExactStackItems(min_state.stack.items, &.{min_expected});
 
-    var max_script: std.ArrayListUnmanaged(u8) = .empty;
+    var max_script: std.ArrayList(u8) = .empty;
     defer max_script.deinit(allocator);
     try appendScriptNumPushForTest(allocator, &max_script, -5);
     try appendScriptNumPushForTest(allocator, &max_script, 2);
@@ -4333,7 +4333,7 @@ test "engine numeric ops keep division modulo and range semantics exact" {
     defer allocator.free(max_expected);
     try expectExactStackItems(max_state.stack.items, &.{max_expected});
 
-    var within_inclusive_lower: std.ArrayListUnmanaged(u8) = .empty;
+    var within_inclusive_lower: std.ArrayList(u8) = .empty;
     defer within_inclusive_lower.deinit(allocator);
     try appendScriptNumPushForTest(allocator, &within_inclusive_lower, 3);
     try appendScriptNumPushForTest(allocator, &within_inclusive_lower, 3);
@@ -4343,7 +4343,7 @@ test "engine numeric ops keep division modulo and range semantics exact" {
     defer within_inclusive_lower_state.deinit(allocator);
     try expectExactStackItems(within_inclusive_lower_state.stack.items, &.{&[_]u8{0x01}});
 
-    var within_exclusive_upper: std.ArrayListUnmanaged(u8) = .empty;
+    var within_exclusive_upper: std.ArrayList(u8) = .empty;
     defer within_exclusive_upper.deinit(allocator);
     try appendScriptNumPushForTest(allocator, &within_exclusive_upper, 5);
     try appendScriptNumPushForTest(allocator, &within_exclusive_upper, 3);
@@ -5527,7 +5527,7 @@ test "engine checkmultisig not enforces low-S policy" {
     const checksig_bytes = try high_s_signature.toChecksigFormat(allocator);
     defer allocator.free(checksig_bytes);
 
-    var unlocking_bytes: std.ArrayListUnmanaged(u8) = .empty;
+    var unlocking_bytes: std.ArrayList(u8) = .empty;
     defer unlocking_bytes.deinit(allocator);
     try unlocking_bytes.append(allocator, @intFromEnum(opcode.Opcode.OP_0));
     const sig_push = try encodePushDataElement(allocator, checksig_bytes);

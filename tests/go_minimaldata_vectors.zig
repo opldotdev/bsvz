@@ -452,7 +452,7 @@ test "go direct script rows: minimaldata push form boundaries" {
     const push256 = try builders.repeatedHexByte(allocator, 256, 0x11);
     defer allocator.free(push256);
 
-    var row1245_bytes: std.ArrayListUnmanaged(u8) = .empty;
+    var row1245_bytes: std.ArrayList(u8) = .empty;
     defer row1245_bytes.deinit(allocator);
     try row1245_bytes.append(allocator, @intFromEnum(bsvz.script.opcode.Opcode.OP_PUSHDATA1));
     try row1245_bytes.append(allocator, 0x48);
@@ -464,7 +464,7 @@ test "go direct script rows: minimaldata push form boundaries" {
     const row1245_hex = try builders.scriptHexFromBytes(allocator, row1245_bytes.items);
     defer allocator.free(row1245_hex);
 
-    var row1246_bytes: std.ArrayListUnmanaged(u8) = .empty;
+    var row1246_bytes: std.ArrayList(u8) = .empty;
     defer row1246_bytes.deinit(allocator);
     try row1246_bytes.append(allocator, @intFromEnum(bsvz.script.opcode.Opcode.OP_PUSHDATA2));
     try row1246_bytes.appendSlice(allocator, &[_]u8{ 0xff, 0x00 });
@@ -476,7 +476,7 @@ test "go direct script rows: minimaldata push form boundaries" {
     const row1246_hex = try builders.scriptHexFromBytes(allocator, row1246_bytes.items);
     defer allocator.free(row1246_hex);
 
-    var row1247_bytes: std.ArrayListUnmanaged(u8) = .empty;
+    var row1247_bytes: std.ArrayList(u8) = .empty;
     defer row1247_bytes.deinit(allocator);
     try row1247_bytes.append(allocator, @intFromEnum(bsvz.script.opcode.Opcode.OP_PUSHDATA4));
     try row1247_bytes.appendSlice(allocator, &[_]u8{ 0x00, 0x01, 0x00, 0x00 });

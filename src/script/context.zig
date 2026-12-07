@@ -217,7 +217,7 @@ pub const TraceStep = struct {
 };
 
 pub const ExecutionTrace = struct {
-    steps: std.ArrayListUnmanaged(TraceStep) = .empty,
+    steps: std.ArrayList(TraceStep) = .empty,
 
     pub fn deinit(self: *ExecutionTrace, allocator: std.mem.Allocator) void {
         for (self.steps.items) |*step| step.deinit(allocator);
@@ -264,10 +264,10 @@ pub const ExecutionTrace = struct {
 };
 
 pub const ExecutionState = struct {
-    stack: std.ArrayListUnmanaged([]u8) = .empty,
-    alt_stack: std.ArrayListUnmanaged([]u8) = .empty,
-    condition_stack: std.ArrayListUnmanaged(bool) = .empty,
-    else_seen_stack: std.ArrayListUnmanaged(bool) = .empty,
+    stack: std.ArrayList([]u8) = .empty,
+    alt_stack: std.ArrayList([]u8) = .empty,
+    condition_stack: std.ArrayList(bool) = .empty,
+    else_seen_stack: std.ArrayList(bool) = .empty,
     ops_executed: usize = 0,
     max_stack_depth: usize = 0,
     last_code_separator: usize = 0,

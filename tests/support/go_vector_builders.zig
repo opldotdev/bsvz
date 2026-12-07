@@ -15,7 +15,7 @@ pub fn scriptHexFromBytes(allocator: std.mem.Allocator, bytes: []const u8) ![]u8
 }
 
 pub fn appendPushData(
-    bytes: *std.ArrayListUnmanaged(u8),
+    bytes: *std.ArrayList(u8),
     allocator: std.mem.Allocator,
     data: []const u8,
 ) !void {
@@ -26,7 +26,7 @@ pub fn appendPushData(
 }
 
 pub fn scriptHexForOps(allocator: std.mem.Allocator, ops: []const bsvz.script.opcode.Opcode) ![]u8 {
-    var bytes: std.ArrayListUnmanaged(u8) = .empty;
+    var bytes: std.ArrayList(u8) = .empty;
     defer bytes.deinit(allocator);
     for (ops) |op| try bytes.append(allocator, @intFromEnum(op));
     return scriptHexFromBytes(allocator, bytes.items);
@@ -47,9 +47,9 @@ pub fn buildSyntheticCheckmultisigNotHexes(
     dummy_opcode: u8,
     nonempty_sig_index: ?usize,
 ) !struct { unlocking_hex: []u8, locking_hex: []u8 } {
-    var unlocking_bytes: std.ArrayListUnmanaged(u8) = .empty;
+    var unlocking_bytes: std.ArrayList(u8) = .empty;
     defer unlocking_bytes.deinit(allocator);
-    var locking_bytes: std.ArrayListUnmanaged(u8) = .empty;
+    var locking_bytes: std.ArrayList(u8) = .empty;
     defer locking_bytes.deinit(allocator);
 
     try unlocking_bytes.append(allocator, dummy_opcode);

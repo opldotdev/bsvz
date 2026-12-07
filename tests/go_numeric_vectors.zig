@@ -38,7 +38,7 @@ fn scriptHexFromBytes(allocator: std.mem.Allocator, bytes: []const u8) ![]u8 {
 }
 
 fn appendAsmInt(
-    bytes: *std.ArrayListUnmanaged(u8),
+    bytes: *std.ArrayList(u8),
     allocator: std.mem.Allocator,
     value: i64,
 ) !void {
@@ -65,7 +65,7 @@ fn scriptHexForAsmIntsAndOps(
     ints: []const i64,
     ops: []const Opcode,
 ) ![]u8 {
-    var bytes: std.ArrayListUnmanaged(u8) = .empty;
+    var bytes: std.ArrayList(u8) = .empty;
     defer bytes.deinit(allocator);
 
     for (ints) |value| try appendAsmInt(&bytes, allocator, value);

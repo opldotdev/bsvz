@@ -16,7 +16,7 @@ fn scriptHexForPushesAndOps(
     pushes: []const []const u8,
     ops: []const u8,
 ) ![]u8 {
-    var bytes: std.ArrayListUnmanaged(u8) = .empty;
+    var bytes: std.ArrayList(u8) = .empty;
     defer bytes.deinit(allocator);
 
     for (pushes) |push| try builders.appendPushData(&bytes, allocator, push);

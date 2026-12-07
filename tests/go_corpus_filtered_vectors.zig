@@ -172,7 +172,7 @@ fn parseExpected(text: []const u8) ?Expectation {
     return null;
 }
 
-fn appendPushData(bytes: *std.ArrayListUnmanaged(u8), allocator: std.mem.Allocator, data: []const u8) !void {
+fn appendPushData(bytes: *std.ArrayList(u8), allocator: std.mem.Allocator, data: []const u8) !void {
     if (data.len == 0) {
         try bytes.append(allocator, 0x00);
         return;
@@ -195,7 +195,7 @@ fn appendPushData(bytes: *std.ArrayListUnmanaged(u8), allocator: std.mem.Allocat
     try bytes.appendSlice(allocator, data);
 }
 
-fn appendIntegerToken(bytes: *std.ArrayListUnmanaged(u8), allocator: std.mem.Allocator, value: i64) !void {
+fn appendIntegerToken(bytes: *std.ArrayList(u8), allocator: std.mem.Allocator, value: i64) !void {
     if (value == 0) {
         try bytes.append(allocator, @intFromEnum(Opcode.OP_0));
         return;
@@ -213,7 +213,7 @@ fn appendIntegerToken(bytes: *std.ArrayListUnmanaged(u8), allocator: std.mem.All
     try appendPushData(bytes, allocator, encoded);
 }
 
-fn appendOpcodeToken(bytes: *std.ArrayListUnmanaged(u8), allocator: std.mem.Allocator, token: []const u8) !void {
+fn appendOpcodeToken(bytes: *std.ArrayList(u8), allocator: std.mem.Allocator, token: []const u8) !void {
     if (std.mem.eql(u8, token, "2MUL")) {
         try bytes.append(allocator, 0x8d);
         return;
@@ -230,7 +230,7 @@ fn appendOpcodeToken(bytes: *std.ArrayListUnmanaged(u8), allocator: std.mem.Allo
 }
 
 fn assembleScript(allocator: std.mem.Allocator, script_asm: []const u8) ![]u8 {
-    var bytes: std.ArrayListUnmanaged(u8) = .empty;
+    var bytes: std.ArrayList(u8) = .empty;
     defer bytes.deinit(allocator);
 
     var index: usize = 0;

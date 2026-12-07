@@ -220,7 +220,7 @@ pub const ScriptThread = struct {
 
         if (self.executePhaseDetailedImpl(.unlocking, unlocking_script, trace)) |result| return result;
 
-        var p2sh_stack: std.ArrayListUnmanaged([]u8) = .empty;
+        var p2sh_stack: std.ArrayList([]u8) = .empty;
         defer deinitOwnedStack(self.ctx.allocator, &p2sh_stack);
         if (use_legacy_p2sh) {
             cloneStackInto(self.ctx.allocator, &p2sh_stack, self.state.stack.items) catch |err| {
@@ -519,7 +519,7 @@ pub fn verifyExecutableScriptsWithLegacyP2SHTraced(
 
 fn cloneStackInto(
     allocator: std.mem.Allocator,
-    target: *std.ArrayListUnmanaged([]u8),
+    target: *std.ArrayList([]u8),
     items: []const []const u8,
 ) !void {
     errdefer deinitOwnedStack(allocator, target);
@@ -528,7 +528,7 @@ fn cloneStackInto(
     }
 }
 
-fn deinitOwnedStack(allocator: std.mem.Allocator, stack: *std.ArrayListUnmanaged([]u8)) void {
+fn deinitOwnedStack(allocator: std.mem.Allocator, stack: *std.ArrayList([]u8)) void {
     for (stack.items) |item| allocator.free(item);
     stack.deinit(allocator);
     stack.* = .empty;
@@ -537,7 +537,7 @@ fn deinitOwnedStack(allocator: std.mem.Allocator, stack: *std.ArrayListUnmanaged
 fn replaceMainStack(
     allocator: std.mem.Allocator,
     state: *ExecutionState,
-    replacement: *std.ArrayListUnmanaged([]u8),
+    replacement: *std.ArrayList([]u8),
 ) void {
     for (state.stack.items) |item| allocator.free(item);
     state.stack.deinit(allocator);
