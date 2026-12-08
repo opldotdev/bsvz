@@ -36,11 +36,10 @@ Crypto, keys, script, transactions, SPV, BEEF, and broadcast. 27 BRC standards c
 - `auth`: BRC-52 certificates (the signed serialization, verification against the certifier, field encryption)
 - `broadcast`: WhatsOnChain, TAAL, and Arc HTTP broadcast clients
 
-**Script interpreter test corpus:**
+**Script interpreter tests, with the node as the bar:**
 
-- 1,499 test vectors from the BSV script corpus
-- 1,435 executable rows passing
-- 64 rows tracked as meta/non-executable
+- the BSV script corpus (go-sdk v1.7.11): 1,549 rows, all 1,483 executable rows give the node's verdict and error class, 66 comment rows
+- node vectors: every case in `tests/data/node_cases.json` gives the verdict and error class bitcoin-sv v1.2.3 (gobdk v1.4.0) recorded in `tests/data/node_vectors.json`
 
 </details>
 
@@ -142,7 +141,7 @@ The verification surface covers plain script pairs, full prevout spends, detaile
 
 ### Chronicle
 
-Chronicle (SV Node v1.2.0) is live on BSV mainnet since block 943,816 (7 April 2026), so `ExecutionFlags.utxo_after_chronicle` — and therefore `ExecutionFlags{}`, the default — is **on by default**: current mainnet rules are what you get unless you opt out. Scripts written for Chronicle, such as every stateful [Rúnar](https://github.com/icellan/runar) contract, verify with no extra flags:
+Chronicle (SV Node v1.2.0) is live on BSV mainnet since block 943,816 (7 April 2026). `ExecutionFlags` is the node's script-verify flag word, one field per bit, and the default `ExecutionFlags{}` is the word a mainnet block applies today to a coin created after Chronicle (0x3d462f), so current mainnet rules are what you get by default. Scripts written for Chronicle, such as every stateful [Rúnar](https://github.com/icellan/runar) contract, verify with no extra flags:
 
 ```zig
 const ok = try bsvz.script.interpreter.verifyPrevout(.{
@@ -151,21 +150,21 @@ const ok = try bsvz.script.interpreter.verifyPrevout(.{
     .input_index = input_index,
     .previous_output = previous_output,
     .unlocking_script = spend_tx.inputs[input_index].unlocking_script,
-    // .flags defaults to ExecutionFlags{}, i.e. postChronicleBsv().
+    // .flags defaults to ExecutionFlags{}: the mainnet word for a post-Chronicle coin.
 });
 ```
 
-With the flag on, the engine follows go-sdk's `WithAfterChronicle()`:
+For a coin created after Chronicle (`utxo_after_chronicle`) the node's rules are:
 
 | Change | Before Chronicle |
 | --- | --- |
 | `OP_2MUL` / `OP_2DIV` multiply or divide by 2 (exact bignums; `2DIV` truncates toward zero) | disabled: `error.UnknownOpcode` |
 | `OP_VER` pushes the tx version (4 bytes, little-endian) | reserved: `error.UnknownOpcode` |
 | `OP_VERIF` / `OP_VERNOTIF` act like `OP_IF` / `OP_NOTIF` on "the top item equals the 4-byte LE tx version" | always illegal when executed |
-| `0xb3`–`0xb7` are `OP_SUBSTR`, `OP_LEFT`, `OP_RIGHT`, `OP_LSHIFTNUM`, `OP_RSHIFTNUM` (numeric shifts; right shift rounds toward negative infinity) | `OP_NOP4`–`OP_NOP8`: no-ops |
-| Script numbers can be up to 32 MiB long; this replaces `max_script_number_length` | `max_script_number_length` (750,000 by default) |
+| `0xb3`–`0xb7` are `OP_SUBSTR`, `OP_LEFT`, `OP_RIGHT`, `OP_LSHIFTNUM`, `OP_RSHIFTNUM` (numeric shifts; right shift rounds toward zero) | `OP_NOP4`–`OP_NOP8`: no-ops |
+| Script numbers can be up to 32,000,000 bytes long | 750,000 bytes after Genesis, 4 before |
 
-`utxo_after_chronicle` requires `utxo_after_genesis` (otherwise `error.InvalidFlags`). Callers that deliberately need to verify an older script opt out explicitly: `ExecutionFlags.postGenesisBsv()` for post-Genesis, pre-Chronicle rules, or `ExecutionFlags.legacyReference()` for pre-Genesis legacy rules. `spv.verify` and `spv.verifyBeef` spell out `postChronicleBsv()` (the same as the default) for clarity. Signature hashing is unchanged: the Chronicle `SIGHASH_CHRONICLE` / OTDA digest and the relaxed malleability rules for transactions with version above 1 are not implemented (go-sdk's interpreter does not implement them either).
+Every limit (operations, script size, number length, multisig keys, element size, stack items) follows the coin's era, as the node's consensus limits do. For another coin or block, `ActivationHeights.mainnet.blockValidationFlags(coin_height, spend_height)` (or `.testnet`) gives the node's word for an output mined at `coin_height` spent in the block at `spend_height` (`ActivationHeights.unmined` for a height not yet mined), and `ExecutionFlags.fromNodeWord(word)` takes any word. `utxo_after_chronicle` requires `utxo_after_genesis` (otherwise `error.InvalidFlags`). `spv.verify` and `spv.verifyBeef` take the spend height and use a word per input: the coin's era is the height of its source transaction's merkle path, a source without one is taken as unmined, and a P2SH-shaped output is taken as created before Genesis unless its source is a coinbase with a merkle path. Signatures follow the node too: `SIGHASH_CHRONICLE` (0x20) selects the original digest, and in the Chronicle era a transaction with version above 1 is exempt from the malleability rules (`LOW_S`, `NULLFAIL`, `NULLDUMMY`, `MINIMALDATA`, `MINIMALIF`, `CLEANSTACK`, `SIGPUSHONLY`).
 
 <details>
 <summary>API reference and examples</summary>
@@ -176,7 +175,6 @@ With the flag on, the engine follows go-sdk's `WithAfterChronicle()`:
 | --- | --- |
 | `bsvz.script.thread.verifyScripts(...)` | Verify a plain unlocking/locking script pair |
 | `bsvz.script.thread.ScriptThread.verifyPair(...)` | Same, on a reusable thread |
-| `bsvz.script.thread.verifyExecutableScripts(...)` | Verify an executable/full-locking-script pair |
 | `bsvz.script.thread.verifyPrevoutSpend(...)` | Verify a spend against a previous output |
 | `bsvz.script.thread.verifyPrevoutSpendDetailed(...)` | Same, with structured result |
 | `bsvz.script.thread.verifyPrevoutSpendTraced(...)` | Same, with step trace |
@@ -286,7 +284,7 @@ const hash_all = try bsvz.transaction.Output.hashAll(allocator, &[_]bsvz.transac
 | Area | Notes |
 | --- | --- |
 | Script bytes, chunks, parser, serializer | direct pushes, `PUSHDATA1/2/4`, chunk roundtrip, malformed pushdata rejection |
-| Script thread / seam orchestration | separates seam behavior from the opcode loop; owns the "full previous locking script for sighash, executable prefix for execution" split |
+| Script thread / seam orchestration | separates seam behavior from the opcode loop; runs the unlocking script, the locking script and the P2SH redeem script as the node's VerifyScript does |
 | Push-only and script inspection helpers | `isPushOnly`, `hasCodeSeparator`, top-level `OP_RETURN` tail handling |
 | Execution core | stack, altstack, condition stack, truthiness, op counting, stack limits |
 | Control flow | `IF`, `NOTIF`, `ELSE`, `ENDIF`, `VERIFY`, legacy vs post-Genesis multi-`ELSE`, post-Genesis `OP_RETURN`, `CODESEPARATOR` |
@@ -298,16 +296,24 @@ const hash_all = try bsvz.transaction.Output.hashAll(allocator, &[_]bsvz.transac
 | `ScriptNum` | small-or-big numeric core using Zig stdlib bigint for promoted values |
 | `CHECKSIG` | transaction-aware, legacy and ForkID paths, `CODESEPARATOR` handling, scriptCode normalization |
 | `CHECKMULTISIG` | transaction-aware, post-Genesis behavior, early-exit, `NULLDUMMY`/`NULLFAIL`/ForkID policy |
-| Policy flags | `strict_encoding`, `der_signatures`, `low_s`, `strict_pubkey_encoding`, `null_dummy`, `null_fail`, `sig_push_only`, `clean_stack`, `minimal_data`, `minimal_if`, `discourage_upgradable_nops`, `verify_check_locktime`, `verify_check_sequence` |
-| Chronicle | `utxo_after_chronicle`, on by default (current mainnet): `2MUL`, `2DIV`, `VER`, `VERIF`, `VERNOTIF`, `SUBSTR`, `LEFT`, `RIGHT`, `LSHIFTNUM`, `RSHIFTNUM`, 32 MiB script numbers; checked row for row against go-sdk and on a real Rúnar AMM pool spend |
+| Flags | one field per bit of the node's word: `p2sh`, `strict_encoding`, `der_signatures`, `low_s`, `null_dummy`, `sig_push_only`, `minimal_data`, `discourage_upgradable_nops`, `clean_stack`, `verify_check_locktime`, `verify_check_sequence`, `minimal_if`, `null_fail`, `compressed_pubkey_type`, `enable_sighash_forkid`, `genesis`, `utxo_after_genesis`, `chronicle`, `utxo_after_chronicle` |
+| Chronicle | `utxo_after_chronicle`, on by default (current mainnet): `2MUL`, `2DIV`, `VER`, `VERIF`, `VERNOTIF`, `SUBSTR`, `LEFT`, `RIGHT`, `LSHIFTNUM`, `RSHIFTNUM`, 32,000,000-byte script numbers; checked against the node (BDK) and on a real Rúnar AMM pool spend |
 | CLTV / CSV / upgradable NOPs | tx-aware legacy/reference verify semantics behind explicit flags; post-Genesis BSV profile treats them as NOP-family ops unless policy discourages them |
-| Numeric minimal-encoding parity | minimal push and minimal numeric decoding enforced where Go applies `MINIMALDATA` |
-| `CODESEPARATOR` parity | legacy and ForkID scriptCode behavior, chained separator tests, parser/scanner coverage |
-| BSV script test vectors | all 1,499 Go corpus rows are accounted for across exact, filtered, reference, and specialized suites; all 1,435 executable rows pass; 64 meta/non-executable rows are audited |
+| Minimal encoding | minimal push and minimal numeric decoding enforced where the node applies `MINIMALDATA` |
+| `CODESEPARATOR` | the node's scriptCode in both scripts, legacy and ForkID, chained separator tests, parser/scanner coverage |
+| BSV script test vectors | all 1,549 corpus rows (go-sdk v1.7.11) read by one runner: the 1,483 executable rows give the node's verdict and error class, 66 are comments |
+| Node vectors | every case in `tests/data/node_cases.json` gives the verdict and error class bitcoin-sv v1.2.3 (gobdk v1.4.0) recorded in `tests/data/node_vectors.json`; see below to regenerate |
 
 **Scope:**
 
-- Current mainnet BSV script execution by default (post-Genesis with Chronicle), opt-out pre-Chronicle and legacy-reference semantics, plus opt-in legacy P2SH for compatibility and corpus parity
+- Current mainnet BSV script execution by default (the node's word for a post-Chronicle coin in a mainnet block), and the node's consensus rules for any other word, including pre-Genesis and pre-Chronicle coins spent today
+- Out of scope: policy-only limits (10 KB script numbers, 100 MB stack memory, 500 KB scripts), frozen-TXO and confiscation lists, and spend eras before UAHF
+
+**Regenerating the node vectors.** CI only reads the committed verdicts. After adding a case to `tests/data/node_cases.json`, record the node's verdicts with the generator, which needs Go, cgo and gobdk's native library:
+
+```bash
+cd tools/node-vectors && go run . ../../tests/data/node_cases.json ../../tests/data/node_vectors.json
+```
 
 </details>
 

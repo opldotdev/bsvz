@@ -24,7 +24,8 @@ pub const P2pkhSpendContext = struct {
     unlocking_script: Script,
     locking_script: Script,
     /// The node's flag word for this input; use `ExecutionFlags.fromNodeWord`
-    /// or `ActivationHeights.blockValidationFlags` to set it.
+    /// or `ActivationHeights.blockValidationFlags` to set it. The default is
+    /// the mainnet word for a post-Chronicle coin (0x3d462f).
     flags: ExecutionFlags = .{},
 
     fn executionContext(ctx: P2pkhSpendContext) ExecutionContext {
@@ -41,7 +42,8 @@ pub const PrevoutSpendContext = struct {
     previous_output: Output,
     unlocking_script: Script,
     /// The node's flag word for this input; use `ExecutionFlags.fromNodeWord`
-    /// or `ActivationHeights.blockValidationFlags` to set it.
+    /// or `ActivationHeights.blockValidationFlags` to set it. The default is
+    /// the mainnet word for a post-Chronicle coin (0x3d462f).
     flags: ExecutionFlags = .{},
 
     fn executionContext(ctx: PrevoutSpendContext) ExecutionContext {

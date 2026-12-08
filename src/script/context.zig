@@ -9,24 +9,24 @@ const Output = @import("../transaction/output.zig").Output;
 /// field per bit. The engine derives every limit from the coin era the word
 /// names, as the node's make_eval_script_params does with consensus limits.
 ///
-/// The default (0x2d0002) keeps the rules `.{}` had before the flags became
-/// the node's word. Use `fromNodeWord` for any other word, and
+/// The default is 0x3d462f, the word a mainnet block applies today to a coin
+/// created after Chronicle. Use `fromNodeWord` for any other word, and
 /// `ActivationHeights.blockValidationWord` to get the word for a coin height
 /// and a spend height.
 pub const ExecutionFlags = struct {
-    p2sh: bool = false,
+    p2sh: bool = true,
     strict_encoding: bool = true,
-    der_signatures: bool = false,
-    low_s: bool = false,
+    der_signatures: bool = true,
+    low_s: bool = true,
     null_dummy: bool = false,
-    sig_push_only: bool = false,
+    sig_push_only: bool = true,
     minimal_data: bool = false,
     discourage_upgradable_nops: bool = false,
     clean_stack: bool = false,
-    verify_check_locktime: bool = false,
-    verify_check_sequence: bool = false,
+    verify_check_locktime: bool = true,
+    verify_check_sequence: bool = true,
     minimal_if: bool = false,
-    null_fail: bool = false,
+    null_fail: bool = true,
     compressed_pubkey_type: bool = false,
     enable_sighash_forkid: bool = true,
     /// The spending block is at or after Genesis.
@@ -34,7 +34,7 @@ pub const ExecutionFlags = struct {
     /// The coin (the output being spent) was mined at or after Genesis.
     utxo_after_genesis: bool = true,
     /// The spending block is at or after Chronicle.
-    chronicle: bool = false,
+    chronicle: bool = true,
     /// The coin was mined at or after Chronicle; requires `utxo_after_genesis`
     /// (the engine returns `error.InvalidFlags` otherwise).
     utxo_after_chronicle: bool = true,
@@ -431,7 +431,7 @@ fn cloneItems(allocator: std.mem.Allocator, items: []const []const u8) ![][]u8 {
 }
 
 test "the mainnet word for a post-Chronicle coin spent today is 0x3d462f" {
-    try std.testing.expectEqual(@as(u32, 0x2d0002), (ExecutionFlags{}).toNodeWord());
+    try std.testing.expectEqual(@as(u32, 0x3d462f), (ExecutionFlags{}).toNodeWord());
     const flags = ActivationHeights.mainnet.blockValidationFlags(943_816, 967_896);
     try std.testing.expectEqual(@as(u32, 0x3d462f), flags.toNodeWord());
     try std.testing.expectEqual(@as(usize, 32_000_000), flags.maxScriptNumberLength());
