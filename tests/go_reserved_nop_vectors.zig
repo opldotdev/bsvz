@@ -3,7 +3,6 @@ const bsvz = @import("bsvz");
 const harness = @import("support/go_script_harness.zig");
 
 const GoRow = struct {
-    row: ?usize = null,
     name: []const u8,
     unlocking_hex: []const u8,
     locking_hex: []const u8,
@@ -32,8 +31,8 @@ fn runRows(allocator: std.mem.Allocator, rows: []const GoRow) !void {
 test "reserved and version opcodes fail when executed and do not affect skipped branches" {
     const allocator = std.testing.allocator;
 
-    const legacy_flags = bsvz.script.engine.ExecutionFlags.legacyReference();
-    var post_genesis_flags = bsvz.script.engine.ExecutionFlags.postGenesisBsv();
+    const legacy_flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
+    var post_genesis_flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0xd0002));
     post_genesis_flags.strict_encoding = false;
 
     try runRows(allocator, &[_]GoRow{
@@ -133,8 +132,8 @@ test "reserved and version opcodes fail when executed and do not affect skipped 
 
 test "nop family and cltv csv aliases behave as no-ops in the current BSV profile" {
     const allocator = std.testing.allocator;
-    const flags = bsvz.script.engine.ExecutionFlags.postGenesisBsv();
-    const legacy_flags = bsvz.script.engine.ExecutionFlags.legacyReference();
+    const flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0xd0002));
+    const legacy_flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
 
     try runRows(allocator, &[_]GoRow{
         .{
@@ -166,22 +165,6 @@ test "nop family and cltv csv aliases behave as no-ops in the current BSV profil
             .expected = .{ .success = true },
         },
         .{
-            .row = 471,
-            .name = "row 471 codeseparator followed by one stays a permissive success path",
-            .unlocking_hex = "61",
-            .locking_hex = "ab51",
-            .flags = legacy_flags,
-            .expected = .{ .success = true },
-        },
-        .{
-            .row = 472,
-            .name = "row 472 nop1 followed by one stays a permissive success path",
-            .unlocking_hex = "61",
-            .locking_hex = "b051",
-            .flags = legacy_flags,
-            .expected = .{ .success = true },
-        },
-        .{
             .name = "nop and locktime aliases compare false against two in the permissive legacy profile",
             .unlocking_hex = "51",
             .locking_hex = "b0b1b2b3b4b5b6b7b8b95287",
@@ -200,7 +183,7 @@ test "nop family and cltv csv aliases behave as no-ops in the current BSV profil
             .unlocking_hex = "51",
             .locking_hex = "b1",
             .flags = blk: {
-                var discourage = bsvz.script.engine.ExecutionFlags.legacyReference();
+                var discourage = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
                 discourage.discourage_upgradable_nops = true;
                 break :blk discourage;
             },
@@ -211,7 +194,7 @@ test "nop family and cltv csv aliases behave as no-ops in the current BSV profil
             .unlocking_hex = "51",
             .locking_hex = "b2",
             .flags = blk: {
-                var discourage = bsvz.script.engine.ExecutionFlags.legacyReference();
+                var discourage = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
                 discourage.discourage_upgradable_nops = true;
                 break :blk discourage;
             },
@@ -334,7 +317,7 @@ test "nop family and cltv csv aliases behave as no-ops in the current BSV profil
 
 test "discourage_upgradable_nops rejects executed nop soft-fork surface" {
     const allocator = std.testing.allocator;
-    var flags = bsvz.script.engine.ExecutionFlags.legacyReference();
+    var flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
     flags.discourage_upgradable_nops = true;
 
     try runRows(allocator, &[_]GoRow{
@@ -420,7 +403,7 @@ test "discourage_upgradable_nops rejects executed nop soft-fork surface" {
 
 test "go exact discourage_upgradable_nops rows keep nop semantics narrow" {
     const allocator = std.testing.allocator;
-    var flags = bsvz.script.engine.ExecutionFlags.legacyReference();
+    var flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
     flags.discourage_upgradable_nops = true;
 
     try runRows(allocator, &[_]GoRow{
@@ -443,7 +426,7 @@ test "go exact discourage_upgradable_nops rows keep nop semantics narrow" {
 
 test "go exact nop alias rows treat cltv csv and nopx as no-ops when verify flags are off" {
     const allocator = std.testing.allocator;
-    const flags = bsvz.script.engine.ExecutionFlags.legacyReference();
+    const flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
 
     try runRows(allocator, &[_]GoRow{
         .{
@@ -521,7 +504,7 @@ test "go exact nop alias rows treat cltv csv and nopx as no-ops when verify flag
 
 test "go csv corpus rows map onto the legacy verify_check_sequence surface" {
     const allocator = std.testing.allocator;
-    var flags = bsvz.script.engine.ExecutionFlags.legacyReference();
+    var flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
     flags.verify_check_sequence = true;
 
     var minimal_flags = flags;
@@ -584,7 +567,9 @@ test "go csv corpus rows map onto the legacy verify_check_sequence surface" {
 
 test "go row 1495 script-sig push-only policy rejects nop in unlocking script" {
     const allocator = std.testing.allocator;
-    var flags = bsvz.script.engine.ExecutionFlags.legacyReference();
+    // SIGPUSHONLY applies only from Genesis on, as the node's rows now say (GENESIS,SIGPUSHONLY).
+    var flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
+    flags.genesis = true;
     flags.sig_push_only = true;
 
     try runRows(allocator, &[_]GoRow{
@@ -601,7 +586,7 @@ test "go row 1495 script-sig push-only policy rejects nop in unlocking script" {
 test "post-genesis bsv still treats cltv and csv as nops even if verify flags are enabled" {
     const allocator = std.testing.allocator;
 
-    var flags = bsvz.script.engine.ExecutionFlags.postGenesisBsv();
+    var flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0xd0002));
     flags.verify_check_locktime = true;
     flags.verify_check_sequence = true;
 
@@ -626,7 +611,7 @@ test "post-genesis bsv still treats cltv and csv as nops even if verify flags ar
 test "post-genesis discourage_upgradable_nops still rejects cltv and csv even if verify flags are enabled" {
     const allocator = std.testing.allocator;
 
-    var flags = bsvz.script.engine.ExecutionFlags.postGenesisBsv();
+    var flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0xd0002));
     flags.discourage_upgradable_nops = true;
     flags.verify_check_locktime = true;
     flags.verify_check_sequence = true;
@@ -652,7 +637,7 @@ test "post-genesis discourage_upgradable_nops still rejects cltv and csv even if
 test "discourage_upgradable_nops does not fire for untaken branches" {
     const allocator = std.testing.allocator;
 
-    var flags = bsvz.script.engine.ExecutionFlags.postGenesisBsv();
+    var flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0xd0002));
     flags.discourage_upgradable_nops = true;
 
     try runRows(allocator, &[_]GoRow{
@@ -683,7 +668,7 @@ test "discourage_upgradable_nops does not fire for untaken branches" {
 test "legacy reference flags can activate cltv and csv instead of treating them as nops" {
     const allocator = std.testing.allocator;
 
-    var cltv_flags = bsvz.script.engine.ExecutionFlags.legacyReference();
+    var cltv_flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
     cltv_flags.verify_check_locktime = true;
     try runRows(allocator, &[_]GoRow{
         .{
@@ -702,7 +687,7 @@ test "legacy reference flags can activate cltv and csv instead of treating them 
         },
     });
 
-    var csv_flags = bsvz.script.engine.ExecutionFlags.legacyReference();
+    var csv_flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
     csv_flags.verify_check_sequence = true;
     try runRows(allocator, &[_]GoRow{
         .{

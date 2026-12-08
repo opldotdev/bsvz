@@ -27,4 +27,4 @@ Run:
 zig build test
 ```
 
-Optional external-corpus visibility is printed during the test run. The filtered Go corpus lane executes all dynamic rows; remaining skips are meta rows only.
+The test run prints two summaries. The script corpus (go-sdk v1.7.11, read from `../go-sdk`) runs every executable row once, and each must give the node's verdict and error class; only comment rows are not run. The node vectors run every case in `tests/data/node_cases.json` under each of its node words, and each must give the verdict and error class bitcoin-sv recorded in `tests/data/node_vectors.json`; the root README says how to regenerate them.

@@ -1,6 +1,11 @@
 const std = @import("std");
 const interpreter = @import("../script/interpreter.zig");
+const context = @import("../script/context.zig");
+const standard = @import("../script/standard.zig");
 const txmod = @import("../transaction/lib.zig");
+const chainhash = @import("../primitives/lib.zig").chainhash;
+
+pub const ActivationHeights = context.ActivationHeights;
 
 pub const Error = interpreter.Error || error{
     FeeTooLow,
@@ -11,12 +16,64 @@ pub const Error = interpreter.Error || error{
     ScriptVerificationFailed,
 };
 
-/// Chronicle is active on BSV mainnet (height 943,816), so inputs are
-/// verified under post-Chronicle rules (OP_2MUL, OP_2DIV, ...), as go-sdk's
-/// spv.Verify does since go-sdk 413ed49 ("fix(spv): verify scripts under
-/// Chronicle rules", #360). `postChronicleBsv()` is also `ExecutionFlags`'s
-/// default now; spelled out here so this stays correct if that ever changes.
-const script_flags = interpreter.ExecutionFlags.postChronicleBsv();
+/// The activation heights of the network `chain_tracker` follows: its
+/// `activationHeights()` when it has one, else mainnet's (go-sdk
+/// spv.ActivationHeightsProvider).
+fn activationHeightsOf(chain_tracker: anytype) ActivationHeights {
+    const Tracker = @TypeOf(chain_tracker);
+    const Base = switch (@typeInfo(Tracker)) {
+        .pointer => |pointer| pointer.child,
+        else => Tracker,
+    };
+    if (@hasDecl(Base, "activationHeights")) return chain_tracker.activationHeights();
+    return ActivationHeights.mainnet;
+}
+
+/// The node's word for spending `prevout` through `input` in a block at
+/// `spend_height`. The coin's era follows the height of the merkle path its
+/// source transaction carries (`source_height`); a source with none is
+/// unmined. Every merkle path is verified before `verify` and `verifyBeef`
+/// return true, so a source whose path fails fails the whole call.
+///
+/// A pay-to-script-hash-shaped output is taken as created before Genesis
+/// unless its source is a coinbase with a merkle path: this stands in for
+/// the coin height the node knows. The node rejects every non-coinbase
+/// transaction that creates a P2SH output after Genesis
+/// (CheckRegularTransaction), so such an output can only be older, or a
+/// coinbase's (go-sdk spv p2shCoinHeight).
+fn inputWord(
+    heights: ActivationHeights,
+    prevout: txmod.Output,
+    source: ?*const txmod.Transaction,
+    source_height: ?u32,
+    spend_height: u32,
+) u32 {
+    var coin_height = source_height orelse ActivationHeights.unmined;
+    if (standard.isP2SH(prevout.locking_script)) {
+        const proven_coinbase = source_height != null and source != null and source.?.isCoinbase();
+        if (!proven_coinbase and coin_height >= heights.genesis) coin_height = heights.genesis - 1;
+    }
+    return heights.blockValidationWord(coin_height, spend_height);
+}
+
+fn verifyInput(
+    allocator: std.mem.Allocator,
+    tx: *const txmod.Transaction,
+    index: usize,
+    prevout: txmod.Output,
+    word: u32,
+) !void {
+    if (!try interpreter.verifyPrevout(.{
+        .allocator = allocator,
+        .tx = tx,
+        .input_index = index,
+        .previous_output = prevout,
+        .unlocking_script = tx.inputs[index].unlocking_script,
+        .flags = context.ExecutionFlags.fromNodeWord(word) catch unreachable,
+    })) {
+        return error.ScriptVerificationFailed;
+    }
+}
 
 pub const GullibleChainTracker = struct {
     pub fn isValidRootForHeight(_: GullibleChainTracker, _: @import("../crypto/lib.zig").Hash256, _: u32) !bool {
@@ -24,13 +81,20 @@ pub const GullibleChainTracker = struct {
     }
 };
 
+/// Checks `tx` and its unmined ancestors. A transaction with a merkle path is
+/// accepted once `chain_tracker` confirms the path; every other one has its
+/// scripts verified with the node's word for each input, for a block at
+/// `spend_height` (`ActivationHeights.unmined` for the next block), on the
+/// network of `chain_tracker` (mainnet unless it has `activationHeights()`).
 pub fn verify(
     allocator: std.mem.Allocator,
     tx: *const txmod.Transaction,
     chain_tracker: anytype,
     fee_model: ?txmod.fee_model.SatoshisPerKilobyte,
+    spend_height: u32,
 ) !bool {
-    var verified = std.AutoHashMap(@import("../primitives/lib.zig").chainhash.Hash, void).init(allocator);
+    const heights = activationHeightsOf(chain_tracker);
+    var verified = std.AutoHashMap(chainhash.Hash, void).init(allocator);
     defer verified.deinit();
     var queue: std.ArrayList(*const txmod.Transaction) = .empty;
     defer queue.deinit(allocator);
@@ -45,7 +109,7 @@ pub fn verify(
     while (queue.items.len > 0) {
         const current = queue.pop().?;
         const current_txid = try current.txid(allocator);
-        const hash = @import("../primitives/lib.zig").chainhash.Hash{ .bytes = current_txid.bytes };
+        const hash = chainhash.Hash{ .bytes = current_txid.bytes };
         if (verified.contains(hash)) continue;
 
         if (current.merkle_path) |merkle_path| {
@@ -58,19 +122,15 @@ pub fn verify(
 
         for (current.inputs, 0..) |input, index| {
             const prevout = txmod.sourceOutputForInput(&input) orelse return error.MissingSourceOutput;
-            if (!try interpreter.verifyPrevout(.{
-                .allocator = allocator,
-                .tx = current,
-                .input_index = index,
-                .previous_output = prevout,
-                .unlocking_script = input.unlocking_script,
-                .flags = script_flags,
-            })) {
-                return error.ScriptVerificationFailed;
-            }
+            const source = txmod.sourceTransactionForInput(&input);
+            const source_height: ?u32 = if (source) |source_tx|
+                if (source_tx.merkle_path) |path| path.block_height else null
+            else
+                null;
+            try verifyInput(allocator, current, index, prevout, inputWord(heights, prevout, source, source_height, spend_height));
 
-            if (txmod.sourceTransactionForInput(&input)) |source_tx| {
-                const source_txid = @import("../primitives/lib.zig").chainhash.Hash{
+            if (source) |source_tx| {
+                const source_txid = chainhash.Hash{
                     .bytes = input.previous_outpoint.txid.bytes,
                 };
                 if (!verified.contains(source_txid)) {
@@ -84,13 +144,16 @@ pub fn verify(
     return true;
 }
 
+/// `verify` for the transaction `root_txid` names in `beef`.
 pub fn verifyBeef(
     allocator: std.mem.Allocator,
     beef: *const txmod.Beef,
-    root_txid: @import("../primitives/lib.zig").chainhash.Hash,
+    root_txid: chainhash.Hash,
     chain_tracker: anytype,
     fee_model: ?txmod.fee_model.SatoshisPerKilobyte,
+    spend_height: u32,
 ) !bool {
+    const heights = activationHeightsOf(chain_tracker);
     if (!try beef.isValid(allocator, false)) return error.InvalidBeef;
 
     const root_tx = beef.findTransaction(root_txid) orelse return error.MissingTransaction;
@@ -100,9 +163,9 @@ pub fn verifyBeef(
         if (paid_fee < required_fee) return error.FeeTooLow;
     }
 
-    var verified = std.AutoHashMap(@import("../primitives/lib.zig").chainhash.Hash, void).init(allocator);
+    var verified = std.AutoHashMap(chainhash.Hash, void).init(allocator);
     defer verified.deinit();
-    var queue: std.ArrayList(@import("../primitives/lib.zig").chainhash.Hash) = .empty;
+    var queue: std.ArrayList(chainhash.Hash) = .empty;
     defer queue.deinit(allocator);
     try queue.append(allocator, root_txid);
 
@@ -121,21 +184,15 @@ pub fn verifyBeef(
 
         for (tx.inputs, 0..) |input, index| {
             const prevout = txmod.sourceOutputForInput(&input) orelse return error.MissingSourceOutput;
-            if (!try interpreter.verifyPrevout(.{
-                .allocator = allocator,
-                .tx = tx,
-                .input_index = index,
-                .previous_output = prevout,
-                .unlocking_script = input.unlocking_script,
-                .flags = script_flags,
-            })) {
-                return error.ScriptVerificationFailed;
-            }
+            const source_txid = chainhash.Hash{ .bytes = input.previous_outpoint.txid.bytes };
+            const source = beef.findTransaction(source_txid);
+            const source_height: ?u32 = if (source) |source_tx|
+                if (source_tx.merkle_path) |path| path.block_height else null
+            else
+                null;
+            try verifyInput(allocator, tx, index, prevout, inputWord(heights, prevout, source, source_height, spend_height));
 
-            const source_txid = @import("../primitives/lib.zig").chainhash.Hash{
-                .bytes = input.previous_outpoint.txid.bytes,
-            };
-            if (beef.findTransaction(source_txid) != null and !verified.contains(source_txid)) {
+            if (source != null and !verified.contains(source_txid)) {
                 try queue.append(allocator, source_txid);
             }
         }
@@ -146,8 +203,10 @@ pub fn verifyBeef(
     return true;
 }
 
+/// `verify` for the next block with a chain tracker that accepts every merkle
+/// path: the heights the paths state are trusted.
 pub fn verifyScripts(allocator: std.mem.Allocator, tx: *const txmod.Transaction) !bool {
-    return verify(allocator, tx, GullibleChainTracker{}, null);
+    return verify(allocator, tx, GullibleChainTracker{}, null, ActivationHeights.unmined);
 }
 
 const go_brc62_hex =
@@ -177,7 +236,7 @@ test "verify accepts merkle path with gullible tracker" {
     };
     tx.merkle_path = path;
 
-    try std.testing.expect(try verify(allocator, &tx, GullibleChainTracker{}, null));
+    try std.testing.expect(try verify(allocator, &tx, GullibleChainTracker{}, null, ActivationHeights.unmined));
 }
 
 test "verify walks non-owning source transaction ancestry" {
@@ -228,7 +287,7 @@ test "verify walks non-owning source transaction ancestry" {
         .locking_script = .{ .bytes = &[_]u8{0x51} },
     };
 
-    try std.testing.expect(try verify(allocator, &child, GullibleChainTracker{}, null));
+    try std.testing.expect(try verify(allocator, &child, GullibleChainTracker{}, null, ActivationHeights.unmined));
 }
 
 test "verify accepts a spend that needs Chronicle (OP_2MUL)" {
@@ -281,7 +340,7 @@ test "verify accepts a spend that needs Chronicle (OP_2MUL)" {
         .locking_script = .{ .bytes = &[_]u8{0x51} },
     };
 
-    try std.testing.expect(try verify(allocator, &child, GullibleChainTracker{}, null));
+    try std.testing.expect(try verify(allocator, &child, GullibleChainTracker{}, null, ActivationHeights.unmined));
 }
 
 test "verifyBeef walks ancestor transactions from root txid" {
@@ -358,6 +417,7 @@ test "verifyBeef walks ancestor transactions from root txid" {
         .{ .bytes = child_txid.bytes },
         GullibleChainTracker{},
         null,
+        ActivationHeights.unmined,
     ));
 }
 
@@ -412,13 +472,109 @@ test "verify fee model paid vs required" {
     const paid = try txmod.fees.getFee(&tx);
     try std.testing.expectEqual(@as(u64, 100), paid);
 
-    try std.testing.expect(try verify(allocator, &tx, GullibleChainTracker{}, FeeModel{ .satoshis = 1 }));
+    try std.testing.expect(try verify(allocator, &tx, GullibleChainTracker{}, FeeModel{ .satoshis = 1 }, ActivationHeights.unmined));
     try std.testing.expectError(error.FeeTooLow, verify(
         allocator,
         &tx,
         GullibleChainTracker{},
         FeeModel{ .satoshis = 2_000_000 },
+        ActivationHeights.unmined,
     ));
+}
+
+test "inputWord gives the node's word for the source's proven height" {
+    const mainnet = ActivationHeights.mainnet;
+    const p2pkh_like: txmod.Output = .{ .satoshis = 1, .locking_script = .{ .bytes = &[_]u8{0x51} } };
+    var p2sh_bytes: [23]u8 = @splat(0);
+    p2sh_bytes[0] = 0xa9;
+    p2sh_bytes[1] = 0x14;
+    p2sh_bytes[22] = 0x87;
+    const p2sh: txmod.Output = .{ .satoshis = 1, .locking_script = .{ .bytes = &p2sh_bytes } };
+    const unmined = ActivationHeights.unmined;
+
+    // Unproven: unmined, so a post-Chronicle coin.
+    try std.testing.expectEqual(@as(u32, 0x3d462f), inputWord(mainnet, p2pkh_like, null, null, unmined));
+    // Proven before Genesis, and between Genesis and Chronicle.
+    try std.testing.expectEqual(@as(u32, 0x15462f), inputWord(mainnet, p2pkh_like, null, 100, unmined));
+    try std.testing.expectEqual(@as(u32, 0x1d462f), inputWord(mainnet, p2pkh_like, null, 700_000, unmined));
+    // A P2SH-shaped output not proven as a coinbase's is taken as pre-Genesis.
+    try std.testing.expectEqual(@as(u32, 0x15462f), inputWord(mainnet, p2sh, null, null, unmined));
+    try std.testing.expectEqual(@as(u32, 0x15462f), inputWord(mainnet, p2sh, null, 943_816, unmined));
+
+    // A proven coinbase keeps its height.
+    const coinbase_inputs = [_]txmod.Input{.{
+        .previous_outpoint = .{ .txid = .zero(), .index = std.math.maxInt(u32) },
+        .unlocking_script = .{ .bytes = &[_]u8{} },
+        .sequence = 0xffff_ffff,
+    }};
+    const coinbase = txmod.Transaction{ .version = 1, .inputs = &coinbase_inputs, .outputs = &.{}, .lock_time = 0 };
+    try std.testing.expectEqual(@as(u32, 0x3d462f), inputWord(mainnet, p2sh, &coinbase, 943_816, unmined));
+    try std.testing.expectEqual(@as(u32, 0x15462f), inputWord(mainnet, p2sh, &coinbase, null, unmined));
+}
+
+test "verify spends a pre-Chronicle coin under its own era's rules" {
+    const allocator = std.testing.allocator;
+
+    var parent = txmod.Transaction{
+        .version = 1,
+        .inputs = try allocator.alloc(txmod.Input, 0),
+        .outputs = try allocator.alloc(txmod.Output, 1),
+        .lock_time = 0,
+    };
+    defer parent.deinit(allocator);
+    @constCast(parent.outputs)[0] = .{
+        .satoshis = 10,
+        // OP_2MUL OP_4 OP_EQUAL: disabled for a coin created before Chronicle.
+        .locking_script = .{ .bytes = &[_]u8{ 0x8d, 0x54, 0x87 } },
+    };
+    const parent_txid = try parent.txid(allocator);
+    parent.merkle_path = .{
+        .block_height = 943_815,
+        .path = try allocator.alloc([]PathElement, 1),
+    };
+    parent.owns_merkle_path = true;
+    parent.merkle_path.?.path[0] = try allocator.alloc(PathElement, 1);
+    parent.merkle_path.?.path[0][0] = .{
+        .offset = 0,
+        .hash = parent_txid,
+        .txid = true,
+    };
+
+    var child = txmod.Transaction{
+        .version = 1,
+        .inputs = try allocator.alloc(txmod.Input, 1),
+        .outputs = try allocator.alloc(txmod.Output, 1),
+        .lock_time = 0,
+    };
+    defer child.deinit(allocator);
+    @constCast(child.inputs)[0] = .{
+        .previous_outpoint = .{
+            .txid = .{ .bytes = parent_txid.bytes },
+            .index = 0,
+        },
+        .unlocking_script = .{ .bytes = &[_]u8{0x52} },
+        .sequence = 0xffff_ffff,
+        .source_transaction = @ptrCast(&parent),
+    };
+    @constCast(child.outputs)[0] = .{
+        .satoshis = 9,
+        .locking_script = .{ .bytes = &[_]u8{0x51} },
+    };
+
+    try std.testing.expectError(error.UnknownOpcode, verify(allocator, &child, GullibleChainTracker{}, null, ActivationHeights.unmined));
+}
+
+test "verify takes a tracker's activation heights" {
+    const TestnetTracker = struct {
+        pub fn isValidRootForHeight(_: @This(), _: @import("../crypto/lib.zig").Hash256, _: u32) !bool {
+            return true;
+        }
+        pub fn activationHeights(_: @This()) ActivationHeights {
+            return ActivationHeights.testnet;
+        }
+    };
+    try std.testing.expectEqual(ActivationHeights.testnet, activationHeightsOf(TestnetTracker{}));
+    try std.testing.expectEqual(ActivationHeights.mainnet, activationHeightsOf(GullibleChainTracker{}));
 }
 
 const MerklePath = @import("merkle_path.zig").MerklePath;

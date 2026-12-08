@@ -4,7 +4,6 @@ const harness = @import("support/go_script_harness.zig");
 const builders = @import("support/go_vector_builders.zig");
 
 const GoRow = struct {
-    row: ?usize = null,
     name: []const u8,
     unlocking_hex: []const u8,
     locking_hex: []const u8,
@@ -46,7 +45,7 @@ fn runRows(
 
 test "go direct script rows: bin2num parity" {
     const allocator = std.testing.allocator;
-    var flags = bsvz.script.engine.ExecutionFlags.legacyReference();
+    var flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
     flags.strict_encoding = true;
 
     const max_i32 = try scriptNumBytes(allocator, 2_147_483_647);
@@ -149,7 +148,7 @@ test "go direct script rows: bin2num parity" {
 
 test "go direct script rows: bin2num canonical rows" {
     const allocator = std.testing.allocator;
-    var flags = bsvz.script.engine.ExecutionFlags.legacyReference();
+    var flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
     flags.strict_encoding = true;
 
     const neg_forty_two = try scriptNumBytes(allocator, -42);
@@ -238,7 +237,7 @@ test "go direct script rows: bin2num canonical rows" {
 
 test "go direct script rows: bin2num exact corpus rows" {
     const allocator = std.testing.allocator;
-    var flags = bsvz.script.engine.ExecutionFlags.legacyReference();
+    var flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
     flags.strict_encoding = true;
 
     const pos_one = try scriptNumBytes(allocator, 1);
@@ -384,7 +383,7 @@ test "go direct script rows: bin2num exact corpus rows" {
 
 test "go direct script rows: num2bin parity" {
     const allocator = std.testing.allocator;
-    var flags = bsvz.script.engine.ExecutionFlags.legacyReference();
+    var flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
     flags.strict_encoding = true;
 
     const size_zero = try scriptNumBytes(allocator, 0);

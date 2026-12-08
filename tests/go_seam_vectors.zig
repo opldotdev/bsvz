@@ -4,7 +4,7 @@ const harness = @import("support/go_script_harness.zig");
 
 test "go direct script-pair rows: control flow cannot span scripts" {
     const allocator = std.testing.allocator;
-    const flags = bsvz.script.engine.ExecutionFlags.legacyReference();
+    const flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
 
     try harness.runCase(allocator, .{
         .name = "if endif cannot span unlocking and locking scripts",
@@ -41,8 +41,8 @@ test "go direct script-pair rows: control flow cannot span scripts" {
 
 test "go direct script-pair rows: op_return seam behavior" {
     const allocator = std.testing.allocator;
-    const legacy_flags = bsvz.script.engine.ExecutionFlags.legacyReference();
-    const post_genesis_flags = bsvz.script.engine.ExecutionFlags.postGenesisBsv();
+    const legacy_flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
+    const post_genesis_flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0xd0002));
 
     try harness.runCase(allocator, .{
         .name = "post-genesis if return bad opcode endif is still ok when return is taken",
@@ -116,7 +116,7 @@ test "go direct script-pair rows: op_return seam behavior" {
         .expected = .{ .success = true },
     });
 
-    var push_only_flags = bsvz.script.engine.ExecutionFlags.postGenesisBsv();
+    var push_only_flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0xd0002));
     push_only_flags.sig_push_only = true;
 
     try harness.runCase(allocator, .{
@@ -354,7 +354,7 @@ test "go direct script-pair rows: op_return seam behavior" {
 
 test "go direct script-pair rows: stack and conditional state do not cross the seam" {
     const allocator = std.testing.allocator;
-    const flags = bsvz.script.engine.ExecutionFlags.legacyReference();
+    const flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
 
     try harness.runCase(allocator, .{
         .name = "altstack is not shared between unlocking and locking scripts",
@@ -376,11 +376,11 @@ test "go direct script-pair rows: stack and conditional state do not cross the s
         .name = "skipped if return endif still leaves success path after genesis",
         .unlocking_hex = "00",
         .locking_hex = "636a6851",
-        .flags = bsvz.script.engine.ExecutionFlags.postGenesisBsv(),
+        .flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0xd0002)),
         .expected = .{ .success = true },
     });
 
-    const post_genesis_flags = bsvz.script.engine.ExecutionFlags.postGenesisBsv();
+    const post_genesis_flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0xd0002));
 
     try harness.runCase(allocator, .{
         .name = "altstack is not shared between unlocking and locking scripts even with trailing success op",

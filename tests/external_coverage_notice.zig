@@ -9,9 +9,9 @@ const ExternalInput = struct {
 
 const external_inputs = [_]ExternalInput{
     .{
-        .name = "Go script corpus",
+        .name = "node script corpus",
         .path = "../go-sdk/script/interpreter/data/script_tests.json",
-        .purpose = "exact/filtered Go interpreter corpus suites",
+        .purpose = "node_corpus.zig: every row of bitcoin-sv v1.2.3 script_tests.json, as go-sdk ships it",
     },
 };
 
@@ -56,11 +56,6 @@ test "external corpus availability is visible in default test runs" {
 
         std.debug.print("external coverage input present: {s} ({s})\n", .{ input.name, input.purpose });
     }
-
-    std.debug.print(
-        "coverage note: filtered Go corpus lanes now execute dynamic rows and report any remaining meta-row skips in test stderr\n",
-        .{},
-    );
 
     if (require_external and missing_count != 0) return error.MissingExternalCoverageInputs;
 }

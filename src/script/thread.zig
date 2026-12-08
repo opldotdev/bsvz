@@ -1,6 +1,5 @@
 const std = @import("std");
 const context = @import("context.zig");
-const bytes = @import("bytes.zig");
 const engine = @import("engine.zig");
 const Script = @import("script.zig").Script;
 const Output = @import("../transaction/output.zig").Output;
@@ -9,6 +8,7 @@ const Transaction = @import("../transaction/transaction.zig").Transaction;
 pub const Error = engine.Error;
 pub const ExecutionContext = context.ExecutionContext;
 pub const ExecutionFlags = context.ExecutionFlags;
+pub const ActivationHeights = context.ActivationHeights;
 pub const ExecutionState = context.ExecutionState;
 pub const ExecutionResult = context.ExecutionResult;
 pub const ExecutionTrace = context.ExecutionTrace;
@@ -177,52 +177,46 @@ pub const ScriptThread = struct {
     }
 
     pub fn verifyPairDetailed(self: *ScriptThread, unlocking_script: Script, locking_script: Script) VerificationResult {
-        return self.verifyPairImpl(unlocking_script, locking_script, false, null);
+        return self.verifyPairImpl(unlocking_script, locking_script, null);
     }
 
     pub fn verifyPairTraced(self: *ScriptThread, unlocking_script: Script, locking_script: Script) TracedVerificationResult {
         var trace: ExecutionTrace = .{};
         return .{
-            .result = self.verifyPairImpl(unlocking_script, locking_script, false, &trace),
+            .result = self.verifyPairImpl(unlocking_script, locking_script, &trace),
             .trace = trace,
         };
     }
 
-    pub fn verifyPairWithLegacyP2SH(
-        self: *ScriptThread,
-        unlocking_script: Script,
-        locking_script: Script,
-        enable_legacy_p2sh: bool,
-    ) Error!bool {
-        var result = self.verifyPairWithLegacyP2SHDetailed(unlocking_script, locking_script, enable_legacy_p2sh);
-        defer result.deinit(self.ctx.allocator);
-        return result.toLegacy();
-    }
-
-    pub fn verifyPairWithLegacyP2SHDetailed(
-        self: *ScriptThread,
-        unlocking_script: Script,
-        locking_script: Script,
-        enable_legacy_p2sh: bool,
-    ) VerificationResult {
-        return self.verifyPairImpl(unlocking_script, locking_script, enable_legacy_p2sh, null);
-    }
-
+    /// The node's VerifyScript (script_interpreter.cpp:2304-2448) for one input.
     fn verifyPairImpl(
         self: *ScriptThread,
         unlocking_script: Script,
         locking_script: Script,
-        enable_legacy_p2sh: bool,
         trace: ?*ExecutionTrace,
     ) VerificationResult {
-        const use_legacy_p2sh = enable_legacy_p2sh and engine.isPayToScriptHash(locking_script);
-        if (self.checkPushOnly(unlocking_script, self.ctx.flags.sig_push_only or use_legacy_p2sh)) |result| return result;
+        const flags = self.ctx.flags;
+        // valid_flags: UTXO_AFTER_CHRONICLE requires UTXO_AFTER_GENESIS.
+        if (flags.utxo_after_chronicle and !flags.utxo_after_genesis) {
+            return self.finishVerification(.script_error, .unlocking, error.InvalidFlags);
+        }
+        const enforce = flags.enforceNonMalleability(engine.txVersion(self.ctx));
+        // The node's checksigData: a signature check in the unlocking script
+        // hashes the locking script too under Chronicle rules.
+        self.ctx.previous_locking_script = locking_script;
+
+        // SIGPUSHONLY applies after Genesis and before Chronicle, or after
+        // Chronicle to a non-malleable transaction.
+        const push_only_era = (flags.genesis and !flags.chronicle) or (flags.chronicle and enforce);
+        if (self.checkPushOnly(unlocking_script, flags.sig_push_only and push_only_era)) |result| return result;
 
         if (self.executePhaseDetailedImpl(.unlocking, unlocking_script, trace)) |result| return result;
 
+        // P2SH is evaluated only for a coin from before Genesis.
+        const p2sh_era = flags.p2sh and !flags.utxo_after_genesis;
         var p2sh_stack: std.ArrayList([]u8) = .empty;
         defer deinitOwnedStack(self.ctx.allocator, &p2sh_stack);
-        if (use_legacy_p2sh) {
+        if (p2sh_era) {
             cloneStackInto(self.ctx.allocator, &p2sh_stack, self.state.stack.items) catch |err| {
                 return self.finishVerification(.script_error, .unlocking, err);
             };
@@ -231,31 +225,29 @@ pub const ScriptThread = struct {
         self.state.clearAltStack(self.ctx.allocator);
         if (self.executePhaseDetailedImpl(.locking, locking_script, trace)) |result| return result;
 
-        if (use_legacy_p2sh) {
-            if (!stackTopTruthy(&self.state)) {
-                return self.finishVerification(.false_result, .final, null);
-            }
+        if (!stackTopTruthy(&self.state)) return self.finishVerification(.false_result, .final, null);
+
+        if (p2sh_era and engine.isPayToScriptHash(locking_script)) {
+            if (self.checkPushOnly(unlocking_script, true)) |result| return result;
 
             self.state.clearAltStack(self.ctx.allocator);
             replaceMainStack(self.ctx.allocator, &self.state, &p2sh_stack);
-            if (self.state.stack.items.len == 0) {
-                return self.finishVerification(.false_result, .locking, null);
-            }
-
-            const redeem_script = self.state.stack.pop() orelse unreachable;
+            // Not empty: HASH160 <h> EQUAL would have failed on an empty stack.
+            const redeem_script = self.state.stack.pop() orelse return self.finishVerification(.false_result, .locking, null);
             defer self.ctx.allocator.free(redeem_script);
 
-            const previous_locking_script = self.ctx.previous_locking_script;
-            self.ctx.previous_locking_script = Script.init(redeem_script);
-            defer self.ctx.previous_locking_script = previous_locking_script;
-
             if (self.executePhaseDetailedImpl(.locking, Script.init(redeem_script), trace)) |result| return result;
+            if (!stackTopTruthy(&self.state)) return self.finishVerification(.false_result, .final, null);
         }
 
-        const success = finalResult(self.ctx, &self.state) catch |err| {
-            return self.finishVerification(.script_error, .final, err);
-        };
-        return self.finishVerification(if (success) .success else .false_result, .final, null);
+        // CLEANSTACK comes after the result check and requires P2SH.
+        if (flags.clean_stack) {
+            if (!flags.p2sh) return self.finishVerification(.script_error, .final, error.InvalidFlags);
+            if (enforce and self.state.stack.items.len != 1) {
+                return self.finishVerification(.script_error, .final, error.CleanStack);
+            }
+        }
+        return self.finishVerification(.success, .final, null);
     }
 
     fn checkPushOnly(self: *ScriptThread, unlocking_script: Script, enabled: bool) ?VerificationResult {
@@ -339,27 +331,6 @@ pub fn verifyScripts(ctx: ExecutionContext, unlocking_script: Script, locking_sc
     return result.toLegacy();
 }
 
-pub fn verifyScriptsWithLegacyP2SH(
-    ctx: ExecutionContext,
-    unlocking_script: Script,
-    locking_script: Script,
-    enable_legacy_p2sh: bool,
-) Error!bool {
-    var result = verifyScriptsWithLegacyP2SHDetailed(ctx, unlocking_script, locking_script, enable_legacy_p2sh);
-    defer result.deinit(ctx.allocator);
-    return result.toLegacy();
-}
-
-pub fn verifyScriptsWithLegacyP2SHOutcome(
-    ctx: ExecutionContext,
-    unlocking_script: Script,
-    locking_script: Script,
-    enable_legacy_p2sh: bool,
-) VerificationOutcome {
-    var result = verifyScriptsWithLegacyP2SHDetailed(ctx, unlocking_script, locking_script, enable_legacy_p2sh);
-    return result.deinitToOutcome(ctx.allocator);
-}
-
 pub fn verifyScriptsOutcome(
     ctx: ExecutionContext,
     unlocking_script: Script,
@@ -379,20 +350,9 @@ pub fn verifyScriptsDetailed(
     unlocking_script: Script,
     locking_script: Script,
 ) VerificationResult {
-    var thread = ScriptThread.init(genericPairContext(ctx));
+    var thread = ScriptThread.init(ctx);
     defer thread.deinit();
     return thread.verifyPairDetailed(unlocking_script, locking_script);
-}
-
-pub fn verifyScriptsWithLegacyP2SHDetailed(
-    ctx: ExecutionContext,
-    unlocking_script: Script,
-    locking_script: Script,
-    enable_legacy_p2sh: bool,
-) VerificationResult {
-    var thread = ScriptThread.init(genericPairContext(ctx));
-    defer thread.deinit();
-    return thread.verifyPairWithLegacyP2SHDetailed(unlocking_script, locking_script, enable_legacy_p2sh);
 }
 
 pub fn verifyScriptsTraced(
@@ -400,121 +360,9 @@ pub fn verifyScriptsTraced(
     unlocking_script: Script,
     locking_script: Script,
 ) TracedVerificationResult {
-    var thread = ScriptThread.init(genericPairContext(ctx));
+    var thread = ScriptThread.init(ctx);
     defer thread.deinit();
     return thread.verifyPairTraced(unlocking_script, locking_script);
-}
-
-pub fn verifyExecutableScripts(
-    ctx: ExecutionContext,
-    unlocking_script: Script,
-    full_locking_script: Script,
-) Error!bool {
-    var result = verifyExecutableScriptsDetailed(ctx, unlocking_script, full_locking_script);
-    defer result.deinit(ctx.allocator);
-    return result.toLegacy();
-}
-
-pub fn verifyExecutableScriptsWithLegacyP2SH(
-    ctx: ExecutionContext,
-    unlocking_script: Script,
-    full_locking_script: Script,
-    enable_legacy_p2sh: bool,
-) Error!bool {
-    var result = verifyExecutableScriptsWithLegacyP2SHDetailed(ctx, unlocking_script, full_locking_script, enable_legacy_p2sh);
-    defer result.deinit(ctx.allocator);
-    return result.toLegacy();
-}
-
-pub fn verifyExecutableScriptsOutcome(
-    ctx: ExecutionContext,
-    unlocking_script: Script,
-    full_locking_script: Script,
-) VerificationOutcome {
-    var result = verifyExecutableScriptsDetailed(ctx, unlocking_script, full_locking_script);
-    return result.deinitToOutcome(ctx.allocator);
-}
-
-pub fn verifyExecutableScriptsWithLegacyP2SHOutcome(
-    ctx: ExecutionContext,
-    unlocking_script: Script,
-    full_locking_script: Script,
-    enable_legacy_p2sh: bool,
-) VerificationOutcome {
-    var result = verifyExecutableScriptsWithLegacyP2SHDetailed(ctx, unlocking_script, full_locking_script, enable_legacy_p2sh);
-    return result.deinitToOutcome(ctx.allocator);
-}
-
-pub fn verifyExecutableScriptsDetailed(
-    ctx: ExecutionContext,
-    unlocking_script: Script,
-    full_locking_script: Script,
-) VerificationResult {
-    var thread = ScriptThread.init(executableContext(ctx, full_locking_script));
-    defer thread.deinit();
-
-    const executable_locking_script = bytes.executableCodePart(full_locking_script) catch |err| {
-        return thread.finishVerification(.script_error, .locking, err);
-    };
-    return thread.verifyPairDetailed(unlocking_script, executable_locking_script);
-}
-
-pub fn verifyExecutableScriptsWithLegacyP2SHDetailed(
-    ctx: ExecutionContext,
-    unlocking_script: Script,
-    full_locking_script: Script,
-    enable_legacy_p2sh: bool,
-) VerificationResult {
-    var thread = ScriptThread.init(executableContext(ctx, full_locking_script));
-    defer thread.deinit();
-
-    const executable_locking_script = bytes.executableCodePart(full_locking_script) catch |err| {
-        return thread.finishVerification(.script_error, .locking, err);
-    };
-    return thread.verifyPairWithLegacyP2SHDetailed(unlocking_script, executable_locking_script, enable_legacy_p2sh);
-}
-
-pub fn verifyExecutableScriptsTraced(
-    ctx: ExecutionContext,
-    unlocking_script: Script,
-    full_locking_script: Script,
-) TracedVerificationResult {
-    var thread = ScriptThread.init(executableContext(ctx, full_locking_script));
-    defer thread.deinit();
-
-    var trace: ExecutionTrace = .{};
-    const executable_locking_script = bytes.executableCodePart(full_locking_script) catch |err| {
-        return .{
-            .result = thread.finishVerification(.script_error, .locking, err),
-            .trace = trace,
-        };
-    };
-    return .{
-        .result = thread.verifyPairImpl(unlocking_script, executable_locking_script, false, &trace),
-        .trace = trace,
-    };
-}
-
-pub fn verifyExecutableScriptsWithLegacyP2SHTraced(
-    ctx: ExecutionContext,
-    unlocking_script: Script,
-    full_locking_script: Script,
-    enable_legacy_p2sh: bool,
-) TracedVerificationResult {
-    var thread = ScriptThread.init(executableContext(ctx, full_locking_script));
-    defer thread.deinit();
-
-    var trace: ExecutionTrace = .{};
-    const executable_locking_script = bytes.executableCodePart(full_locking_script) catch |err| {
-        return .{
-            .result = thread.finishVerification(.script_error, .locking, err),
-            .trace = trace,
-        };
-    };
-    return .{
-        .result = thread.verifyPairImpl(unlocking_script, executable_locking_script, enable_legacy_p2sh, &trace),
-        .trace = trace,
-    };
 }
 
 fn cloneStackInto(
@@ -558,26 +406,10 @@ pub fn verifyPrevoutSpend(
     previous_output: Output,
     unlocking_script: Script,
 ) Error!bool {
-    return verifyExecutableScripts(
+    return verifyScripts(
         ExecutionContext.forPrevoutSpend(allocator, tx, input_index, previous_output),
         unlocking_script,
         previous_output.locking_script,
-    );
-}
-
-pub fn verifyPrevoutSpendWithLegacyP2SH(
-    allocator: std.mem.Allocator,
-    tx: *const Transaction,
-    input_index: usize,
-    previous_output: Output,
-    unlocking_script: Script,
-    enable_legacy_p2sh: bool,
-) Error!bool {
-    return verifyExecutableScriptsWithLegacyP2SH(
-        ExecutionContext.forPrevoutSpend(allocator, tx, input_index, previous_output),
-        unlocking_script,
-        previous_output.locking_script,
-        enable_legacy_p2sh,
     );
 }
 
@@ -588,26 +420,10 @@ pub fn verifyPrevoutSpendOutcome(
     previous_output: Output,
     unlocking_script: Script,
 ) VerificationOutcome {
-    return verifyExecutableScriptsOutcome(
+    return verifyScriptsOutcome(
         ExecutionContext.forPrevoutSpend(allocator, tx, input_index, previous_output),
         unlocking_script,
         previous_output.locking_script,
-    );
-}
-
-pub fn verifyPrevoutSpendWithLegacyP2SHOutcome(
-    allocator: std.mem.Allocator,
-    tx: *const Transaction,
-    input_index: usize,
-    previous_output: Output,
-    unlocking_script: Script,
-    enable_legacy_p2sh: bool,
-) VerificationOutcome {
-    return verifyExecutableScriptsWithLegacyP2SHOutcome(
-        ExecutionContext.forPrevoutSpend(allocator, tx, input_index, previous_output),
-        unlocking_script,
-        previous_output.locking_script,
-        enable_legacy_p2sh,
     );
 }
 
@@ -618,26 +434,10 @@ pub fn verifyPrevoutSpendDetailed(
     previous_output: Output,
     unlocking_script: Script,
 ) VerificationResult {
-    return verifyExecutableScriptsDetailed(
+    return verifyScriptsDetailed(
         ExecutionContext.forPrevoutSpend(allocator, tx, input_index, previous_output),
         unlocking_script,
         previous_output.locking_script,
-    );
-}
-
-pub fn verifyPrevoutSpendWithLegacyP2SHDetailed(
-    allocator: std.mem.Allocator,
-    tx: *const Transaction,
-    input_index: usize,
-    previous_output: Output,
-    unlocking_script: Script,
-    enable_legacy_p2sh: bool,
-) VerificationResult {
-    return verifyExecutableScriptsWithLegacyP2SHDetailed(
-        ExecutionContext.forPrevoutSpend(allocator, tx, input_index, previous_output),
-        unlocking_script,
-        previous_output.locking_script,
-        enable_legacy_p2sh,
     );
 }
 
@@ -648,52 +448,24 @@ pub fn verifyPrevoutSpendTraced(
     previous_output: Output,
     unlocking_script: Script,
 ) TracedVerificationResult {
-    return verifyExecutableScriptsTraced(
+    return verifyScriptsTraced(
         ExecutionContext.forPrevoutSpend(allocator, tx, input_index, previous_output),
         unlocking_script,
         previous_output.locking_script,
-    );
-}
-
-pub fn verifyPrevoutSpendWithLegacyP2SHTraced(
-    allocator: std.mem.Allocator,
-    tx: *const Transaction,
-    input_index: usize,
-    previous_output: Output,
-    unlocking_script: Script,
-    enable_legacy_p2sh: bool,
-) TracedVerificationResult {
-    return verifyExecutableScriptsWithLegacyP2SHTraced(
-        ExecutionContext.forPrevoutSpend(allocator, tx, input_index, previous_output),
-        unlocking_script,
-        previous_output.locking_script,
-        enable_legacy_p2sh,
     );
 }
 
 fn finalResult(ctx: ExecutionContext, state: *ExecutionState) Error!bool {
     if (state.condition_stack.items.len != 0) return error.UnbalancedConditionals;
+    _ = ctx;
     if (state.stack.items.len == 0) return false;
-    if (ctx.flags.clean_stack and state.stack.items.len != 1) return error.CleanStack;
     return engine.isTruthy(state.stack.items[state.stack.items.len - 1]);
 }
 
-fn executableContext(ctx: ExecutionContext, full_locking_script: Script) ExecutionContext {
-    var result = ctx;
-    result.previous_locking_script = full_locking_script;
-    return result;
-}
-
-fn genericPairContext(ctx: ExecutionContext) ExecutionContext {
-    var result = ctx;
-    result.previous_locking_script = null;
-    return result;
-}
-
-test "thread verifyExecutableScripts trims state suffix for execution but preserves full locking script in context" {
+test "thread verifyScripts ends at a top-level OP_RETURN after Genesis, before the bytes after it" {
     const allocator = std.testing.allocator;
 
-    try std.testing.expect(try verifyExecutableScripts(.{
+    try std.testing.expect(try verifyScripts(.{
         .allocator = allocator,
     }, Script.init(&[_]u8{}), Script.init(&[_]u8{
         @intFromEnum(@import("opcode.zig").Opcode.OP_1),
@@ -703,7 +475,7 @@ test "thread verifyExecutableScripts trims state suffix for execution but preser
     })));
 }
 
-test "thread verifyScriptsDetailed ignores stale previous locking script context" {
+test "thread verifyScriptsDetailed signs over the locking script it is given, not a stale context script" {
     const allocator = std.testing.allocator;
     const interpreter = @import("../transaction/templates/p2pkh_spend.zig");
     const p2pkh = @import("templates/p2pkh.zig");
@@ -771,6 +543,7 @@ test "thread verifyPair clears altstack between unlocking and locking scripts" {
 
     try std.testing.expectError(error.AltStackUnderflow, verifyScripts(.{
         .allocator = allocator,
+        .flags = .{ .sig_push_only = false },
     }, Script.init(&[_]u8{
         @intFromEnum(@import("opcode.zig").Opcode.OP_1),
         @intFromEnum(@import("opcode.zig").Opcode.OP_TOALTSTACK),
@@ -838,10 +611,10 @@ test "thread verifyScriptsDetailed reports script errors with owned state" {
     try std.testing.expectEqual(error.AltStackUnderflow, result.script_error.?);
 }
 
-test "thread verifyExecutableScriptsDetailed preserves code-part parse failures as structured results" {
+test "thread verifyScriptsDetailed reports a malformed push as a structured result" {
     const allocator = std.testing.allocator;
 
-    var result = verifyExecutableScriptsDetailed(.{
+    var result = verifyScriptsDetailed(.{
         .allocator = allocator,
     }, Script.init(&[_]u8{}), Script.init(&[_]u8{
         @intFromEnum(@import("opcode.zig").Opcode.OP_PUSHDATA1),

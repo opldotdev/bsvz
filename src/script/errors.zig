@@ -30,6 +30,8 @@ pub const ScriptError = error{
     MinimalIf,
     DiscourageUpgradableNops,
     IllegalForkId,
+    /// SIGHASH_CHRONICLE in a signature where the spend is not under Chronicle rules.
+    IllegalChronicle,
     InvalidSigHashType,
     HighS,
     UnknownOpcode,

@@ -29,7 +29,7 @@ test "go multisig rows: nullfail and nulldummy matrix" {
     const allocator = std.testing.allocator;
     const locking_hex = "011451515151515151515151515151515151515151510114ae91";
 
-    var dersig_flags = bsvz.script.engine.ExecutionFlags.legacyReference();
+    var dersig_flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
     dersig_flags.der_signatures = true;
 
     var nullfail_flags = dersig_flags;
@@ -99,7 +99,7 @@ test "go multisig rows: nullfail and nulldummy matrix" {
 test "go multisig rows: strict evaluation order" {
     const allocator = std.testing.allocator;
 
-    var strict_flags = bsvz.script.engine.ExecutionFlags.legacyReference();
+    var strict_flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
     strict_flags.strict_encoding = true;
 
     try runRows(allocator, strict_flags, &[_]GoRow{
@@ -121,7 +121,7 @@ test "go multisig rows: strict evaluation order" {
 test "go multisig rows: exact strict oracle rows" {
     const allocator = std.testing.allocator;
 
-    var strict_flags = bsvz.script.engine.ExecutionFlags.legacyReference();
+    var strict_flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
     strict_flags.strict_encoding = true;
 
     try runRows(allocator, strict_flags, &[_]GoRow{
@@ -149,7 +149,7 @@ test "go multisig rows: exact strict oracle rows" {
 test "go multisig rows: exact strict hybrid pubkey row" {
     const allocator = std.testing.allocator;
 
-    var strict_flags = bsvz.script.engine.ExecutionFlags.legacyReference();
+    var strict_flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
     strict_flags.strict_encoding = true;
 
     try runRows(allocator, strict_flags, &[_]GoRow{
@@ -165,9 +165,9 @@ test "go multisig rows: exact strict hybrid pubkey row" {
 test "go multisig rows: exact bip66 result-shape rows" {
     const allocator = std.testing.allocator;
 
-    const relaxed_flags = bsvz.script.engine.ExecutionFlags.legacyReference();
+    const relaxed_flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
 
-    var dersig_flags = bsvz.script.engine.ExecutionFlags.legacyReference();
+    var dersig_flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
     dersig_flags.der_signatures = true;
 
     try runRows(allocator, relaxed_flags, &[_]GoRow{
@@ -204,7 +204,9 @@ test "go multisig rows: exact bip66 result-shape rows" {
 test "go multisig rows: exact sigpushonly row" {
     const allocator = std.testing.allocator;
 
-    var pushonly_flags = bsvz.script.engine.ExecutionFlags.legacyReference();
+    // The node's row reads GENESIS,SIGPUSHONLY: SIGPUSHONLY applies only from Genesis on.
+    var pushonly_flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
+    pushonly_flags.genesis = true;
     pushonly_flags.sig_push_only = true;
 
     try runRows(allocator, pushonly_flags, &[_]GoRow{
@@ -238,7 +240,7 @@ test "go multisig rows: exact nulldummy rows with real signatures" {
         "47" ++ "304402204bb4a64f2a6e5c7fb2f07fef85ee56fde5e6da234c6a984262307a20e99842d702206f8303aaba5e625d223897e2ffd3f88ef1bcffef55f38dc3768e5f2e94c923f901" ++
         "47" ++ "3044022040c2809b71fffb155ec8b82fe7a27f666bd97f941207be4e14ade85a1249dd4d02204d56c85ec525dd18e29a0533d5ddf61b6b1bb32980c2f63edf951aebf7a27bfe01";
 
-    var nulldummy_flags = bsvz.script.engine.ExecutionFlags.legacyReference();
+    var nulldummy_flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
     nulldummy_flags.null_dummy = true;
 
     try runRows(allocator, nulldummy_flags, &[_]GoRow{
@@ -262,7 +264,7 @@ test "go multisig rows: exact forkid policy rows" {
     const unlocking_hex = "00" ++ "09" ++ "300602010102010141";
     const locking_hex = "51" ++ "21" ++ "02865c40293a680cb9c020e7b1e106d8c1916d3cef99aa431a56d253e69256dac0" ++ "51" ++ "ae91";
 
-    var legacy_strict = bsvz.script.engine.ExecutionFlags.legacyReference();
+    var legacy_strict = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
     legacy_strict.strict_encoding = true;
 
     try runRows(allocator, legacy_strict, &[_]GoRow{
@@ -274,7 +276,7 @@ test "go multisig rows: exact forkid policy rows" {
         },
     });
 
-    var forkid_flags = bsvz.script.engine.ExecutionFlags.postGenesisBsv();
+    var forkid_flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0xd0002));
     forkid_flags.der_signatures = true;
 
     try runRows(allocator, forkid_flags, &[_]GoRow{
@@ -289,8 +291,8 @@ test "go multisig rows: exact forkid policy rows" {
 
 test "go multisig rows: exact checkmultisigverify zero-count rows" {
     const allocator = std.testing.allocator;
-    const strict_flags = bsvz.script.engine.ExecutionFlags.legacyReference();
-    const relaxed_flags = bsvz.script.engine.ExecutionFlags.legacyReference();
+    const strict_flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
+    const relaxed_flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
 
     try runRows(allocator, strict_flags, &[_]GoRow{
         .{
@@ -325,7 +327,7 @@ test "go multisig rows: exact checkmultisigverify zero-count rows" {
 
 test "go multisig rows: zero-count parity" {
     const allocator = std.testing.allocator;
-    const flags = bsvz.script.engine.ExecutionFlags.legacyReference();
+    const flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
 
     try runRows(allocator, flags, &[_]GoRow{
         .{ .name = "checkmultisig allows zero keys and zero sigs", .unlocking_hex = "", .locking_hex = "000000ae69740087", .expected = .{ .success = true } },

@@ -3,7 +3,8 @@
 //! Every row below is a locking script run once through go-sdk's interpreter
 //! (script/interpreter at go-sdk aaa650f, WithTx + WithForkID +
 //! WithAfterGenesis, plus WithAfterChronicle when `.chronicle`) and once
-//! through bsvz (`ExecutionFlags.postChronicleBsv()` / `postGenesisBsv()`).
+//! through bsvz (node words 0x3d0002 / 0xd0002: a post-Chronicle or post-Genesis coin
+//! with STRICTENC and SIGHASH_FORKID).
 //! The expected outcome and final stack are go-sdk's, copied verbatim; the
 //! go-sdk error is mapped to the bsvz error for the same failure. The rows
 //! and the oracle live in tests/support/chronicle_oracle (regenerate with
@@ -223,7 +224,7 @@ fn runRow(allocator: std.mem.Allocator, row: Row) !void {
         .outputs = &.{},
         .lock_time = 0,
     };
-    const flags = if (row.chronicle) ExecutionFlags.postChronicleBsv() else ExecutionFlags.postGenesisBsv();
+    const flags = if (row.chronicle) (try ExecutionFlags.fromNodeWord(0x3d0002)) else (try ExecutionFlags.fromNodeWord(0xd0002));
 
     const result = engine.executeScript(.{ .allocator = allocator, .tx = &tx, .flags = flags }, Script.init(script_bytes));
     switch (row.outcome) {
@@ -278,7 +279,7 @@ test "chronicle arithmetic honours minimal_data on its operands" {
     // 0x0100 is 1, non-minimally encoded.
     const script = [_]u8{ 0x02, 0x01, 0x00, 0x8d };
 
-    var flags = ExecutionFlags.postChronicleBsv();
+    var flags = (try ExecutionFlags.fromNodeWord(0x3d0002));
     var lax = try execute(allocator, null, flags, &script);
     defer lax.deinit(allocator);
     try std.testing.expectEqualSlices(u8, &[_]u8{0x02}, lax.state.stack.items[0]);
@@ -288,7 +289,7 @@ test "chronicle arithmetic honours minimal_data on its operands" {
 }
 
 test "OP_VER needs a transaction" {
-    try std.testing.expectError(error.MissingChecksigContext, execute(std.testing.allocator, null, ExecutionFlags.postChronicleBsv(), &[_]u8{0x62}));
+    try std.testing.expectError(error.MissingChecksigContext, execute(std.testing.allocator, null, (try ExecutionFlags.fromNodeWord(0x3d0002)), &[_]u8{0x62}));
 }
 
 test "0xb3..0xb7 are upgradable NOPs only before chronicle" {
@@ -296,11 +297,11 @@ test "0xb3..0xb7 are upgradable NOPs only before chronicle" {
     // "abcdef" 1 3 OP_SUBSTR
     const script = [_]u8{ 0x06, 'a', 'b', 'c', 'd', 'e', 'f', 0x51, 0x53, 0xb3 };
 
-    var pre = ExecutionFlags.postGenesisBsv();
+    var pre = (try ExecutionFlags.fromNodeWord(0xd0002));
     pre.discourage_upgradable_nops = true;
     try std.testing.expectError(error.DiscourageUpgradableNops, execute(allocator, null, pre, &script));
 
-    var post = ExecutionFlags.postChronicleBsv();
+    var post = (try ExecutionFlags.fromNodeWord(0x3d0002));
     post.discourage_upgradable_nops = true;
     var result = try execute(allocator, null, post, &script);
     defer result.deinit(allocator);
@@ -320,33 +321,25 @@ fn numberOpScript(allocator: std.mem.Allocator, number_len: usize, op: u8) ![]u8
     return out;
 }
 
-test "chronicle raises the script number length limit to 32 MiB" {
+test "chronicle raises the script number length limit to 32,000,000 bytes" {
     const allocator = std.testing.allocator;
     const limits = bsvz.script.limits;
-    try std.testing.expectEqual(@as(usize, 32 * 1024 * 1024), limits.max_script_number_length_after_chronicle);
+    try std.testing.expectEqual(@as(usize, 32_000_000), limits.max_script_number_length_after_chronicle);
 
     // 750,001 bytes: over the post-Genesis limit (go-sdk afterGenesisConfig:
     // 750 * 1000), under Chronicle's (afterChronicleConfig: 32 MiB).
     const over_genesis = try numberOpScript(allocator, 750_001, 0x8b); // OP_1ADD
     defer allocator.free(over_genesis);
-    try std.testing.expectError(error.NumberTooBig, execute(allocator, null, ExecutionFlags.postGenesisBsv(), over_genesis));
-    var ok = try execute(allocator, null, ExecutionFlags.postChronicleBsv(), over_genesis);
+    try std.testing.expectError(error.NumberTooBig, execute(allocator, null, (try ExecutionFlags.fromNodeWord(0xd0002)), over_genesis));
+    var ok = try execute(allocator, null, (try ExecutionFlags.fromNodeWord(0x3d0002)), over_genesis);
     defer ok.deinit(allocator);
     try std.testing.expect(ok.success);
     try std.testing.expectEqual(@as(usize, 750_001), ok.state.stack.items[0].len);
     try std.testing.expectEqual(@as(u8, 0x01), ok.state.stack.items[0][0]);
     try std.testing.expectEqual(@as(u8, 0x01), ok.state.stack.items[0][750_000]);
 
-    // Chronicle's limit replaces max_script_number_length (as go-sdk's config
-    // does), so a caller's lower post-Genesis limit does not apply under it.
-    var capped = ExecutionFlags.postChronicleBsv();
-    capped.max_script_number_length = 4;
-    var five = try execute(allocator, null, capped, &[_]u8{ 0x05, 0, 0, 0, 0, 1, 0x8b });
-    defer five.deinit(allocator);
-    try std.testing.expect(five.success);
-
-    // One byte over 32 MiB fails under Chronicle too.
+    // One byte over 32,000,000 fails under Chronicle too.
     const over_chronicle = try numberOpScript(allocator, limits.max_script_number_length_after_chronicle + 1, 0x8d); // OP_2MUL
     defer allocator.free(over_chronicle);
-    try std.testing.expectError(error.NumberTooBig, execute(allocator, null, ExecutionFlags.postChronicleBsv(), over_chronicle));
+    try std.testing.expectError(error.NumberTooBig, execute(allocator, null, (try ExecutionFlags.fromNodeWord(0x3d0002)), over_chronicle));
 }

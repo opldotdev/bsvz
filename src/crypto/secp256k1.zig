@@ -373,8 +373,10 @@ fn verifyDigest256RelaxedWithParsedKey(
     digest: [32]u8,
     der_bytes: []const u8,
 ) !bool {
-    const parsed_sig = parseLaxDerSignature(der_bytes) catch return error.InvalidEncoding;
-    return verifyDigest256WithStdlib(public_key, digest, parsed_sig);
+    const parsed = try parseDerLax(der_bytes);
+    // The all-zero signature the node substitutes on overflow never verifies.
+    if (std.mem.allEqual(u8, &parsed.r, 0) or std.mem.allEqual(u8, &parsed.s, 0)) return false;
+    return verifyDigest256WithStdlib(public_key, digest, .{ .r = parsed.r, .s = parsed.s });
 }
 
 fn verifyDigest256WithStdlib(
@@ -403,54 +405,91 @@ fn parseStdPublicKeyRelaxed(sec1: []const u8) !EcdsaSha256d.PublicKey {
     return EcdsaSha256d.PublicKey.fromSec1(sec1) catch error.InvalidEncoding;
 }
 
-fn parseLaxDerSignature(der_bytes: []const u8) Error!EcdsaSha256d.Signature {
-    if (der_bytes.len < 8) return error.InvalidEncoding;
-    if (der_bytes[0] != 0x30) return error.InvalidEncoding;
+/// R and S as the node's lax DER parser reads them, big-endian.
+pub const LaxDerSignature = struct {
+    r: [32]u8,
+    s: [32]u8,
+};
 
-    const total_len = 2 + @as(usize, der_bytes[1]);
-    if (total_len > der_bytes.len or total_len < 8) return error.InvalidEncoding;
-    if (total_len > signature.max_der_signature_len) return error.InvalidEncoding;
+const curve_order_be = [32]u8{
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xfe,
+    0xba, 0xae, 0xdc, 0xe6, 0xaf, 0x48, 0xa0, 0x3b,
+    0xbf, 0xd2, 0x5e, 0x8c, 0xd0, 0x36, 0x41, 0x41,
+};
 
-    const der = der_bytes[0..total_len];
-    var index: usize = 2;
+/// The node's ecdsa_signature_parse_der_lax (bitcoin-sv pubkey.cpp), which
+/// CPubKey::Verify and CPubKey::CheckLowS use whatever the script flags are.
+/// It accepts long-form and zero-padded length bytes, an unread sequence
+/// length, padded or negative integers and bytes after S.
+/// `error.InvalidEncoding` where the node's parser returns 0. Where it
+/// succeeds but R or S has more than 32 significant bytes or is not below
+/// the group order, R and S are both zero (the node's all-zero signature).
+pub fn parseDerLax(der: []const u8) Error!LaxDerSignature {
+    var pos: usize = 0;
 
-    if (der[index] != 0x02) return error.InvalidEncoding;
-    index += 1;
+    if (pos == der.len or der[pos] != 0x30) return error.InvalidEncoding;
+    pos += 1;
+    if (pos == der.len) return error.InvalidEncoding;
+    var len_byte: usize = der[pos];
+    pos += 1;
+    if (len_byte & 0x80 != 0) {
+        len_byte -= 0x80;
+        if (len_byte > der.len - pos) return error.InvalidEncoding;
+        pos += len_byte;
+    }
 
-    const r_len = @as(usize, der[index]);
-    index += 1;
-    if (r_len == 0 or r_len > der.len - index - 3) return error.InvalidEncoding;
-    const r_bytes = der[index .. index + r_len];
-    index += r_len;
+    if (pos == der.len or der[pos] != 0x02) return error.InvalidEncoding;
+    pos += 1;
+    var r_len = try readLaxDerLength(der, &pos);
+    if (r_len > der.len - pos) return error.InvalidEncoding;
+    var r_pos = pos;
+    pos += r_len;
 
-    if (der[index] != 0x02) return error.InvalidEncoding;
-    index += 1;
+    if (pos == der.len or der[pos] != 0x02) return error.InvalidEncoding;
+    pos += 1;
+    var s_len = try readLaxDerLength(der, &pos);
+    if (s_len > der.len - pos) return error.InvalidEncoding;
+    var s_pos = pos;
 
-    const s_len = @as(usize, der[index]);
-    index += 1;
-    if (s_len == 0 or s_len > der.len - index) return error.InvalidEncoding;
-    const s_bytes = der[index .. index + s_len];
-    index += s_len;
+    while (r_len > 0 and der[r_pos] == 0) {
+        r_len -= 1;
+        r_pos += 1;
+    }
+    while (s_len > 0 and der[s_pos] == 0) {
+        s_len -= 1;
+        s_pos += 1;
+    }
 
-    if (index != der.len) return error.InvalidEncoding;
-
-    return .{
-        .r = try normalizeLaxDerInt(r_bytes),
-        .s = try normalizeLaxDerInt(s_bytes),
-    };
+    const zero: LaxDerSignature = .{ .r = @splat(0), .s = @splat(0) };
+    if (r_len > 32 or s_len > 32) return zero;
+    var out = zero;
+    @memcpy(out.r[32 - r_len ..], der[r_pos .. r_pos + r_len]);
+    @memcpy(out.s[32 - s_len ..], der[s_pos .. s_pos + s_len]);
+    if (std.mem.order(u8, &out.r, &curve_order_be) != .lt or std.mem.order(u8, &out.s, &curve_order_be) != .lt) return zero;
+    return out;
 }
 
-fn normalizeLaxDerInt(raw: []const u8) Error![32]u8 {
-    var bytes = raw;
-    while (bytes.len > 1 and bytes[0] == 0x00) {
-        bytes = bytes[1..];
+/// An integer's length in the node's lax parser: short form, or long form
+/// with its leading zero bytes skipped and fewer than 8 significant bytes.
+fn readLaxDerLength(der: []const u8, pos: *usize) Error!usize {
+    if (pos.* == der.len) return error.InvalidEncoding;
+    var len_byte: usize = der[pos.*];
+    pos.* += 1;
+    if (len_byte & 0x80 == 0) return len_byte;
+    len_byte -= 0x80;
+    if (len_byte > der.len - pos.*) return error.InvalidEncoding;
+    while (len_byte > 0 and der[pos.*] == 0) {
+        pos.* += 1;
+        len_byte -= 1;
     }
-    if (bytes.len > 32) return error.InvalidEncoding;
-
-    var out = @as([32]u8, @splat(0));
-    @memcpy(out[32 - bytes.len ..], bytes);
-    if (std.mem.allEqual(u8, &out, 0)) return error.InvalidEncoding;
-    return out;
+    if (len_byte >= @sizeOf(usize)) return error.InvalidEncoding;
+    var len: usize = 0;
+    while (len_byte > 0) : (len_byte -= 1) {
+        len = (len << 8) + der[pos.*];
+        pos.* += 1;
+    }
+    return len;
 }
 
 test "public key derivation and sha256 sign/verify roundtrip" {
@@ -506,9 +545,32 @@ test "relaxed der parser accepts padded integers that strict der rejects" {
         "\x30\x44\x02\x20\x00\x5e\xce\x13\x35\xe7\xf6\x57\xa1\xa1\xf4\x76\xa7\xfb\x5b\xd9\x09\x64\xe8\xa0\x22\x48\x9f\x89\x06\x14\xa0\x4a\xcf\xb7\x34\xc0" ++
         "\x02\x20\x6c\x12\xb8\x29\x4a\x65\x13\xc7\x71\x0e\x8c\x82\xd3\xc2\x3d\x75\xcd\xbf\xe8\x32\x00\xeb\x7e\xfb\x49\x57\x01\x95\x85\x01\xa5\xd6";
 
-    const parsed = try parseLaxDerSignature(lax_sig);
+    const parsed = try parseDerLax(lax_sig);
     try std.testing.expect(!std.mem.allEqual(u8, &parsed.r, 0));
     try std.testing.expect(!std.mem.allEqual(u8, &parsed.s, 0));
+}
+
+test "the lax DER parser follows the node's ecdsa_signature_parse_der_lax" {
+    const r: [32]u8 = @splat(0x11);
+    const s: [32]u8 = @splat(0x22);
+    // Long-form sequence length, long-form zero-padded integer lengths, bytes after S.
+    const lax = [_]u8{ 0x30, 0x81, 0x46, 0x02, 0x82, 0x00, 0x20 } ++ r ++ [_]u8{ 0x02, 0x20 } ++ s ++ [_]u8{ 0xde, 0xad };
+    const parsed = try parseDerLax(&lax);
+    try std.testing.expectEqualSlices(u8, &r, &parsed.r);
+    try std.testing.expectEqualSlices(u8, &s, &parsed.s);
+
+    // 33 significant bytes, or a value not below the order, is the all-zero signature.
+    const wide = [_]u8{ 0x30, 0x45, 0x02, 0x21, 0x01 } ++ r ++ [_]u8{ 0x02, 0x20 } ++ s;
+    const zeroed = try parseDerLax(&wide);
+    try std.testing.expect(std.mem.allEqual(u8, &zeroed.r, 0) and std.mem.allEqual(u8, &zeroed.s, 0));
+    const at_order = [_]u8{ 0x30, 0x45, 0x02, 0x20 } ++ r ++ [_]u8{ 0x02, 0x21, 0x00 } ++ curve_order_be;
+    const zeroed_s = try parseDerLax(&at_order);
+    try std.testing.expect(std.mem.allEqual(u8, &zeroed_s.r, 0) and std.mem.allEqual(u8, &zeroed_s.s, 0));
+
+    // Where the node's parser returns 0.
+    try std.testing.expectError(error.InvalidEncoding, parseDerLax(&[_]u8{ 0x31, 0x00 }));
+    try std.testing.expectError(error.InvalidEncoding, parseDerLax(&[_]u8{ 0x30, 0x06, 0x02, 0x05, 0x01 }));
+    try std.testing.expectError(error.InvalidEncoding, parseDerLax(&[_]u8{ 0x30, 0x06, 0x02, 0x88, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01 }));
 }
 
 test "digest verification helpers match expected truth values" {

@@ -5,9 +5,9 @@
 //! come from tests/fixtures/amm_pool_vectors.zig; go-sdk accepted each pool
 //! spend under WithAfterChronicle when they were generated. Here bsvz must
 //! accept every input of every fixture transaction whose previous output is
-//! also a fixture with `ExecutionFlags.postChronicleBsv()` (now also the
+//! also a fixture with `(try ExecutionFlags.fromNodeWord(0x3d0002))` (now also the
 //! default), and reject each pool spend (input 0 of the swaps and the
-//! removal) under `ExecutionFlags.postGenesisBsv()` (pre-Chronicle).
+//! removal) under `(try ExecutionFlags.fromNodeWord(0xd0002))` (pre-Chronicle).
 const std = @import("std");
 const bsvz = @import("bsvz");
 const vectors = @import("fixtures/amm_pool_vectors.zig");
@@ -61,7 +61,7 @@ test "Rúnar AMM pool spends verify under Chronicle and only under Chronicle" {
                 .input_index = input_index,
                 .previous_output = previous_output,
                 .unlocking_script = input.unlocking_script,
-                .flags = ExecutionFlags.postChronicleBsv(),
+                .flags = (try ExecutionFlags.fromNodeWord(0x3d0002)),
             });
             if (with_chronicle != .success) {
                 std.debug.print("{s} input {}: {any}\n", .{ f.name, input_index, with_chronicle });
@@ -78,7 +78,7 @@ test "Rúnar AMM pool spends verify under Chronicle and only under Chronicle" {
                 .input_index = input_index,
                 .previous_output = previous_output,
                 .unlocking_script = input.unlocking_script,
-                .flags = ExecutionFlags.postGenesisBsv(),
+                .flags = (try ExecutionFlags.fromNodeWord(0xd0002)),
             });
             if (isPoolSpend(f.name) and input_index == 0) {
                 // Pre-Chronicle, OP_2MUL is a disabled opcode.
