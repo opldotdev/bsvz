@@ -206,10 +206,12 @@ fn executeIntoState(
             if (!early_return_after_genesis and shouldExecute(state)) try pushNum(ctx, state, small_int);
             continue;
         }
+        // The node counts every opcode above OP_16 it reads, executed or not
+        // (OP_RESERVED is below OP_16 and is not counted).
+        if (byte > @intFromEnum(opcode.Opcode.OP_16)) try countOp(ctx, state);
 
         switch (op) {
             .OP_IF, .OP_NOTIF => {
-                try countOp(ctx, state);
                 if (shouldExecute(state)) {
                     if (state.stack.items.len == 0) return error.UnbalancedConditionals;
                     const cond_bytes = try popOwned(state);
@@ -249,7 +251,6 @@ fn executeIntoState(
             // Source: go-sdk operations.go opcodeVerConditional /
             // resolveVerCondition / txVersionMatchesBytes.
             .OP_VERIF, .OP_VERNOTIF => if (after_chronicle) {
-                try countOp(ctx, state);
                 if (!early_return_after_genesis and shouldExecute(state)) {
                     if (state.stack.items.len == 0) return error.UnbalancedConditionals;
                     const item = try popOwned(state);
@@ -281,14 +282,13 @@ fn executeIntoState(
 
         switch (op) {
             .OP_0, .OP_PUSHDATA1, .OP_PUSHDATA2, .OP_PUSHDATA4, .OP_1NEGATE, .OP_1, .OP_2, .OP_3, .OP_4, .OP_5, .OP_6, .OP_7, .OP_8, .OP_9, .OP_10, .OP_11, .OP_12, .OP_13, .OP_14, .OP_15, .OP_16, .OP_IF, .OP_NOTIF, .OP_ELSE, .OP_ENDIF => unreachable,
-            .OP_NOP => try countOp(ctx, state),
+            .OP_NOP => {},
             .OP_SUBSTR,
             .OP_LEFT,
             .OP_RIGHT,
             .OP_LSHIFTNUM,
             .OP_RSHIFTNUM,
             => {
-                try countOp(ctx, state);
                 if (after_chronicle) {
                     try executeChronicleNopReplacement(ctx, state, op);
                 } else if (ctx.flags.discourage_upgradable_nops) {
@@ -299,11 +299,9 @@ fn executeIntoState(
             .OP_NOP9,
             .OP_NOP10,
             => {
-                try countOp(ctx, state);
                 if (ctx.flags.discourage_upgradable_nops) return error.DiscourageUpgradableNops;
             },
             .OP_CHECKLOCKTIMEVERIFY => {
-                try countOp(ctx, state);
                 if (!ctx.flags.verify_check_locktime or ctx.flags.utxo_after_genesis) {
                     if (ctx.flags.discourage_upgradable_nops) return error.DiscourageUpgradableNops;
                 } else {
@@ -311,7 +309,6 @@ fn executeIntoState(
                 }
             },
             .OP_CHECKSEQUENCEVERIFY => {
-                try countOp(ctx, state);
                 if (!ctx.flags.verify_check_sequence or ctx.flags.utxo_after_genesis) {
                     if (ctx.flags.discourage_upgradable_nops) return error.DiscourageUpgradableNops;
                 } else {
@@ -323,7 +320,6 @@ fn executeIntoState(
             // and an error without a transaction).
             .OP_VER => {
                 if (!after_chronicle) return error.UnknownOpcode;
-                try countOp(ctx, state);
                 const tx = ctx.tx orelse return error.MissingChecksigContext;
                 var version_bytes: [4]u8 = undefined;
                 std.mem.writeInt(i32, &version_bytes, tx.version, .little);
@@ -337,7 +333,6 @@ fn executeIntoState(
             .OP_RESERVED2,
             => return error.UnknownOpcode,
             .OP_VERIFY => {
-                try countOp(ctx, state);
                 const value = try popOwned(state);
                 defer ctx.allocator.free(value);
                 if (!isTruthy(value)) return error.VerifyFailed;
@@ -350,38 +345,32 @@ fn executeIntoState(
                 continue;
             },
             .OP_CODESEPARATOR => {
-                try countOp(ctx, state);
                 state.last_code_separator = cursor;
             },
             .OP_TOALTSTACK => {
-                try countOp(ctx, state);
                 const item = try popOwned(state);
                 try state.alt_stack.append(ctx.allocator, item);
                 try checkStackSize(ctx, state);
             },
             .OP_FROMALTSTACK => {
-                try countOp(ctx, state);
                 if (state.alt_stack.items.len == 0) return error.AltStackUnderflow;
                 const item = state.alt_stack.pop() orelse unreachable;
                 try state.stack.append(ctx.allocator, item);
                 try checkStackSize(ctx, state);
             },
             .OP_2DROP => {
-                try countOp(ctx, state);
                 const a = try popOwned(state);
                 defer ctx.allocator.free(a);
                 const b = try popOwned(state);
                 defer ctx.allocator.free(b);
             },
             .OP_2DUP => {
-                try countOp(ctx, state);
                 const a = try peek(state, 1);
                 const b = try peek(state, 0);
                 try pushCopy(ctx, state, a);
                 try pushCopy(ctx, state, b);
             },
             .OP_3DUP => {
-                try countOp(ctx, state);
                 const a = try peek(state, 2);
                 const b = try peek(state, 1);
                 const c = try peek(state, 0);
@@ -390,14 +379,12 @@ fn executeIntoState(
                 try pushCopy(ctx, state, c);
             },
             .OP_2OVER => {
-                try countOp(ctx, state);
                 const a = try peek(state, 3);
                 const b = try peek(state, 2);
                 try pushCopy(ctx, state, a);
                 try pushCopy(ctx, state, b);
             },
             .OP_2ROT => {
-                try countOp(ctx, state);
                 if (state.stack.items.len < 6) return error.StackUnderflow;
                 const index = state.stack.items.len - 6;
                 const a = state.stack.orderedRemove(index);
@@ -407,7 +394,6 @@ fn executeIntoState(
                 try checkStackSize(ctx, state);
             },
             .OP_2SWAP => {
-                try countOp(ctx, state);
                 if (state.stack.items.len < 4) return error.StackUnderflow;
                 const len = state.stack.items.len;
                 const a = state.stack.items[len - 4];
@@ -420,40 +406,32 @@ fn executeIntoState(
                 state.stack.items[len - 1] = b;
             },
             .OP_IFDUP => {
-                try countOp(ctx, state);
                 const top = try peek(state, 0);
                 if (isTruthy(top)) try pushCopy(ctx, state, top);
             },
             .OP_DEPTH => {
-                try countOp(ctx, state);
                 try pushNum(ctx, state, @intCast(state.stack.items.len));
             },
             .OP_DROP => {
-                try countOp(ctx, state);
                 const value = try popOwned(state);
                 defer ctx.allocator.free(value);
             },
             .OP_DUP => {
-                try countOp(ctx, state);
                 try pushCopy(ctx, state, try peek(state, 0));
             },
             .OP_NIP => {
-                try countOp(ctx, state);
                 if (state.stack.items.len < 2) return error.StackUnderflow;
                 const value = state.stack.orderedRemove(state.stack.items.len - 2);
                 ctx.allocator.free(value);
             },
             .OP_OVER => {
-                try countOp(ctx, state);
                 try pushCopy(ctx, state, try peek(state, 1));
             },
             .OP_PICK => {
-                try countOp(ctx, state);
                 const n = try popIndex(ctx, state);
                 try pushCopy(ctx, state, try peek(state, n));
             },
             .OP_ROLL => {
-                try countOp(ctx, state);
                 const n = try popIndex(ctx, state);
                 if (n >= state.stack.items.len) return error.StackUnderflow;
                 const index = state.stack.items.len - 1 - n;
@@ -461,20 +439,17 @@ fn executeIntoState(
                 try state.stack.append(ctx.allocator, item);
             },
             .OP_ROT => {
-                try countOp(ctx, state);
                 if (state.stack.items.len < 3) return error.StackUnderflow;
                 const index = state.stack.items.len - 3;
                 const item = state.stack.orderedRemove(index);
                 try state.stack.append(ctx.allocator, item);
             },
             .OP_SWAP => {
-                try countOp(ctx, state);
                 if (state.stack.items.len < 2) return error.StackUnderflow;
                 const len = state.stack.items.len;
                 std.mem.swap([]u8, &state.stack.items[len - 1], &state.stack.items[len - 2]);
             },
             .OP_TUCK => {
-                try countOp(ctx, state);
                 if (state.stack.items.len < 2) return error.StackUnderflow;
                 try ensureCanGrow(ctx, state, 1);
                 const copy = try ctx.allocator.dupe(u8, state.stack.items[state.stack.items.len - 1]);
@@ -485,7 +460,6 @@ fn executeIntoState(
                 }
             },
             .OP_CAT => {
-                try countOp(ctx, state);
                 const right = try popOwned(state);
                 defer ctx.allocator.free(right);
                 const left = try popOwned(state);
@@ -496,7 +470,6 @@ fn executeIntoState(
                 try pushOwned(ctx, state, out);
             },
             .OP_SPLIT => {
-                try countOp(ctx, state);
                 const position = try popIndex(ctx, state);
                 const data = try popOwned(state);
                 defer ctx.allocator.free(data);
@@ -505,8 +478,11 @@ fn executeIntoState(
                 try pushCopy(ctx, state, data[position..]);
             },
             .OP_NUM2BIN => {
-                try countOp(ctx, state);
+                if (state.stack.items.len < 2) return error.StackUnderflow;
+                // PUSH_SIZE for a size below 0 or above INT32_MAX, and above the
+                // element limit before Genesis, before anything is allocated.
                 const size = try popElementSize(ctx, state);
+                if (size > std.math.maxInt(i32)) return error.NumberTooBig;
                 if (size > ctx.flags.maxElementSize()) return error.NumberTooBig;
                 const value_bytes = try popOwned(state);
                 defer ctx.allocator.free(value_bytes);
@@ -518,7 +494,6 @@ fn executeIntoState(
                 try pushOwned(ctx, state, encoded);
             },
             .OP_BIN2NUM => {
-                try countOp(ctx, state);
                 const value_bytes = try popOwned(state);
                 defer ctx.allocator.free(value_bytes);
                 var value = try num.ScriptNum.bin2num(ctx.allocator, value_bytes);
@@ -529,11 +504,9 @@ fn executeIntoState(
                 try pushCopy(ctx, state, minimal);
             },
             .OP_SIZE => {
-                try countOp(ctx, state);
                 try pushNum(ctx, state, @intCast((try peek(state, 0)).len));
             },
             .OP_INVERT => {
-                try countOp(ctx, state);
                 const data = try popOwned(state);
                 defer ctx.allocator.free(data);
                 var out = try ctx.allocator.alloc(u8, data.len);
@@ -541,7 +514,6 @@ fn executeIntoState(
                 try pushOwned(ctx, state, out);
             },
             .OP_AND, .OP_OR, .OP_XOR => {
-                try countOp(ctx, state);
                 const right = try popOwned(state);
                 defer ctx.allocator.free(right);
                 const left = try popOwned(state);
@@ -559,7 +531,6 @@ fn executeIntoState(
                 try pushOwned(ctx, state, out);
             },
             .OP_EQUAL => {
-                try countOp(ctx, state);
                 const right = try popOwned(state);
                 defer ctx.allocator.free(right);
                 const left = try popOwned(state);
@@ -567,7 +538,6 @@ fn executeIntoState(
                 try pushBool(ctx, state, std.mem.eql(u8, left, right));
             },
             .OP_EQUALVERIFY => {
-                try countOp(ctx, state);
                 const right = try popOwned(state);
                 defer ctx.allocator.free(right);
                 const left = try popOwned(state);
@@ -575,7 +545,6 @@ fn executeIntoState(
                 if (!std.mem.eql(u8, left, right)) return error.VerifyFailed;
             },
             .OP_1ADD, .OP_1SUB, .OP_NEGATE, .OP_ABS, .OP_NOT, .OP_0NOTEQUAL => {
-                try countOp(ctx, state);
                 var value = try popNum(ctx, state);
                 defer value.deinit();
                 if (op == .OP_NOT or op == .OP_0NOTEQUAL) {
@@ -589,6 +558,7 @@ fn executeIntoState(
                         else => unreachable,
                     };
                     defer out.deinit();
+                    try checkResultLength(ctx, &out);
                     try pushScriptNum(ctx, state, &out);
                 }
             },
@@ -600,7 +570,6 @@ fn executeIntoState(
             // opcode2Div (ScriptNumber.Mul / .Div, the latter big.Int.Quo).
             .OP_2MUL, .OP_2DIV => {
                 if (!after_chronicle) return error.UnknownOpcode;
-                try countOp(ctx, state);
                 var value = try popNum(ctx, state);
                 defer value.deinit();
                 const two = num.ScriptNum.fromInt(2);
@@ -609,45 +578,54 @@ fn executeIntoState(
                 else
                     try value.divTrunc(&two, ctx.allocator);
                 defer out.deinit();
+                try checkResultLength(ctx, &out);
                 try pushScriptNum(ctx, state, &out);
             },
             .OP_ADD, .OP_SUB, .OP_MUL, .OP_DIV, .OP_MOD => {
-                try countOp(ctx, state);
-                var right = try popNum(ctx, state);
-                defer right.deinit();
-                var left = try popNum(ctx, state);
-                defer left.deinit();
+                var operands = try popNums(ctx, state, 2);
+                defer for (&operands) |*operand| operand.deinit();
+                const left = &operands[0];
+                const right = &operands[1];
                 if (right.isZero() and (op == .OP_DIV or op == .OP_MOD)) return error.DivisionByZero;
                 // The node's OP_MUL fails in OpenSSL's BN_mul before any size check
                 // for some operands above 8 MiB (SCRIPT_ERR_BIG_INT).
-                if (op == .OP_MUL and ctx.flags.utxo_after_genesis and num.ScriptNum.bnMulFails(&left, &right)) {
+                if (op == .OP_MUL and ctx.flags.utxo_after_genesis and num.ScriptNum.bnMulFails(left, right)) {
                     return error.NumberTooBig;
                 }
                 var out = switch (op) {
-                    .OP_ADD => try left.add(&right, ctx.allocator),
-                    .OP_SUB => try left.sub(&right, ctx.allocator),
-                    .OP_MUL => try left.mul(&right, ctx.allocator),
-                    .OP_DIV => try left.divTrunc(&right, ctx.allocator),
-                    .OP_MOD => try left.mod(&right, ctx.allocator),
+                    .OP_ADD => try left.add(right, ctx.allocator),
+                    .OP_SUB => try left.sub(right, ctx.allocator),
+                    .OP_MUL => try left.mul(right, ctx.allocator),
+                    .OP_DIV => try left.divTrunc(right, ctx.allocator),
+                    .OP_MOD => try left.mod(right, ctx.allocator),
                     else => unreachable,
                 };
                 defer out.deinit();
+                try checkResultLength(ctx, &out);
                 try pushScriptNum(ctx, state, &out);
             },
             .OP_LSHIFT, .OP_RSHIFT => {
-                try countOp(ctx, state);
-                const shift = try popShiftCount(ctx, state);
+                if (state.stack.items.len < 2) return error.StackUnderflow;
+                var count = try popNum(ctx, state);
+                defer count.deinit();
+                if (count.isNegative()) return error.NegativeShift;
                 const data = try popOwned(state);
                 defer ctx.allocator.free(data);
-                const out = try shiftBytes(ctx.allocator, data, shift, op == .OP_LSHIFT);
+                // A count of at least the data's bit length fills it with zeros,
+                // whatever the count's width.
+                const bits = data.len * 8;
+                const shift: usize = switch (count) {
+                    .small => |small| @min(@as(usize, @intCast(small)), bits),
+                    .big => |big_value| big_value.toInt(usize) catch bits,
+                };
+                const out = try shiftBytes(ctx.allocator, data, @min(shift, bits), op == .OP_LSHIFT);
                 try pushOwned(ctx, state, out);
             },
             .OP_BOOLAND, .OP_BOOLOR => {
-                try countOp(ctx, state);
-                var right = try popNum(ctx, state);
-                defer right.deinit();
-                var left = try popNum(ctx, state);
-                defer left.deinit();
+                var operands = try popNums(ctx, state, 2);
+                defer for (&operands) |*operand| operand.deinit();
+                const left = &operands[0];
+                const right = &operands[1];
                 try pushBool(ctx, state, switch (op) {
                     .OP_BOOLAND => !left.isZero() and !right.isZero(),
                     .OP_BOOLOR => !left.isZero() or !right.isZero(),
@@ -655,12 +633,9 @@ fn executeIntoState(
                 });
             },
             .OP_NUMEQUAL, .OP_NUMNOTEQUAL, .OP_LESSTHAN, .OP_GREATERTHAN, .OP_LESSTHANOREQUAL, .OP_GREATERTHANOREQUAL => {
-                try countOp(ctx, state);
-                var right = try popNum(ctx, state);
-                defer right.deinit();
-                var left = try popNum(ctx, state);
-                defer left.deinit();
-                const ordering = left.order(&right);
+                var operands = try popNums(ctx, state, 2);
+                defer for (&operands) |*operand| operand.deinit();
+                const ordering = operands[0].order(&operands[1]);
                 try pushBool(ctx, state, switch (op) {
                     .OP_NUMEQUAL => ordering == .eq,
                     .OP_NUMNOTEQUAL => ordering != .eq,
@@ -672,43 +647,33 @@ fn executeIntoState(
                 });
             },
             .OP_NUMEQUALVERIFY => {
-                try countOp(ctx, state);
-                var right = try popNum(ctx, state);
-                defer right.deinit();
-                var left = try popNum(ctx, state);
-                defer left.deinit();
-                if (!left.eql(&right)) return error.VerifyFailed;
+                var operands = try popNums(ctx, state, 2);
+                defer for (&operands) |*operand| operand.deinit();
+                if (!operands[0].eql(&operands[1])) return error.VerifyFailed;
             },
             .OP_MIN, .OP_MAX => {
-                try countOp(ctx, state);
-                var right = try popNum(ctx, state);
-                defer right.deinit();
-                var left = try popNum(ctx, state);
-                defer left.deinit();
+                var operands = try popNums(ctx, state, 2);
+                defer for (&operands) |*operand| operand.deinit();
+                const left = &operands[0];
+                const right = &operands[1];
                 const chosen = if (op == .OP_MIN)
-                    (if (left.order(&right) == .gt) &right else &left)
+                    (if (left.order(right) == .gt) right else left)
                 else
-                    (if (left.order(&right) == .lt) &right else &left);
+                    (if (left.order(right) == .lt) right else left);
                 try pushScriptNum(ctx, state, chosen);
             },
             .OP_WITHIN => {
-                try countOp(ctx, state);
-                var max = try popNum(ctx, state);
-                defer max.deinit();
-                var min = try popNum(ctx, state);
-                defer min.deinit();
-                var value = try popNum(ctx, state);
-                defer value.deinit();
-                try pushBool(ctx, state, value.order(&min) != .lt and value.order(&max) == .lt);
+                var operands = try popNums(ctx, state, 3);
+                defer for (&operands) |*operand| operand.deinit();
+                const value = &operands[0];
+                try pushBool(ctx, state, value.order(&operands[1]) != .lt and value.order(&operands[2]) == .lt);
             },
             .OP_RIPEMD160, .OP_SHA1, .OP_SHA256, .OP_HASH160, .OP_HASH256 => {
-                try countOp(ctx, state);
                 const data = try popOwned(state);
                 defer ctx.allocator.free(data);
                 try pushOwned(ctx, state, try hashOp(ctx.allocator, op, data));
             },
             .OP_CHECKSIG, .OP_CHECKSIGVERIFY => {
-                try countOp(ctx, state);
                 const pubkey_bytes = try popOwned(state);
                 defer ctx.allocator.free(pubkey_bytes);
                 const sig_bytes = try popOwned(state);
@@ -722,7 +687,6 @@ fn executeIntoState(
                 }
             },
             .OP_CHECKMULTISIG, .OP_CHECKMULTISIGVERIFY => {
-                try countOp(ctx, state);
                 const valid = try verifyCheckmultisig(ctx, state, active_script, script);
                 if (op == .OP_CHECKMULTISIGVERIFY) {
                     if (!valid) return error.VerifyFailed;
@@ -839,6 +803,21 @@ fn popNum(ctx: ExecutionContext, state: *ExecutionState) Error!num.ScriptNum {
     return decodeScriptNum(ctx, value_bytes);
 }
 
+/// The node's (x1 x2 -- out) and (x min max -- out) operands: the stack check
+/// first, then each item read as a number from the deepest up, then popped.
+fn popNums(ctx: ExecutionContext, state: *ExecutionState, comptime count: usize) Error![count]num.ScriptNum {
+    if (state.stack.items.len < count) return error.StackUnderflow;
+    const first = state.stack.items.len - count;
+    var values: [count]num.ScriptNum = undefined;
+    var decoded: usize = 0;
+    errdefer for (values[0..decoded]) |*value| value.deinit();
+    while (decoded < count) : (decoded += 1) {
+        values[decoded] = try decodeScriptNum(ctx, state.stack.items[first + decoded]);
+    }
+    for (0..count) |_| ctx.allocator.free(try popOwned(state));
+    return values;
+}
+
 fn decodeScriptNum(ctx: ExecutionContext, value_bytes: []const u8) Error!num.ScriptNum {
     if (value_bytes.len > ctx.flags.maxScriptNumberLength()) return error.NumberTooBig;
     if (requireMinimal(ctx)) {
@@ -871,20 +850,67 @@ fn popIndex(ctx: ExecutionContext, state: *ExecutionState) Error!usize {
     return value.toIndex() catch error.InvalidStackIndex;
 }
 
+/// A CHECKMULTISIG count: a script number of at most 4 bytes in every era
+/// (CScriptNum::MAXIMUM_ELEMENT_SIZE); a negative count is `negative_error`.
+fn popMultisigCount(ctx: ExecutionContext, state: *ExecutionState, negative_error: Error) Error!usize {
+    const bytes = try popOwned(state);
+    defer ctx.allocator.free(bytes);
+    var value = try decodeScriptNumWithMaxLen(ctx, bytes, 4);
+    defer value.deinit();
+    if (value.isNegative()) return negative_error;
+    return std.math.cast(usize, try scriptNumToI64(&value)) orelse negative_error;
+}
+
+/// The node's int64 CScriptNum (`CScriptNum{elem, requireMinimal, max}`) read
+/// through getint(): longer than the era's number length is
+/// SCRIPTNUM_OVERFLOW, a non-minimal encoding under MINIMALDATA is
+/// MINIMALDATA, a value int64 cannot hold (bsv::deserialize<int64_t>) is
+/// SCRIPTNUM_OVERFLOW, and the result is clamped to int32.
+fn popInt32Clamped(ctx: ExecutionContext, state: *ExecutionState) Error!i32 {
+    const bytes = try popOwned(state);
+    defer ctx.allocator.free(bytes);
+    if (bytes.len > ctx.flags.maxScriptNumberLength()) return error.NumberTooBig;
+    if (requireMinimal(ctx)) {
+        var minimal = num.ScriptNum.decodeMinimalOwned(ctx.allocator, bytes) catch |err| switch (err) {
+            error.NonMinimalEncoding => return error.MinimalData,
+            else => |e| return e,
+        };
+        minimal.deinit();
+    }
+    const value = deserializeInt64(bytes) orelse return error.NumberTooBig;
+    return @intCast(std.math.clamp(value, std.math.minInt(i32), std.math.maxInt(i32)));
+}
+
+/// bsv::deserialize<int64_t> (int_serialization.h): null for more than 9
+/// bytes, or for 9 bytes whose last byte carries magnitude bits or whose
+/// magnitude is out of range for its sign.
+fn deserializeInt64(bytes: []const u8) ?i64 {
+    if (bytes.len == 0) return 0;
+    if (bytes.len > 9) return null;
+    if (bytes.len == 9 and (bytes[8] & 0x7f) != 0) return null;
+
+    var magnitude: u64 = 0;
+    const magnitude_len = if (bytes.len == 9) 8 else bytes.len;
+    for (bytes[0..magnitude_len], 0..) |byte, index| {
+        const part: u64 = if (index == bytes.len - 1) byte & 0x7f else byte;
+        magnitude |= part << @intCast(8 * index);
+    }
+    const negative = (bytes[bytes.len - 1] & 0x80) != 0;
+    if (bytes.len == 9) {
+        // Only INT64_MIN needs the extra sign byte as a negative number.
+        if (magnitude == @as(u64, 1) << 63) return if (negative) std.math.minInt(i64) else null;
+        if (magnitude > std.math.maxInt(i64)) return null;
+    }
+    const signed: i64 = @intCast(magnitude);
+    return if (negative) -signed else signed;
+}
+
 fn popElementSize(ctx: ExecutionContext, state: *ExecutionState) Error!usize {
     var value = try popNum(ctx, state);
     defer value.deinit();
     const signed = scriptNumToI64(&value) catch return error.NumberTooBig;
     if (signed < 0) return error.NumberTooBig;
     return std.math.cast(usize, signed) orelse error.NumberTooBig;
-}
-
-fn popShiftCount(ctx: ExecutionContext, state: *ExecutionState) Error!usize {
-    var value = try popNum(ctx, state);
-    defer value.deinit();
-    const signed = scriptNumToI64(&value) catch return error.InvalidStackIndex;
-    if (signed < 0) return error.NegativeShift;
-    return std.math.cast(usize, signed) orelse error.InvalidStackIndex;
 }
 
 /// The shift-count operand of OP_LSHIFTNUM/OP_RSHIFTNUM, which must fit a
@@ -909,6 +935,14 @@ fn scriptNumEncodedLen(ctx: ExecutionContext, value: *const num.ScriptNum) Error
     return encoded.len;
 }
 
+/// After Genesis the node's big-number arithmetic fails with
+/// SCRIPTNUM_OVERFLOW when a result is longer than the era's number length
+/// (script_num.cpp operator+=, -=, *=).
+fn checkResultLength(ctx: ExecutionContext, value: *const num.ScriptNum) Error!void {
+    if (!ctx.flags.utxo_after_genesis) return;
+    if (value.serializedSize() > ctx.flags.maxScriptNumberLength()) return error.NumberTooBig;
+}
+
 fn scriptNumToI64(value: *const num.ScriptNum) Error!i64 {
     return switch (value.*) {
         .small => |small| small,
@@ -927,14 +961,6 @@ fn txVersionMatches(ctx: ExecutionContext, item: []const u8) bool {
     return std.mem.eql(u8, item, &version_bytes);
 }
 
-/// Pops a script number used as a Chronicle byte offset or length. Values
-/// outside i64 are reported like any other out-of-range operand.
-fn popChronicleOperand(ctx: ExecutionContext, state: *ExecutionState) Error!i64 {
-    var value = try popNum(ctx, state);
-    defer value.deinit();
-    return scriptNumToI64(&value) catch error.NumberTooBig;
-}
-
 /// The Chronicle meanings of 0xb3..0xb7 (OP_NOP4..OP_NOP8). Source: go-sdk
 /// operations.go opcodeSubstr, opcodeLeft, opcodeRight (opcodeSliceBytes)
 /// and opcodeLShiftNum, opcodeRShiftNum (opcodeShiftNum); @bsv/sdk Spend.ts
@@ -945,8 +971,9 @@ fn executeChronicleNopReplacement(ctx: ExecutionContext, state: *ExecutionState,
         // unless 0 <= begin < size and 0 <= len <= size - begin (so it
         // always fails on empty data), as go-sdk and @bsv/sdk both do.
         opcode.Opcode.OP_SUBSTR => {
-            const len = try popChronicleOperand(ctx, state);
-            const begin = try popChronicleOperand(ctx, state);
+            if (state.stack.items.len < 3) return error.StackUnderflow;
+            const len: i64 = try popInt32Clamped(ctx, state);
+            const begin: i64 = try popInt32Clamped(ctx, state);
             const data = try popOwned(state);
             defer ctx.allocator.free(data);
             const size: i64 = @intCast(data.len);
@@ -957,7 +984,8 @@ fn executeChronicleNopReplacement(ctx: ExecutionContext, state: *ExecutionState,
         // OP_LEFT: [data len] -> [data[..len]]; OP_RIGHT: [data len] ->
         // [data[size-len..]]. Both need 0 <= len <= size.
         opcode.Opcode.OP_LEFT, opcode.Opcode.OP_RIGHT => {
-            const len = try popChronicleOperand(ctx, state);
+            if (state.stack.items.len < 2) return error.StackUnderflow;
+            const len: i64 = try popInt32Clamped(ctx, state);
             const data = try popOwned(state);
             defer ctx.allocator.free(data);
             if (len < 0 or len > @as(i64, @intCast(data.len))) return error.NumberTooBig;
@@ -978,6 +1006,7 @@ fn executeChronicleNopReplacement(ctx: ExecutionContext, state: *ExecutionState,
         // big_int_error()`), it does not saturate. The right shift rounds
         // toward zero, not negative infinity (see ScriptNum.shiftRight).
         opcode.Opcode.OP_LSHIFTNUM, opcode.Opcode.OP_RSHIFTNUM => {
+            if (state.stack.items.len < 2) return error.StackUnderflow;
             var shift_num = try popNum(ctx, state);
             defer shift_num.deinit();
             if (shift_num.isNegative()) return error.NegativeShift;
@@ -1054,7 +1083,8 @@ fn executeCheckSequenceVerify(ctx: ExecutionContext, state: *ExecutionState) Err
     const sequence_u64 = std.math.cast(u64, sequence) orelse return error.Overflow;
     if ((sequence_u64 & sequence_locktime_disabled) != 0) return;
 
-    if (tx.version < 2) return error.UnsatisfiedLockTime;
+    // The node compares the version as unsigned (static_cast<uint32_t>).
+    if (@as(u32, @bitCast(tx.version)) < 2) return error.UnsatisfiedLockTime;
 
     const tx_sequence = tx.inputs[ctx.input_index].sequence;
     if ((tx_sequence & sequence_locktime_disabled) != 0) return error.UnsatisfiedLockTime;
@@ -1182,8 +1212,11 @@ fn verifyCheckmultisig(
     active_script: ActiveScript,
     current_script: Script,
 ) Error!bool {
-    const key_count = try popIndex(ctx, state);
+    const key_count = try popMultisigCount(ctx, state, error.InvalidMultisigKeyCount);
     if (key_count > ctx.flags.maxPubKeysPerMultisig()) return error.InvalidMultisigKeyCount;
+    // The node adds the key count to the op count.
+    state.ops_executed += key_count;
+    if (state.ops_executed > ctx.flags.maxOps()) return error.OpCountLimitExceeded;
 
     const pubkeys = try ctx.allocator.alloc([]u8, key_count);
     defer ctx.allocator.free(pubkeys);
@@ -1194,7 +1227,7 @@ fn verifyCheckmultisig(
         for (pubkeys) |item| ctx.allocator.free(item);
     }
 
-    const signature_count = try popIndex(ctx, state);
+    const signature_count = try popMultisigCount(ctx, state, error.InvalidMultisigSignatureCount);
     if (signature_count > key_count) return error.InvalidMultisigSignatureCount;
 
     const signatures = try ctx.allocator.alloc([]u8, signature_count);
@@ -7022,4 +7055,18 @@ test "low-S follows CPubKey::CheckLowS: a signature the lax parser zeroes is low
     // R below n with the same high S is high.
     const r_low = [_]u8{ 0x30, 0x25, 0x02, 0x01, 0x01, 0x02, 0x20 } ++ high_s ++ [_]u8{0x41};
     try std.testing.expectError(error.HighS, checkSignatureEncoding(ctx, &r_low));
+}
+
+test "deserializeInt64 follows bsv::deserialize<int64_t>" {
+    try std.testing.expectEqual(@as(?i64, 0), deserializeInt64(&.{}));
+    try std.testing.expectEqual(@as(?i64, -1), deserializeInt64(&.{0x81}));
+    // A padded 4 in 9 bytes still reads; 10 bytes does not.
+    try std.testing.expectEqual(@as(?i64, 4), deserializeInt64(&.{ 0x04, 0, 0, 0, 0, 0, 0, 0, 0x00 }));
+    try std.testing.expectEqual(@as(?i64, null), deserializeInt64(&.{ 0x04, 0, 0, 0, 0, 0, 0, 0, 0, 0x00 }));
+    // 9 bytes whose last byte carries magnitude bits.
+    try std.testing.expectEqual(@as(?i64, null), deserializeInt64(&.{ 0x04, 0, 0, 0, 0, 0, 0, 0, 0x01 }));
+    // INT64_MIN needs the sign byte; +2^63 does not fit.
+    try std.testing.expectEqual(@as(?i64, std.math.minInt(i64)), deserializeInt64(&.{ 0, 0, 0, 0, 0, 0, 0, 0x80, 0x80 }));
+    try std.testing.expectEqual(@as(?i64, null), deserializeInt64(&.{ 0, 0, 0, 0, 0, 0, 0, 0x80, 0x00 }));
+    try std.testing.expectEqual(@as(?i64, std.math.maxInt(i64)), deserializeInt64(&.{ 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x7f }));
 }

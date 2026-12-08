@@ -2997,6 +2997,85 @@
      "nodeError": "Signature must be zero for failed CHECK(MULTI)SIG operation"
     }
    ]
+  },
+  {
+   "id": "x/ops-else-endif-501-pre-genesis",
+   "results": [
+    {
+     "word": "0x15462f",
+     "valid": false,
+     "nodeError": "Operation limit exceeded"
+    }
+   ]
+  },
+  {
+   "id": "x/ops-else-endif-500-pre-genesis",
+   "results": [
+    {
+     "word": "0x15462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "x/add-stack-check-before-number-pre-genesis",
+   "results": [
+    {
+     "word": "0x15462f",
+     "valid": false,
+     "nodeError": "Operation not valid with the current stack size"
+    }
+   ]
+  },
+  {
+   "id": "x/add-reads-deeper-operand-first-pre-genesis",
+   "results": [
+    {
+     "word": "0x15466f",
+     "valid": false,
+     "nodeError": "Script number overflow"
+    }
+   ]
+  },
+  {
+   "id": "x/within-reads-deepest-operand-first-pre-genesis",
+   "results": [
+    {
+     "word": "0x15466f",
+     "valid": false,
+     "nodeError": "Script number overflow"
+    }
+   ]
+  },
+  {
+   "id": "x/lshiftnum-stack-check-before-number",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": false,
+     "nodeError": "Operation not valid with the current stack size"
+    }
+   ]
+  },
+  {
+   "id": "x/num2bin-stack-check-before-size",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": false,
+     "nodeError": "Operation not valid with the current stack size"
+    }
+   ]
+  },
+  {
+   "id": "x/lshift-stack-check-before-count",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": false,
+     "nodeError": "Operation not valid with the current stack size"
+    }
+   ]
   }
  ]
 }

@@ -120,6 +120,16 @@ pub const ScriptNum = union(enum) {
         };
     }
 
+    /// The length of the minimal encoding (bsv::bint::serialized_size): 0 for
+    /// zero, otherwise the magnitude's bits / 8 + 1.
+    pub fn serializedSize(self: *const ScriptNum) usize {
+        const bits: usize = switch (self.*) {
+            .small => |value| 64 - @clz(@abs(value)),
+            .big => |value| value.toConst().bitCountAbs(),
+        };
+        return if (bits == 0) 0 else bits / 8 + 1;
+    }
+
     /// The magnitude's length in 64-bit words, as OpenSSL counts a BIGNUM.
     fn wordLength(self: *const ScriptNum) usize {
         const bits: usize = switch (self.*) {
@@ -857,4 +867,12 @@ test "bnMulFails matches OpenSSL BN_mul's working-size limit" {
     try big_c.shiftLeft(&big_c, (1_048_576 - 1) * 64); // exactly 2^20 words: need = 4 * j.
     var c: ScriptNum = .{ .big = big_c };
     try std.testing.expect(!ScriptNum.bnMulFails(&c, &c));
+}
+
+test "serializedSize is the minimal encoding length" {
+    try std.testing.expectEqual(@as(usize, 0), ScriptNum.fromInt(0).serializedSize());
+    try std.testing.expectEqual(@as(usize, 1), ScriptNum.fromInt(0x7f).serializedSize());
+    try std.testing.expectEqual(@as(usize, 2), ScriptNum.fromInt(0x80).serializedSize());
+    try std.testing.expectEqual(@as(usize, 2), ScriptNum.fromInt(-0xff).serializedSize());
+    try std.testing.expectEqual(@as(usize, 9), ScriptNum.fromInt(std.math.minInt(i64)).serializedSize());
 }

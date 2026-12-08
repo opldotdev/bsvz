@@ -46,39 +46,6 @@ const VectorFile = struct {
     vectors: []const Vector,
 };
 
-/// Results where bsvz does not yet give the node's verdict or error class,
-/// as "id word". Each later change of the node-rules work removes its own;
-/// the list is empty when bsvz gives the node's verdict everywhere.
-const known_differences = [_][]const u8{
-    // A4 SUBSTR/LEFT/RIGHT operands
-    "c7/10byte-nonminimal-4 0x3d462f",
-    "c7/12byte-nonminimal-4 0x3d462f",
-    // A5 result length
-    "num/mul-chain-1mb-pre-chronicle-coin 0x1d462f",
-    "x/mul-result-over-750000-post-genesis 0x1d462f",
-    "x/add-result-over-750000-post-genesis 0x1d462f",
-    // A6 multisig counts
-    "num/checkmultisig-5-byte-nkeys-post-genesis 0x1d462f",
-    // A7 op count
-    "era/op-count-501-pre-genesis 0x15462f",
-    "x/ops-unexecuted-pre-genesis 0x15462f",
-    "x/ops-multisig-keys-pre-genesis 0x15462f",
-    // A12 shift counts
-    "num/lshift-count-2pow64 0x1d462f",
-    "num/rshift-count-2pow64-plus-3 0x1d462f",
-    "num/rshift-signflip-v1 0x3d462f",
-    "num/rshift-signflip-v2 0x3d462f",
-    "num/rshift-signflip-v2 0x3d47ff",
-    "num/lshift-signflip-v1 0x3d462f",
-    "num/lshift-signflip-v2 0x3d462f",
-    "num/lshift-signflip-v2 0x3d47ff",
-    // A13 CSV version
-    "era/csv-zero-version-ffffffff 0x15462f",
-    // A14 NUM2BIN size
-    "mem/num2bin-2-pow-31 0x3d461f",
-    "mem/num2bin-2-pow-31 0x3d460f",
-};
-
 /// The corpus class name of a BDK error message (bitcoin-sv `ScriptErrorString`).
 const classes_by_message = std.StaticStringMap([]const u8).initComptime(.{
     .{ "Script evaluated without error but finished with a false/empty top stack element", "EVAL_FALSE" },
@@ -124,11 +91,6 @@ const classes_by_message = std.StaticStringMap([]const u8).initComptime(.{
     .{ "Modulo by zero error", "MOD_BY_ZERO" },
     .{ "Big integer OpenSSL error", "BIG_INT" },
 });
-
-fn isKnownDifference(key: []const u8) bool {
-    for (known_differences) |known| if (std.mem.eql(u8, known, key)) return true;
-    return false;
-}
 
 fn readJson(comptime T: type, allocator: std.mem.Allocator, path: []const u8) !std.json.Parsed(T) {
     const file = try std.Io.Dir.cwd().readFileAlloc(std.testing.io, path, allocator, .limited(64 * 1024 * 1024));
@@ -179,11 +141,7 @@ test "every node vector gives the node's verdict and error class" {
     try std.testing.expectEqual(cases.value.cases.len, vectors.value.vectors.len);
 
     var checked: usize = 0;
-    var differences: std.ArrayList([]u8) = .empty;
-    defer {
-        for (differences.items) |item| allocator.free(item);
-        differences.deinit(allocator);
-    }
+    var differences: usize = 0;
 
     for (cases.value.cases, vectors.value.vectors) |case, vector| {
         try std.testing.expectEqualStrings(case.id, vector.id);
@@ -202,36 +160,18 @@ test "every node vector gives the node's verdict and error class" {
                 return err;
             };
             if (!matches) {
-                const key = try std.fmt.allocPrint(allocator, "{s} {s}", .{ case.id, word_text });
-                try differences.append(allocator, key);
+                differences += 1;
                 var buf: [128]u8 = undefined;
                 var w: std.Io.Writer = .fixed(&buf);
                 outcome.writeDebug(&w) catch {};
-                std.debug.print("node vector {s}{s}: node {s}, bsvz {s}\n", .{
-                    key,
-                    if (isKnownDifference(key)) " (known)" else "",
-                    class,
-                    w.buffered(),
-                });
+                std.debug.print("node vector {s} {s}: node {s}, bsvz {s}\n", .{ case.id, word_text, class, w.buffered() });
             }
         }
     }
 
-    var stale: usize = 0;
-    for (known_differences) |known| {
-        var found = false;
-        for (differences.items) |item| {
-            if (std.mem.eql(u8, item, known)) found = true;
-        }
-        if (!found) {
-            stale += 1;
-            std.debug.print("known difference no longer differs: {s}\n", .{known});
-        }
-    }
     std.debug.print(
-        "node vectors ({s}): {} cases, {} results checked, {} differ ({} listed as known)\n",
-        .{ vectors.value.node, cases.value.cases.len, checked, differences.items.len, known_differences.len },
+        "node vectors ({s}): {} cases, {} results checked, {} differ\n",
+        .{ vectors.value.node, cases.value.cases.len, checked, differences },
     );
-    try std.testing.expectEqual(known_differences.len, differences.items.len);
-    try std.testing.expectEqual(@as(usize, 0), stale);
+    try std.testing.expectEqual(@as(usize, 0), differences);
 }
