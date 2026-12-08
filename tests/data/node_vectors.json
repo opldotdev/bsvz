@@ -1,0 +1,2957 @@
+{
+ "comment": [
+  "The node's verdict for every case in node_cases.json, in its order; written by tools/node-vectors, do not edit.",
+  "valid/nodeError: TxValidator.VerifyScriptWithCustomFlags(EF tx, coinHeights, spend, consensus=true, [word per input])."
+ ],
+ "node": "gobdk v1.4.0 = bitcoin-sv v1.2.3",
+ "vectors": [
+  {
+   "id": "advisory/1a-crypto-00012",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": true
+    },
+    {
+     "word": "0x3d47ff",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "advisory/1b-flow-00961",
+   "results": [
+    {
+     "word": "0x1d462f",
+     "valid": true
+    },
+    {
+     "word": "0x3d462f",
+     "valid": true
+    },
+    {
+     "word": "0x3d47ff",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "advisory/1c-arith-00351",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": true
+    },
+    {
+     "word": "0x3d47ff",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "advisory/2a-gen-00959",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": true
+    },
+    {
+     "word": "0x3d47ff",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "advisory/2b-eras-00064",
+   "results": [
+    {
+     "word": "0x1d462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "advisory/3a-gen-00972",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": false,
+     "nodeError": "Signature must use SIGHASH_FORKID"
+    },
+    {
+     "word": "0x3d47ff",
+     "valid": false,
+     "nodeError": "Signature must use SIGHASH_FORKID"
+    }
+   ]
+  },
+  {
+   "id": "advisory/3b-eras-00058",
+   "results": [
+    {
+     "word": "0x10607",
+     "valid": false,
+     "nodeError": "Signature must use SIGHASH_FORKID"
+    }
+   ]
+  },
+  {
+   "id": "advisory/4-gen-00009",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": false,
+     "nodeError": "Script number overflow"
+    }
+   ]
+  },
+  {
+   "id": "advisory/5-gen-00835",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": false,
+     "nodeError": "Big integer OpenSSL error"
+    },
+    {
+     "word": "0x3d47ff",
+     "valid": false,
+     "nodeError": "Big integer OpenSSL error"
+    }
+   ]
+  },
+  {
+   "id": "advisory/6-gen-00829",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": true
+    },
+    {
+     "word": "0x3d47ff",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "advisory/7-gen-00795",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": false,
+     "nodeError": "Given operand is not a number within the valid range [-2^31...2^31]"
+    }
+   ]
+  },
+  {
+   "id": "advisory/8-gen-00995",
+   "results": [
+    {
+     "word": "0x605",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "advisory/DoS-gen-00813",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": false,
+     "nodeError": "Script number overflow"
+    }
+   ]
+  },
+  {
+   "id": "advisory/DoS-gen-00815",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": false,
+     "nodeError": "Script number overflow"
+    }
+   ]
+  },
+  {
+   "id": "era/nversion-minus-one-nullfail",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": false,
+     "nodeError": "Signature must be zero for failed CHECK(MULTI)SIG operation"
+    }
+   ]
+  },
+  {
+   "id": "era/sigpushonly-post-genesis-pre-chronicle",
+   "results": [
+    {
+     "word": "0xd462f",
+     "valid": false,
+     "nodeError": "Only non-push operators allowed in signatures"
+    }
+   ]
+  },
+  {
+   "id": "era/p2sh-shaped-post-genesis-coin",
+   "results": [
+    {
+     "word": "0x80001",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "era/p2sh-shaped-pre-genesis-coin",
+   "results": [
+    {
+     "word": "0x1",
+     "valid": false,
+     "nodeError": "Only non-push operators allowed in signatures"
+    }
+   ]
+  },
+  {
+   "id": "era/p2sh-shaped-pre-genesis-coin-chronicle-spend",
+   "results": [
+    {
+     "word": "0x100001",
+     "valid": false,
+     "nodeError": "Only non-push operators allowed in signatures"
+    }
+   ]
+  },
+  {
+   "id": "sig/chronicle-sighash-checkmultisig",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": true
+    },
+    {
+     "word": "0x3d47ff",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "sig/checksig-in-scriptsig-post-chronicle",
+   "results": [
+    {
+     "word": "0x3d460f",
+     "valid": true
+    },
+    {
+     "word": "0x3d47df",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "sig/checksig-in-scriptsig-pre-chronicle",
+   "results": [
+    {
+     "word": "0xd460f",
+     "valid": true
+    },
+    {
+     "word": "0xd47df",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "sig/findanddelete-decoy-push",
+   "results": [
+    {
+     "word": "0xe",
+     "valid": false,
+     "nodeError": "Script evaluated without error but finished with a false/empty top stack element"
+    }
+   ]
+  },
+  {
+   "id": "sig/findanddelete-exact-self-push",
+   "results": [
+    {
+     "word": "0xe",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "num/num2bin-32000000",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "num/num2bin-33554432",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": false,
+     "nodeError": "Script number overflow"
+    }
+   ]
+  },
+  {
+   "id": "num/num2bin-33554433",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": false,
+     "nodeError": "Script number overflow"
+    }
+   ]
+  },
+  {
+   "id": "num/num2bin-750000-genesis-era",
+   "results": [
+    {
+     "word": "0x1d462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "num/substr-9-byte-len",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": false,
+     "nodeError": "Given operand is not a number within the valid range [-2^31...2^31]"
+    }
+   ]
+  },
+  {
+   "id": "num/substr-8-byte-len",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "num/split-9-byte-operand",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": false,
+     "nodeError": "Invalid OP_SPLIT range"
+    }
+   ]
+  },
+  {
+   "id": "num/substr-10-byte-len",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": false,
+     "nodeError": "Script number overflow"
+    }
+   ]
+  },
+  {
+   "id": "num/mul-chain-1mb-pre-chronicle-coin",
+   "results": [
+    {
+     "word": "0x1d462f",
+     "valid": false,
+     "nodeError": "Script number overflow"
+    }
+   ]
+  },
+  {
+   "id": "num/mul-chain-under-750000",
+   "results": [
+    {
+     "word": "0x1d462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "num/mul-chain-32mb-post-chronicle",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": false,
+     "nodeError": "Big integer OpenSSL error"
+    }
+   ]
+  },
+  {
+   "id": "num/checkmultisig-5-byte-nkeys-post-genesis",
+   "results": [
+    {
+     "word": "0x1d462f",
+     "valid": false,
+     "nodeError": "Script number overflow"
+    }
+   ]
+  },
+  {
+   "id": "num/checkmultisig-5-byte-nkeys-pre-genesis",
+   "results": [
+    {
+     "word": "0x15462f",
+     "valid": false,
+     "nodeError": "Script number overflow"
+    }
+   ]
+  },
+  {
+   "id": "num/lshift-count-2pow64",
+   "results": [
+    {
+     "word": "0x1d462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "num/rshift-count-2pow64-plus-3",
+   "results": [
+    {
+     "word": "0x1d462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "num/lshift-count-2pow33",
+   "results": [
+    {
+     "word": "0x1d462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "num/pick-count-2pow64",
+   "results": [
+    {
+     "word": "0x1d462f",
+     "valid": false,
+     "nodeError": "Operation not valid with the current stack size"
+    }
+   ]
+  },
+  {
+   "id": "sig/nullfail-offcurve-pk-x=5-v01",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": false,
+     "nodeError": "Signature must be zero for failed CHECK(MULTI)SIG operation"
+    },
+    {
+     "word": "0x3d47ff",
+     "valid": false,
+     "nodeError": "Signature must be zero for failed CHECK(MULTI)SIG operation"
+    }
+   ]
+  },
+  {
+   "id": "sig/nullfail-offcurve-pk-x=5-v02",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": true
+    },
+    {
+     "word": "0x3d47ff",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "sig/nullfail-offcurve-pk-x=7-v01",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": false,
+     "nodeError": "Signature must be zero for failed CHECK(MULTI)SIG operation"
+    },
+    {
+     "word": "0x3d47ff",
+     "valid": false,
+     "nodeError": "Signature must be zero for failed CHECK(MULTI)SIG operation"
+    }
+   ]
+  },
+  {
+   "id": "sig/nullfail-offcurve-pk-x=7-v02",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": true
+    },
+    {
+     "word": "0x3d47ff",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "sig/checksig-emptysig-badpktype",
+   "results": [
+    {
+     "word": "0x10607",
+     "valid": false,
+     "nodeError": "Public key is neither compressed or uncompressed"
+    },
+    {
+     "word": "0x3d462f",
+     "valid": false,
+     "nodeError": "Public key is neither compressed or uncompressed"
+    },
+    {
+     "word": "0x3d47ff",
+     "valid": false,
+     "nodeError": "Public key is neither compressed or uncompressed"
+    },
+    {
+     "word": "0x605",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "sig/multisig-emptysig-badpktype",
+   "results": [
+    {
+     "word": "0x10607",
+     "valid": false,
+     "nodeError": "Public key is neither compressed or uncompressed"
+    },
+    {
+     "word": "0x3d462f",
+     "valid": false,
+     "nodeError": "Public key is neither compressed or uncompressed"
+    },
+    {
+     "word": "0x3d47ff",
+     "valid": false,
+     "nodeError": "Public key is neither compressed or uncompressed"
+    },
+    {
+     "word": "0x605",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "sig/multisig-emptysig-2-keys-2nd-badpktype",
+   "results": [
+    {
+     "word": "0x10607",
+     "valid": false,
+     "nodeError": "Public key is neither compressed or uncompressed"
+    },
+    {
+     "word": "0x3d462f",
+     "valid": false,
+     "nodeError": "Public key is neither compressed or uncompressed"
+    }
+   ]
+  },
+  {
+   "id": "script/altstack-after-scriptsig-return-v2",
+   "results": [
+    {
+     "word": "0x3d460f",
+     "valid": false,
+     "nodeError": "Operation not valid with the current altstack size"
+    },
+    {
+     "word": "0x3d462f",
+     "valid": false,
+     "nodeError": "Operation not valid with the current altstack size"
+    }
+   ]
+  },
+  {
+   "id": "script/altstack-after-scriptsig-return-v1",
+   "results": [
+    {
+     "word": "0x3d460f",
+     "valid": false,
+     "nodeError": "Operation not valid with the current altstack size"
+    }
+   ]
+  },
+  {
+   "id": "script/codesep-return-scriptsig-p2pk-v1",
+   "results": [
+    {
+     "word": "0x3d460f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "script/codesep-return-scriptsig-p2pk-v2",
+   "results": [
+    {
+     "word": "0x3d460f",
+     "valid": true
+    },
+    {
+     "word": "0x3d462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "sig/leading-codesep-sig-over-node-scriptcode",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": true
+    },
+    {
+     "word": "0x3d47ff",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "sig/leading-codesep-sig-over-whole-lock",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": false,
+     "nodeError": "Signature must be zero for failed CHECK(MULTI)SIG operation"
+    }
+   ]
+  },
+  {
+   "id": "sig/leading-codesep-sig-over-whole-lock-v2",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": false,
+     "nodeError": "Script evaluated without error but finished with a false/empty top stack element"
+    }
+   ]
+  },
+  {
+   "id": "sig/leading-codesep-legacy-sig",
+   "results": [
+    {
+     "word": "0x605",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "sig/trailing-codesep-forkid-sig",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "sig/sighash-single-bug-pre-uahf",
+   "results": [
+    {
+     "word": "0x605",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "sig/hybrid-pubkey-pre-uahf",
+   "results": [
+    {
+     "word": "0x605",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "sig/lax-der-long-form-outer-length",
+   "results": [
+    {
+     "word": "0x1",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "sig/lax-der-r-padded",
+   "results": [
+    {
+     "word": "0x1",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "sig/high-s-forkid-v1",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": false,
+     "nodeError": "Non-canonical signature: S value is unnecessarily high"
+    }
+   ]
+  },
+  {
+   "id": "sig/high-s-forkid-v2",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "sig/multisig-2of4-empty-real-bad-key1-v2",
+   "results": [
+    {
+     "word": "0x3d062f",
+     "valid": false,
+     "nodeError": "Public key is neither compressed or uncompressed"
+    },
+    {
+     "word": "0x3d462f",
+     "valid": false,
+     "nodeError": "Public key is neither compressed or uncompressed"
+    }
+   ]
+  },
+  {
+   "id": "sig/multisig-2of4-empty-real-bad-key1-v1",
+   "results": [
+    {
+     "word": "0x10607",
+     "valid": false,
+     "nodeError": "Public key is neither compressed or uncompressed"
+    },
+    {
+     "word": "0x3d062f",
+     "valid": false,
+     "nodeError": "Public key is neither compressed or uncompressed"
+    }
+   ]
+  },
+  {
+   "id": "sig/multisig-op0-drop-sig-over-stripped",
+   "results": [
+    {
+     "word": "0x3d062f",
+     "valid": false,
+     "nodeError": "Public key is neither compressed or uncompressed"
+    },
+    {
+     "word": "0x3d462f",
+     "valid": false,
+     "nodeError": "Public key is neither compressed or uncompressed"
+    }
+   ]
+  },
+  {
+   "id": "sig/multisig-op0-drop-sig-over-unstripped",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "sig/multisig-1of1-r0-bad-key-v2",
+   "results": [
+    {
+     "word": "0x3d062f",
+     "valid": false,
+     "nodeError": "Public key is neither compressed or uncompressed"
+    },
+    {
+     "word": "0x3d462f",
+     "valid": false,
+     "nodeError": "Public key is neither compressed or uncompressed"
+    }
+   ]
+  },
+  {
+   "id": "sig/multisig-1of1-r0-bad-key-v1",
+   "results": [
+    {
+     "word": "0x10607",
+     "valid": false,
+     "nodeError": "Public key is neither compressed or uncompressed"
+    }
+   ]
+  },
+  {
+   "id": "script/verif-nop-return-truncated-push-lock",
+   "results": [
+    {
+     "word": "0x1d462f",
+     "valid": true
+    },
+    {
+     "word": "0x1d47ff",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "script/verif-nop-return-truncated-push-scriptsig",
+   "results": [
+    {
+     "word": "0x1d462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "script/return-truncated-push",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": true
+    },
+    {
+     "word": "0x3d47ff",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "script/nested-return-then-return-junk",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "script/verif-conditional-post-chronicle",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": false,
+     "nodeError": "Opcode missing or not understood"
+    }
+   ]
+  },
+  {
+   "id": "policy/script-number-20000-bytes",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": true
+    },
+    {
+     "word": "0x3d47ff",
+     "valid": false,
+     "nodeError": "Non-minimally encoded script number"
+    }
+   ]
+  },
+  {
+   "id": "era/p2sh-pre-genesis-high-s-v1",
+   "results": [
+    {
+     "word": "0x15462f",
+     "valid": false,
+     "nodeError": "Non-canonical signature: S value is unnecessarily high"
+    }
+   ]
+  },
+  {
+   "id": "era/p2sh-pre-genesis-scriptsig-nop-v1",
+   "results": [
+    {
+     "word": "0x15462f",
+     "valid": false,
+     "nodeError": "Only non-push operators allowed in signatures"
+    }
+   ]
+  },
+  {
+   "id": "era/p2sh-pre-genesis-extra-push-v1",
+   "results": [
+    {
+     "word": "0x1547ff",
+     "valid": false,
+     "nodeError": "Script did not clean its stack"
+    }
+   ]
+  },
+  {
+   "id": "era/p2sh-pre-genesis-high-s-v2",
+   "results": [
+    {
+     "word": "0x15462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "era/p2sh-pre-genesis-scriptsig-nop-v2",
+   "results": [
+    {
+     "word": "0x15462f",
+     "valid": false,
+     "nodeError": "Only non-push operators allowed in signatures"
+    }
+   ]
+  },
+  {
+   "id": "era/p2sh-pre-genesis-extra-push-v2",
+   "results": [
+    {
+     "word": "0x1547ff",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "era/sigpushonly-pre-genesis-coin-post-chronicle-v1",
+   "results": [
+    {
+     "word": "0x15462f",
+     "valid": false,
+     "nodeError": "Only non-push operators allowed in signatures"
+    }
+   ]
+  },
+  {
+   "id": "era/sigpushonly-pre-genesis-coin-post-chronicle-v2",
+   "results": [
+    {
+     "word": "0x15462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "era/sigpushonly-pre-genesis-coin-genesis-spend-v2",
+   "results": [
+    {
+     "word": "0x5462f",
+     "valid": false,
+     "nodeError": "Only non-push operators allowed in signatures"
+    }
+   ]
+  },
+  {
+   "id": "policy/minimalif-v1",
+   "results": [
+    {
+     "word": "0x3d67ff",
+     "valid": false,
+     "nodeError": "Data push larger than necessary"
+    }
+   ]
+  },
+  {
+   "id": "policy/minimalif-v2",
+   "results": [
+    {
+     "word": "0x3d67ff",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "policy/cleanstack-version-00000001",
+   "results": [
+    {
+     "word": "0x3d47ff",
+     "valid": false,
+     "nodeError": "Script did not clean its stack"
+    }
+   ]
+  },
+  {
+   "id": "policy/cleanstack-version-00000002",
+   "results": [
+    {
+     "word": "0x3d47ff",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "policy/cleanstack-version-ffffffff",
+   "results": [
+    {
+     "word": "0x3d47ff",
+     "valid": false,
+     "nodeError": "Script did not clean its stack"
+    }
+   ]
+  },
+  {
+   "id": "policy/cleanstack-version-80000000",
+   "results": [
+    {
+     "word": "0x3d47ff",
+     "valid": false,
+     "nodeError": "Script did not clean its stack"
+    }
+   ]
+  },
+  {
+   "id": "policy/cleanstack-version-7fffffff",
+   "results": [
+    {
+     "word": "0x3d47ff",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "era/cltv-non-minimal-zero-v1",
+   "results": [
+    {
+     "word": "0x1547ff",
+     "valid": false,
+     "nodeError": "Non-minimally encoded script number"
+    }
+   ]
+  },
+  {
+   "id": "era/cltv-non-minimal-zero-v2",
+   "results": [
+    {
+     "word": "0x1547ff",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "era/csv-5-byte-operand",
+   "results": [
+    {
+     "word": "0x15462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "script/negative-zero-if",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "era/op-ver-pre-genesis-coin",
+   "results": [
+    {
+     "word": "0x15462f",
+     "valid": false,
+     "nodeError": "Opcode missing or not understood"
+    }
+   ]
+  },
+  {
+   "id": "policy/multisig-non-minimal-nkeys-v1",
+   "results": [
+    {
+     "word": "0x3d47ff",
+     "valid": false,
+     "nodeError": "Non-minimally encoded script number"
+    }
+   ]
+  },
+  {
+   "id": "policy/multisig-non-minimal-nkeys-v2",
+   "results": [
+    {
+     "word": "0x3d47ff",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "sig/legacy-scriptcode-return-lone-4c",
+   "results": [
+    {
+     "word": "0x80605",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "sig/legacy-scriptcode-return-4c0501",
+   "results": [
+    {
+     "word": "0x80605",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "policy/script-number-20000-bytes-minimal-operand",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": true
+    },
+    {
+     "word": "0x3d47ff",
+     "valid": false,
+     "nodeError": "Non-minimally encoded script number"
+    }
+   ]
+  },
+  {
+   "id": "policy/script-number-10001-bytes",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": true
+    },
+    {
+     "word": "0x3d47ff",
+     "valid": false,
+     "nodeError": "Non-minimally encoded script number"
+    }
+   ]
+  },
+  {
+   "id": "policy/script-number-10000-bytes",
+   "results": [
+    {
+     "word": "0x3d47ff",
+     "valid": false,
+     "nodeError": "Non-minimally encoded script number"
+    }
+   ]
+  },
+  {
+   "id": "sig/multisig-trailing-codesep-sig-over-full-lock",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": false,
+     "nodeError": "Public key is neither compressed or uncompressed"
+    }
+   ]
+  },
+  {
+   "id": "sig/multisig-trailing-codesep-sig-over-stripped-lock",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "era/p2sh-pre-genesis-redeem-only",
+   "results": [
+    {
+     "word": "0x15462f",
+     "valid": false,
+     "nodeError": "Operation not valid with the current stack size"
+    },
+    {
+     "word": "0x290000",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "era/op-count-500-pre-genesis",
+   "results": [
+    {
+     "word": "0x15462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "era/op-count-501-pre-genesis",
+   "results": [
+    {
+     "word": "0x15462f",
+     "valid": false,
+     "nodeError": "Operation limit exceeded"
+    }
+   ]
+  },
+  {
+   "id": "era/op-count-501-post-genesis",
+   "results": [
+    {
+     "word": "0x1d462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "era/script-size-10000-pre-genesis",
+   "results": [
+    {
+     "word": "0x15462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "era/script-size-10001-pre-genesis",
+   "results": [
+    {
+     "word": "0x15462f",
+     "valid": false,
+     "nodeError": "Script is too big"
+    }
+   ]
+  },
+  {
+   "id": "policy/script-number-20000-bytes-minimal",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": true
+    },
+    {
+     "word": "0x3d47ff",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "policy/script-number-10001-bytes-minimal",
+   "results": [
+    {
+     "word": "0x3d47ff",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "policy/script-number-10000-bytes-minimal",
+   "results": [
+    {
+     "word": "0x3d47ff",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "num/left-10-byte-len-byte8-fold",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": false,
+     "nodeError": "Script number overflow"
+    }
+   ]
+  },
+  {
+   "id": "num/left-10-byte-len-byte8-only",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": false,
+     "nodeError": "Script number overflow"
+    }
+   ]
+  },
+  {
+   "id": "num/left-17-byte-len-byte15",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": false,
+     "nodeError": "Script number overflow"
+    }
+   ]
+  },
+  {
+   "id": "num/substr-9-byte-negative-zero-begin",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "num/lshiftnum-zero-by-int-max",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": false,
+     "nodeError": "Script number overflow"
+    }
+   ]
+  },
+  {
+   "id": "num/lshiftnum-zero-at-limit",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": false,
+     "nodeError": "Script number overflow"
+    }
+   ]
+  },
+  {
+   "id": "num/lshiftnum-zero-over-limit",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": false,
+     "nodeError": "Script number overflow"
+    }
+   ]
+  },
+  {
+   "id": "policy/nulldummy-v1",
+   "results": [
+    {
+     "word": "0x3d47ff",
+     "valid": false,
+     "nodeError": "Dummy CHECKMULTISIG argument must be zero"
+    }
+   ]
+  },
+  {
+   "id": "policy/nulldummy-v2",
+   "results": [
+    {
+     "word": "0x3d47ff",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "era/verif-executed-pre-chronicle-coin",
+   "results": [
+    {
+     "word": "0x1d462f",
+     "valid": false,
+     "nodeError": "Opcode missing or not understood"
+    }
+   ]
+  },
+  {
+   "id": "era/verif-version-ffffffff",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "era/op-ver-version-80000000",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "era/csv-zero-version-ffffffff",
+   "results": [
+    {
+     "word": "0x15462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "era/csv-zero-version-1",
+   "results": [
+    {
+     "word": "0x15462f",
+     "valid": false,
+     "nodeError": "Locktime requirement not satisfied"
+    }
+   ]
+  },
+  {
+   "id": "era/two-else-post-genesis",
+   "results": [
+    {
+     "word": "0x1d462f",
+     "valid": false,
+     "nodeError": "Invalid OP_IF construction"
+    }
+   ]
+  },
+  {
+   "id": "era/two-else-pre-genesis",
+   "results": [
+    {
+     "word": "0x15462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "era/unexecuted-2mul-post-genesis",
+   "results": [
+    {
+     "word": "0x1d462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "era/unexecuted-2mul-pre-genesis",
+   "results": [
+    {
+     "word": "0x15462f",
+     "valid": false,
+     "nodeError": "Attempted to use a disabled opcode"
+    }
+   ]
+  },
+  {
+   "id": "policy/cltv-nop-post-genesis-discourage",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": true
+    },
+    {
+     "word": "0x3d47ff",
+     "valid": false,
+     "nodeError": "NOPx reserved for soft-fork upgrades"
+    }
+   ]
+  },
+  {
+   "id": "policy/nop1-unexecuted-discourage",
+   "results": [
+    {
+     "word": "0x3d47ff",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "policy/substr-nop-pre-chronicle-discourage",
+   "results": [
+    {
+     "word": "0x1d462f",
+     "valid": true
+    },
+    {
+     "word": "0x1d47ff",
+     "valid": false,
+     "nodeError": "NOPx reserved for soft-fork upgrades"
+    }
+   ]
+  },
+  {
+   "id": "sig/forkid-scriptcode-return-4c0501",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "script/empty-lock-scriptsig-return-v2",
+   "results": [
+    {
+     "word": "0x3d460f",
+     "valid": true
+    },
+    {
+     "word": "0x3d462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "script/empty-lock-scriptsig-op1-v2",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "script/empty-lock-scriptsig-return-v1",
+   "results": [
+    {
+     "word": "0x3d460f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "num/lshiftnum-zero-by-255999999",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "num/lshiftnum-zero-by-256000000",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "num/lshiftnum-one-by-255999992",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "num/lshiftnum-one-by-255999998",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "num/lshiftnum-one-by-255999999",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": false,
+     "nodeError": "Script number overflow"
+    }
+   ]
+  },
+  {
+   "id": "num/lshiftnum-one-by-256000000",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": false,
+     "nodeError": "Script number overflow"
+    }
+   ]
+  },
+  {
+   "id": "num/lshiftnum-128-by-255999984",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "num/lshiftnum-minus-one-by-8-drop",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "num/lshiftnum-minus-one-by-8-sign",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "num/rshiftnum-minus-three-by-1",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "num/rshiftnum-zero-by-2147483648",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": false,
+     "nodeError": "Big integer OpenSSL error"
+    }
+   ]
+  },
+  {
+   "id": "num/rshiftnum-one-by-int-max",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "mulbn/1048575x1048575",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "mulbn/1048576x1048576",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "mulbn/1048576x1048576#2",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "mulbn/1048577x1048577",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": false,
+     "nodeError": "Big integer OpenSSL error"
+    }
+   ]
+  },
+  {
+   "id": "mulbn/1048577x1048576",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": false,
+     "nodeError": "Big integer OpenSSL error"
+    }
+   ]
+  },
+  {
+   "id": "mulbn/1048576x1048577",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": false,
+     "nodeError": "Big integer OpenSSL error"
+    }
+   ]
+  },
+  {
+   "id": "rnd/s24-206",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": true
+    },
+    {
+     "word": "0x3d47ff",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "rnd/s11-372",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": true
+    },
+    {
+     "word": "0x3d47ff",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "rnd/s1-270",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": true
+    },
+    {
+     "word": "0x3d47ff",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "rnd/s21-710",
+   "results": [
+    {
+     "word": "0x1d462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "rnd/s22-447",
+   "results": [
+    {
+     "word": "0x1d462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "rnd/s22-836",
+   "results": [
+    {
+     "word": "0x80605",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "rnd/s106-817",
+   "results": [
+    {
+     "word": "0x3c0605",
+     "valid": true
+    },
+    {
+     "word": "0x3c0607",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "rnd/s102-320",
+   "results": [
+    {
+     "word": "0x3c0605",
+     "valid": true
+    },
+    {
+     "word": "0x3c0607",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "rnd/s102-741",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": true
+    },
+    {
+     "word": "0x3d47ff",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "rnd/s11-845",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": true
+    },
+    {
+     "word": "0x3d47ff",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "rnd/s11-339",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": false,
+     "nodeError": "Script evaluated without error but finished with a false/empty top stack element"
+    },
+    {
+     "word": "0x3d47ff",
+     "valid": false,
+     "nodeError": "Script evaluated without error but finished with a false/empty top stack element"
+    }
+   ]
+  },
+  {
+   "id": "rnd/s3-785",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": false,
+     "nodeError": "Operation not valid with the current altstack size"
+    },
+    {
+     "word": "0x3d47ff",
+     "valid": false,
+     "nodeError": "Operation not valid with the current altstack size"
+    }
+   ]
+  },
+  {
+   "id": "rnd/s11-374",
+   "results": [
+    {
+     "word": "0x1d462f",
+     "valid": false,
+     "nodeError": "Operation not valid with the current altstack size"
+    }
+   ]
+  },
+  {
+   "id": "rnd/s105-927",
+   "results": [
+    {
+     "word": "0x80605",
+     "valid": false,
+     "nodeError": "Script evaluated without error but finished with a false/empty top stack element"
+    }
+   ]
+  },
+  {
+   "id": "rnd/s106-596",
+   "results": [
+    {
+     "word": "0x3c0605",
+     "valid": false,
+     "nodeError": "Operation not valid with the current altstack size"
+    },
+    {
+     "word": "0x3c0607",
+     "valid": false,
+     "nodeError": "Operation not valid with the current altstack size"
+    }
+   ]
+  },
+  {
+   "id": "num/num2bin-unbounded-size-v1",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "num/num2bin-unbounded-size-v2",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "num/rshift-signflip-v1",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": false,
+     "nodeError": "Given operand is not a number within the valid range [-2^31...2^31]"
+    },
+    {
+     "word": "0x3d47ff",
+     "valid": false,
+     "nodeError": "Data push larger than necessary"
+    }
+   ]
+  },
+  {
+   "id": "num/rshift-signflip-v2",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": false,
+     "nodeError": "Given operand is not a number within the valid range [-2^31...2^31]"
+    },
+    {
+     "word": "0x3d47ff",
+     "valid": false,
+     "nodeError": "Given operand is not a number within the valid range [-2^31...2^31]"
+    }
+   ]
+  },
+  {
+   "id": "num/lshift-signflip-v1",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": false,
+     "nodeError": "Given operand is not a number within the valid range [-2^31...2^31]"
+    },
+    {
+     "word": "0x3d47ff",
+     "valid": false,
+     "nodeError": "Data push larger than necessary"
+    }
+   ]
+  },
+  {
+   "id": "num/lshift-signflip-v2",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": false,
+     "nodeError": "Given operand is not a number within the valid range [-2^31...2^31]"
+    },
+    {
+     "word": "0x3d47ff",
+     "valid": false,
+     "nodeError": "Given operand is not a number within the valid range [-2^31...2^31]"
+    }
+   ]
+  },
+  {
+   "id": "mem/element-at-limit",
+   "results": [
+    {
+     "word": "0x3d460f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "mem/element-over-limit",
+   "results": [
+    {
+     "word": "0x3d460f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "mem/overhead-1000-empty-at-limit",
+   "results": [
+    {
+     "word": "0x3d460f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "mem/overhead-1000-empty-over-limit",
+   "results": [
+    {
+     "word": "0x3d460f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "mem/overhead-one-more-empty-over-limit",
+   "results": [
+    {
+     "word": "0x3d460f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "mem/alt-and-data-at-limit",
+   "results": [
+    {
+     "word": "0x3d460f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "mem/alt-and-data-over-limit",
+   "results": [
+    {
+     "word": "0x3d460f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "mem/alt-move-at-limit",
+   "results": [
+    {
+     "word": "0x3d460f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "mem/scriptsig-alt-kept-at-limit",
+   "results": [
+    {
+     "word": "0x3d460f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "mem/scriptsig-alt-kept-over-limit",
+   "results": [
+    {
+     "word": "0x3d460f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "mem/scriptsig-alt-60mb-then-50mb",
+   "results": [
+    {
+     "word": "0x3d460f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "mem/scriptsig-alt-emptied-then-50mb",
+   "results": [
+    {
+     "word": "0x3d460f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "mem/scriptsig-data-60mb-then-50mb",
+   "results": [
+    {
+     "word": "0x3d460f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "mem/scriptsig-return-alt-60mb-then-50mb",
+   "results": [
+    {
+     "word": "0x3d460f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "mem/dup-at-limit",
+   "results": [
+    {
+     "word": "0x3d460f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "mem/dup-over-limit",
+   "results": [
+    {
+     "word": "0x3d460f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "mem/pick-at-limit",
+   "results": [
+    {
+     "word": "0x3d460f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "mem/pick-over-limit",
+   "results": [
+    {
+     "word": "0x3d460f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "mem/over-at-limit",
+   "results": [
+    {
+     "word": "0x3d460f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "mem/over-over-limit",
+   "results": [
+    {
+     "word": "0x3d460f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "mem/tuck-at-limit",
+   "results": [
+    {
+     "word": "0x3d460f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "mem/tuck-over-limit",
+   "results": [
+    {
+     "word": "0x3d460f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "mem/2dup-at-limit",
+   "results": [
+    {
+     "word": "0x3d460f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "mem/2dup-over-limit",
+   "results": [
+    {
+     "word": "0x3d460f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "mem/3dup-at-limit",
+   "results": [
+    {
+     "word": "0x3d460f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "mem/3dup-over-limit",
+   "results": [
+    {
+     "word": "0x3d460f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "mem/ifdup-at-limit",
+   "results": [
+    {
+     "word": "0x3d460f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "mem/ifdup-over-limit",
+   "results": [
+    {
+     "word": "0x3d460f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "mem/cat-at-limit",
+   "results": [
+    {
+     "word": "0x3d460f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "mem/cat-then-size-over-limit",
+   "results": [
+    {
+     "word": "0x3d460f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "mem/cat-then-dup-over-limit",
+   "results": [
+    {
+     "word": "0x3d460f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "mem/dup-cat-25",
+   "results": [
+    {
+     "word": "0x3d460f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "mem/dup-cat-26",
+   "results": [
+    {
+     "word": "0x3d460f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "mem/dup-cat-27",
+   "results": [
+    {
+     "word": "0x3d460f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "mem/num2bin-int32-max",
+   "results": [
+    {
+     "word": "0x3d461f",
+     "valid": true
+    },
+    {
+     "word": "0x3d47ff",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "mem/num2bin-2-pow-31",
+   "results": [
+    {
+     "word": "0x3d461f",
+     "valid": false,
+     "nodeError": "Push value size limit exceeded"
+    },
+    {
+     "word": "0x3d460f",
+     "valid": false,
+     "nodeError": "Push value size limit exceeded"
+    }
+   ]
+  },
+  {
+   "id": "mem/num2bin-150mb",
+   "results": [
+    {
+     "word": "0x3d460f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "mem/checkmultisig-2147483646-keys",
+   "results": [
+    {
+     "word": "0x3d461f",
+     "valid": false,
+     "nodeError": "Operation not valid with the current stack size"
+    },
+    {
+     "word": "0x3d460f",
+     "valid": false,
+     "nodeError": "Operation not valid with the current stack size"
+    },
+    {
+     "word": "0x3d47ff",
+     "valid": false,
+     "nodeError": "Operation not valid with the current stack size"
+    }
+   ]
+  },
+  {
+   "id": "mem/checkmultisig-2147483647-keys",
+   "results": [
+    {
+     "word": "0x3d461f",
+     "valid": false,
+     "nodeError": "Operation not valid with the current stack size"
+    },
+    {
+     "word": "0x3d460f",
+     "valid": false,
+     "nodeError": "Operation not valid with the current stack size"
+    }
+   ]
+  },
+  {
+   "id": "mem/checkmultisig-missing-key",
+   "results": [
+    {
+     "word": "0x3d461f",
+     "valid": false,
+     "nodeError": "Operation not valid with the current stack size"
+    },
+    {
+     "word": "0x3d460f",
+     "valid": false,
+     "nodeError": "Operation not valid with the current stack size"
+    }
+   ]
+  },
+  {
+   "id": "mem/checkmultisig-missing-dummy",
+   "results": [
+    {
+     "word": "0x3d461f",
+     "valid": false,
+     "nodeError": "Operation not valid with the current stack size"
+    },
+    {
+     "word": "0x3d460f",
+     "valid": false,
+     "nodeError": "Operation not valid with the current stack size"
+    }
+   ]
+  },
+  {
+   "id": "mem/checkmultisig-with-dummy",
+   "results": [
+    {
+     "word": "0x3d461f",
+     "valid": true
+    },
+    {
+     "word": "0x3d460f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "mem/1add-grows-to-limit",
+   "results": [
+    {
+     "word": "0x3d460f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "mem/1add-grows-over-limit",
+   "results": [
+    {
+     "word": "0x3d460f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "mem/sha256-grows-to-limit",
+   "results": [
+    {
+     "word": "0x3d460f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "mem/sha256-grows-over-limit",
+   "results": [
+    {
+     "word": "0x3d460f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "mem/split-at-limit",
+   "results": [
+    {
+     "word": "0x3d460f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "mem/bin2num-at-limit",
+   "results": [
+    {
+     "word": "0x3d460f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "mem/genesis-era-element-at-limit",
+   "results": [
+    {
+     "word": "0x1d460f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "mem/genesis-era-element-over-limit",
+   "results": [
+    {
+     "word": "0x1d460f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "mem/pre-genesis-unlimited",
+   "results": [
+    {
+     "word": "0x15461f",
+     "valid": true
+    },
+    {
+     "word": "0x15460f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "mem/pre-genesis-num2bin-521",
+   "results": [
+    {
+     "word": "0x15461f",
+     "valid": false,
+     "nodeError": "Push value size limit exceeded"
+    },
+    {
+     "word": "0x15460f",
+     "valid": false,
+     "nodeError": "Push value size limit exceeded"
+    }
+   ]
+  },
+  {
+   "id": "x/trunc-if-return-nonexec",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "x/trunc-return-pre-genesis-coin",
+   "results": [
+    {
+     "word": "0x15462f",
+     "valid": false,
+     "nodeError": "OP_RETURN was encountered"
+    }
+   ]
+  },
+  {
+   "id": "x/trunc-if-else-return",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "x/trunc-if-else-return-postgenesis",
+   "results": [
+    {
+     "word": "0x1d462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "x/stack-1001-post-chronicle",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "x/stack-1001-pre-genesis",
+   "results": [
+    {
+     "word": "0x15462f",
+     "valid": false,
+     "nodeError": "Stack size limit exceeded"
+    }
+   ]
+  },
+  {
+   "id": "x/stack-1000-pre-genesis",
+   "results": [
+    {
+     "word": "0x15462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "x/ops-500001-post-chronicle",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "x/ops-unexecuted-pre-genesis",
+   "results": [
+    {
+     "word": "0x15462f",
+     "valid": false,
+     "nodeError": "Operation limit exceeded"
+    }
+   ]
+  },
+  {
+   "id": "x/ops-unexecuted-pre-genesis-500",
+   "results": [
+    {
+     "word": "0x15462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "x/ops-multisig-keys-pre-genesis",
+   "results": [
+    {
+     "word": "0x15462f",
+     "valid": false,
+     "nodeError": "Operation limit exceeded"
+    }
+   ]
+  },
+  {
+   "id": "x/ops-multisig-keys-pre-genesis-500",
+   "results": [
+    {
+     "word": "0x15462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "x/mul-result-over-750000-post-genesis",
+   "results": [
+    {
+     "word": "0x1d462f",
+     "valid": false,
+     "nodeError": "Script number overflow"
+    }
+   ]
+  },
+  {
+   "id": "x/mul-result-under-750000-post-genesis",
+   "results": [
+    {
+     "word": "0x1d462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "x/add-result-over-750000-post-genesis",
+   "results": [
+    {
+     "word": "0x1d462f",
+     "valid": false,
+     "nodeError": "Script number overflow"
+    }
+   ]
+  },
+  {
+   "id": "x/add-result-5byte-pre-genesis",
+   "results": [
+    {
+     "word": "0x15462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "x/checksig-emptysig-offcurve-v1",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "x/csv-v2-postgenesis-nop",
+   "results": [
+    {
+     "word": "0x1d462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "x/codesep-in-scriptsig-v1",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": false,
+     "nodeError": "Only non-push operators allowed in signatures"
+    }
+   ]
+  },
+  {
+   "id": "c7/9byte-0x80-sign",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": false,
+     "nodeError": "Given operand is not a number within the valid range [-2^31...2^31]"
+    }
+   ]
+  },
+  {
+   "id": "c7/9byte-0x00-sign",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "c7/8byte-nonminimal",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "c7/10byte-nonminimal-4",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": false,
+     "nodeError": "Script number overflow"
+    }
+   ]
+  },
+  {
+   "id": "c7/12byte-nonminimal-4",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": false,
+     "nodeError": "Script number overflow"
+    }
+   ]
+  },
+  {
+   "id": "c7/9byte-high-magnitude-last",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": false,
+     "nodeError": "Script number overflow"
+    }
+   ]
+  },
+  {
+   "id": "c7/9byte-int64-wrap-pattern",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": false,
+     "nodeError": "Script number overflow"
+    }
+   ]
+  },
+  {
+   "id": "c4/num2bin-32000000",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "c4/num2bin-32000001",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": false,
+     "nodeError": "Script number overflow"
+    }
+   ]
+  },
+  {
+   "id": "c4/num2bin-33554432",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": false,
+     "nodeError": "Script number overflow"
+    }
+   ]
+  },
+  {
+   "id": "c4/num2bin-33554433",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": false,
+     "nodeError": "Script number overflow"
+    }
+   ]
+  },
+  {
+   "id": "c5/rshiftnum-count-INT_MAX",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "c5/rshiftnum-count-2^31",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": false,
+     "nodeError": "Big integer OpenSSL error"
+    }
+   ]
+  },
+  {
+   "id": "c5/rshiftnum-count-2^32",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": false,
+     "nodeError": "Big integer OpenSSL error"
+    }
+   ]
+  },
+  {
+   "id": "c6/rshiftnum-minus5-by-1",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "c6/rshiftnum-minus3-by-3",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "c1/nullfail-version1",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": false,
+     "nodeError": "Signature must be zero for failed CHECK(MULTI)SIG operation"
+    }
+   ]
+  },
+  {
+   "id": "c1/nullfail-version2",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "c1/nullfail-version-0x7fffffff",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "c1/pushonly-version1",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": false,
+     "nodeError": "Only non-push operators allowed in signatures"
+    }
+   ]
+  },
+  {
+   "id": "c1/pushonly-version2",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "c1/minimaldata-lshift-v1-relay",
+   "results": [
+    {
+     "word": "0x3d47ff",
+     "valid": false,
+     "nodeError": "Non-minimally encoded script number"
+    }
+   ]
+  },
+  {
+   "id": "c1/minimaldata-lshift-v2-relay",
+   "results": [
+    {
+     "word": "0x3d47ff",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "sig/codesep-checksig-in-scriptsig-signs-lock",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": true
+    },
+    {
+     "word": "0x1d462f",
+     "valid": true
+    },
+    {
+     "word": "0xd460f",
+     "valid": false,
+     "nodeError": "Signature must be zero for failed CHECK(MULTI)SIG operation"
+    }
+   ]
+  },
+  {
+   "id": "sig/codesep-checksig-in-scriptsig-signs-scriptsig-only",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": false,
+     "nodeError": "Script failed an OP_VERIFY operation"
+    },
+    {
+     "word": "0x1d462f",
+     "valid": false,
+     "nodeError": "Script failed an OP_VERIFY operation"
+    },
+    {
+     "word": "0xd460f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "sig/codesep-multisig-in-scriptsig-signs-lock",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": true
+    },
+    {
+     "word": "0x1d462f",
+     "valid": true
+    },
+    {
+     "word": "0xd460f",
+     "valid": false,
+     "nodeError": "Signature must be zero for failed CHECK(MULTI)SIG operation"
+    }
+   ]
+  },
+  {
+   "id": "sig/codesep-multisig-in-scriptsig-signs-scriptsig-only",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": false,
+     "nodeError": "Script failed an OP_VERIFY operation"
+    },
+    {
+     "word": "0x1d462f",
+     "valid": false,
+     "nodeError": "Script failed an OP_VERIFY operation"
+    },
+    {
+     "word": "0xd460f",
+     "valid": true
+    }
+   ]
+  },
+  {
+   "id": "script/cleanstack-false-top-is-eval-false",
+   "results": [
+    {
+     "word": "0x3d472f",
+     "valid": false,
+     "nodeError": "Script evaluated without error but finished with a false/empty top stack element"
+    }
+   ]
+  },
+  {
+   "id": "script/cleanstack-two-true-items",
+   "results": [
+    {
+     "word": "0x3d472f",
+     "valid": false,
+     "nodeError": "Script did not clean its stack"
+    }
+   ]
+  },
+  {
+   "id": "sig/low-s-31-byte-s-top-bit-set",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": true
+    },
+    {
+     "word": "0x1d462f",
+     "valid": true
+    }
+   ]
+  }
+ ]
+}

@@ -207,6 +207,8 @@ const classes = std.StaticStringMap(Class).initComptime(.{
     .{ "SPLIT_RANGE", Class{ .errors = &.{ error.InvalidSplitPosition, error.InvalidStackIndex } } },
     .{ "INVALID_NUMBER_RANGE", Class{ .errors = &.{ error.NumberTooBig, error.NegativeShift } } },
     .{ "SCRIPTNUM_OVERFLOW", Class{ .errors = &.{error.NumberTooBig} } },
+    // The node's big-number library refusing an operand or result too large for it.
+    .{ "BIG_INT", Class{ .errors = &.{error.NumberTooBig} } },
     .{ "OPERAND_SIZE", Class{ .errors = &.{error.InvalidOperandSize} } },
     .{ "DIV_BY_ZERO", Class{ .errors = &.{error.DivisionByZero} } },
     .{ "MOD_BY_ZERO", Class{ .errors = &.{error.DivisionByZero} } },
@@ -214,6 +216,8 @@ const classes = std.StaticStringMap(Class).initComptime(.{
     .{ "PUBKEYTYPE", Class{ .errors = &.{error.InvalidPublicKeyEncoding} } },
     .{ "SIG_HASHTYPE", Class{ .errors = &.{error.InvalidSigHashType} } },
     .{ "ILLEGAL_FORKID", Class{ .errors = &.{error.IllegalForkId} } },
+    // bsvz names a missing FORKID bit with the same error as a forbidden one.
+    .{ "MUST_USE_FORKID", Class{ .errors = &.{error.IllegalForkId} } },
     .{ "NULLFAIL", Class{ .errors = &.{error.NullFail} } },
     .{ "SIG_HIGH_S", Class{ .errors = &.{error.HighS} } },
     .{ "SIG_NULLDUMMY", Class{ .errors = &.{error.NullDummy} } },
