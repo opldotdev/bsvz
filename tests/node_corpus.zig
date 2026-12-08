@@ -3,16 +3,6 @@
 const std = @import("std");
 const corpus = @import("support/node_corpus.zig");
 
-/// Rows whose outcome currently matches the node's verdict but not its error class.
-/// Row 87 (`1 / 0`, UTXO_AFTER_GENESIS,CLEANSTACK): the node returns EVAL_FALSE before it
-/// looks at the clean-stack rule; bsvz checks the clean stack first.
-const verdict_only_rows = [_]usize{87};
-
-fn isVerdictOnly(index: usize) bool {
-    for (verdict_only_rows) |row| if (row == index) return true;
-    return false;
-}
-
 fn containsToken(script_asm: []const u8, needle: []const u8) bool {
     var iter = std.mem.tokenizeScalar(u8, script_asm, ' ');
     while (iter.next()) |token| if (std.mem.eql(u8, token, needle)) return true;
@@ -55,10 +45,7 @@ test "every node corpus row gives the node's verdict and error class" {
         if (std.mem.indexOf(u8, row.flags_text, "UTXO_AFTER_CHRONICLE") != null) post_chronicle_rows += 1;
 
         const outcome = try corpus.runRow(allocator, row);
-        const ok = if (isVerdictOnly(index))
-            corpus.verdictMatches(row.expected, outcome)
-        else
-            try corpus.outcomeMatches(row.expected, outcome);
+        const ok = try corpus.outcomeMatches(row.expected, outcome);
         if (!ok) {
             failures += 1;
             var buf: [128]u8 = undefined;

@@ -14,6 +14,7 @@ pub const VerificationResult = thread.VerificationResult;
 pub const TracedVerificationResult = thread.TracedVerificationResult;
 pub const ExecutionContext = thread.ExecutionContext;
 pub const ExecutionFlags = thread.ExecutionFlags;
+pub const ActivationHeights = thread.ActivationHeights;
 
 pub const P2pkhSpendContext = struct {
     allocator: std.mem.Allocator,
@@ -22,11 +23,8 @@ pub const P2pkhSpendContext = struct {
     previous_satoshis: i64,
     unlocking_script: Script,
     locking_script: Script,
-    enable_legacy_p2sh: bool = false,
-    /// Script-verification policy. Defaults to current mainnet rules
-    /// (post-Chronicle, activated 7 April 2026); pass
-    /// `ExecutionFlags.postGenesisBsv()` to opt out and verify a
-    /// pre-Chronicle script instead.
+    /// The node's flag word for this input; use `ExecutionFlags.fromNodeWord`
+    /// or `ActivationHeights.blockValidationFlags` to set it.
     flags: ExecutionFlags = .{},
 
     fn executionContext(ctx: P2pkhSpendContext) ExecutionContext {
@@ -42,11 +40,8 @@ pub const PrevoutSpendContext = struct {
     input_index: usize,
     previous_output: Output,
     unlocking_script: Script,
-    enable_legacy_p2sh: bool = false,
-    /// Script-verification policy. Defaults to current mainnet rules
-    /// (post-Chronicle, activated 7 April 2026); pass
-    /// `ExecutionFlags.postGenesisBsv()` to opt out and verify a
-    /// pre-Chronicle script instead.
+    /// The node's flag word for this input; use `ExecutionFlags.fromNodeWord`
+    /// or `ActivationHeights.blockValidationFlags` to set it.
     flags: ExecutionFlags = .{},
 
     fn executionContext(ctx: PrevoutSpendContext) ExecutionContext {
@@ -63,65 +58,58 @@ pub fn verify(ctx: P2pkhSpendContext) Error!bool {
 }
 
 pub fn verifyOutcome(ctx: P2pkhSpendContext) VerificationOutcome {
-    return thread.verifyExecutableScriptsWithLegacyP2SHOutcome(
+    return thread.verifyExecutableScriptsOutcome(
         ctx.executionContext(),
         ctx.unlocking_script,
         ctx.locking_script,
-        ctx.enable_legacy_p2sh,
     );
 }
 
 pub fn verifyDetailed(ctx: P2pkhSpendContext) VerificationResult {
-    return thread.verifyExecutableScriptsWithLegacyP2SHDetailed(
+    return thread.verifyExecutableScriptsDetailed(
         ctx.executionContext(),
         ctx.unlocking_script,
         ctx.locking_script,
-        ctx.enable_legacy_p2sh,
     );
 }
 
 pub fn verifyTraced(ctx: P2pkhSpendContext) TracedVerificationResult {
-    return thread.verifyExecutableScriptsWithLegacyP2SHTraced(
+    return thread.verifyExecutableScriptsTraced(
         ctx.executionContext(),
         ctx.unlocking_script,
         ctx.locking_script,
-        ctx.enable_legacy_p2sh,
     );
 }
 
 pub fn verifyPrevout(ctx: PrevoutSpendContext) Error!bool {
-    return thread.verifyExecutableScriptsWithLegacyP2SH(
+    return thread.verifyExecutableScripts(
         ctx.executionContext(),
         ctx.unlocking_script,
         ctx.previous_output.locking_script,
-        ctx.enable_legacy_p2sh,
     );
 }
 
 pub fn verifyPrevoutOutcome(ctx: PrevoutSpendContext) VerificationOutcome {
-    return thread.verifyExecutableScriptsWithLegacyP2SHOutcome(
+    return thread.verifyExecutableScriptsOutcome(
         ctx.executionContext(),
         ctx.unlocking_script,
         ctx.previous_output.locking_script,
-        ctx.enable_legacy_p2sh,
     );
 }
 
 pub fn verifyPrevoutDetailed(ctx: PrevoutSpendContext) VerificationResult {
-    return thread.verifyExecutableScriptsWithLegacyP2SHDetailed(
+    return thread.verifyExecutableScriptsDetailed(
         ctx.executionContext(),
         ctx.unlocking_script,
         ctx.previous_output.locking_script,
-        ctx.enable_legacy_p2sh,
     );
 }
 
 pub fn verifyPrevoutTraced(ctx: PrevoutSpendContext) TracedVerificationResult {
-    return thread.verifyExecutableScriptsWithLegacyP2SHTraced(
+    return thread.verifyExecutableScriptsTraced(
         ctx.executionContext(),
         ctx.unlocking_script,
         ctx.previous_output.locking_script,
-        ctx.enable_legacy_p2sh,
     );
 }
 
@@ -326,6 +314,6 @@ test "interpreter verifyPrevout can explicitly execute legacy P2SH redeem script
         .input_index = 0,
         .previous_output = prevout,
         .unlocking_script = Script.init(&unlocking_script_bytes),
-        .enable_legacy_p2sh = true,
+        .flags = try ExecutionFlags.fromNodeWord(ExecutionFlags.Bit.p2sh),
     })));
 }

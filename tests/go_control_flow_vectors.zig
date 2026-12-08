@@ -48,8 +48,8 @@ fn repeatedElseElseSha1Chain(allocator: std.mem.Allocator, leading_opcode_hex: [
 test "go direct control-flow rows: compact op_return and sigpushonly" {
     const allocator = std.testing.allocator;
 
-    const legacy_flags = bsvz.script.engine.ExecutionFlags.legacyReference();
-    const post_genesis_flags = bsvz.script.engine.ExecutionFlags.postGenesisBsv();
+    const legacy_flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
+    const post_genesis_flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0xd0002));
     var post_genesis_sigpushonly_flags = post_genesis_flags;
     post_genesis_sigpushonly_flags.sig_push_only = true;
 
@@ -123,8 +123,8 @@ test "go direct control-flow rows: compact op_return and sigpushonly" {
 test "go direct control-flow rows: exact compact return seam families" {
     const allocator = std.testing.allocator;
 
-    const legacy_flags = bsvz.script.engine.ExecutionFlags.legacyReference();
-    const post_genesis_flags = bsvz.script.engine.ExecutionFlags.postGenesisBsv();
+    const legacy_flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
+    const post_genesis_flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0xd0002));
 
     try runRows(allocator, &[_]GoRow{
         .{
@@ -176,23 +176,23 @@ test "go direct script rows: false control-flow result shapes" {
     const allocator = std.testing.allocator;
 
     try runRows(allocator, &[_]GoRow{
-        .{ .name = "row 36 dup if endif over one succeeds", .unlocking_hex = "51", .locking_hex = "766368", .flags = bsvz.script.engine.ExecutionFlags.legacyReference(), .expected = .{ .success = true } },
-        .{ .name = "row 37 if one endif over one succeeds", .unlocking_hex = "51", .locking_hex = "635168", .flags = bsvz.script.engine.ExecutionFlags.legacyReference(), .expected = .{ .success = true } },
-        .{ .name = "row 38 dup if else endif over one succeeds", .unlocking_hex = "51", .locking_hex = "76636768", .flags = bsvz.script.engine.ExecutionFlags.legacyReference(), .expected = .{ .success = true } },
-        .{ .name = "row 39 if one else endif over one succeeds", .unlocking_hex = "51", .locking_hex = "63516768", .flags = bsvz.script.engine.ExecutionFlags.legacyReference(), .expected = .{ .success = true } },
-        .{ .name = "row 40 if else one endif over zero succeeds", .unlocking_hex = "00", .locking_hex = "63675168", .flags = bsvz.script.engine.ExecutionFlags.legacyReference(), .expected = .{ .success = true } },
-        .{ .name = "dup if endif over zero leaves false result", .unlocking_hex = "00", .locking_hex = "766368", .flags = bsvz.script.engine.ExecutionFlags.legacyReference(), .expected = .{ .success = false } },
-        .{ .name = "if true branch guarded by zero leaves false result", .unlocking_hex = "00", .locking_hex = "635168", .flags = bsvz.script.engine.ExecutionFlags.legacyReference(), .expected = .{ .success = false } },
-        .{ .name = "dup if else endif over zero leaves false result", .unlocking_hex = "00", .locking_hex = "76636768", .flags = bsvz.script.engine.ExecutionFlags.legacyReference(), .expected = .{ .success = false } },
-        .{ .name = "if else endif over zero leaves false result", .unlocking_hex = "00", .locking_hex = "63516768", .flags = bsvz.script.engine.ExecutionFlags.legacyReference(), .expected = .{ .success = false } },
-        .{ .name = "notif else one endif over zero still leaves false result", .unlocking_hex = "00", .locking_hex = "64675168", .flags = bsvz.script.engine.ExecutionFlags.legacyReference(), .expected = .{ .success = false } },
+        .{ .name = "row 36 dup if endif over one succeeds", .unlocking_hex = "51", .locking_hex = "766368", .flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0)), .expected = .{ .success = true } },
+        .{ .name = "row 37 if one endif over one succeeds", .unlocking_hex = "51", .locking_hex = "635168", .flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0)), .expected = .{ .success = true } },
+        .{ .name = "row 38 dup if else endif over one succeeds", .unlocking_hex = "51", .locking_hex = "76636768", .flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0)), .expected = .{ .success = true } },
+        .{ .name = "row 39 if one else endif over one succeeds", .unlocking_hex = "51", .locking_hex = "63516768", .flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0)), .expected = .{ .success = true } },
+        .{ .name = "row 40 if else one endif over zero succeeds", .unlocking_hex = "00", .locking_hex = "63675168", .flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0)), .expected = .{ .success = true } },
+        .{ .name = "dup if endif over zero leaves false result", .unlocking_hex = "00", .locking_hex = "766368", .flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0)), .expected = .{ .success = false } },
+        .{ .name = "if true branch guarded by zero leaves false result", .unlocking_hex = "00", .locking_hex = "635168", .flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0)), .expected = .{ .success = false } },
+        .{ .name = "dup if else endif over zero leaves false result", .unlocking_hex = "00", .locking_hex = "76636768", .flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0)), .expected = .{ .success = false } },
+        .{ .name = "if else endif over zero leaves false result", .unlocking_hex = "00", .locking_hex = "63516768", .flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0)), .expected = .{ .success = false } },
+        .{ .name = "notif else one endif over zero still leaves false result", .unlocking_hex = "00", .locking_hex = "64675168", .flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0)), .expected = .{ .success = false } },
     });
 }
 
 test "go direct script rows: exact nested conditionals" {
     const allocator = std.testing.allocator;
-    const legacy_flags = bsvz.script.engine.ExecutionFlags.legacyReference();
-    const post_genesis_flags = bsvz.script.engine.ExecutionFlags.postGenesisBsv();
+    const legacy_flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
+    const post_genesis_flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0xd0002));
 
     try runRows(allocator, &[_]GoRow{
         .{ .name = "row 41 nested if if takes the inner true branch", .unlocking_hex = "5151", .locking_hex = "63635167006868", .flags = legacy_flags, .expected = .{ .success = true } },
@@ -211,8 +211,8 @@ test "go direct script rows: exact nested conditionals" {
 
 test "go direct script rows: compact op_return post-genesis rows" {
     const allocator = std.testing.allocator;
-    const legacy_flags = bsvz.script.engine.ExecutionFlags.legacyReference();
-    const post_genesis_flags = bsvz.script.engine.ExecutionFlags.postGenesisBsv();
+    const legacy_flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
+    const post_genesis_flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0xd0002));
 
     try runRows(allocator, &[_]GoRow{
         .{ .name = "legacy dup if return endif errors", .unlocking_hex = "51", .locking_hex = "76636a68", .flags = legacy_flags, .expected = .{ .err = error.ReturnEncountered } },
@@ -224,8 +224,8 @@ test "go direct script rows: compact op_return post-genesis rows" {
 
 test "go direct script rows: nested else else legacy versus post-genesis" {
     const allocator = std.testing.allocator;
-    const legacy_flags = bsvz.script.engine.ExecutionFlags.legacyReference();
-    const post_genesis_flags = bsvz.script.engine.ExecutionFlags.postGenesisBsv();
+    const legacy_flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
+    const post_genesis_flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0xd0002));
 
     try runRows(allocator, &[_]GoRow{
         .{ .name = "row 72 legacy nested else else succeeds for outer false path", .unlocking_hex = "00", .locking_hex = "6351636a676a676a6867516351676a675168676a68935287", .flags = legacy_flags, .expected = .{ .success = true } },
@@ -237,7 +237,7 @@ test "go direct script rows: nested else else legacy versus post-genesis" {
 
 test "go direct script rows: malformed conditional sequences" {
     const allocator = std.testing.allocator;
-    const flags = bsvz.script.engine.ExecutionFlags.legacyReference();
+    const flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
 
     try runRows(allocator, &[_]GoRow{
         .{ .name = "endif alone is unbalanced", .unlocking_hex = "51", .locking_hex = "68", .flags = flags, .expected = .{ .err = error.UnbalancedConditionals } },
@@ -252,8 +252,8 @@ test "go direct script rows: malformed conditional sequences" {
 
 test "go direct script rows: compact exact return and seam rows" {
     const allocator = std.testing.allocator;
-    const legacy_flags = bsvz.script.engine.ExecutionFlags.legacyReference();
-    const post_genesis_flags = bsvz.script.engine.ExecutionFlags.postGenesisBsv();
+    const legacy_flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
+    const post_genesis_flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0xd0002));
 
     try runRows(allocator, &[_]GoRow{
         .{ .name = "dup if return endif errors before genesis", .unlocking_hex = "51", .locking_hex = "76636a68", .flags = legacy_flags, .expected = .{ .err = error.ReturnEncountered } },
@@ -268,8 +268,8 @@ test "go direct script rows: compact exact return and seam rows" {
 
 test "go direct script rows: op_return in different branches" {
     const allocator = std.testing.allocator;
-    const legacy_flags = bsvz.script.engine.ExecutionFlags.legacyReference();
-    const post_genesis_flags = bsvz.script.engine.ExecutionFlags.postGenesisBsv();
+    const legacy_flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
+    const post_genesis_flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0xd0002));
 
     try runRows(allocator, &[_]GoRow{
         .{ .name = "legacy branch-selected op_return still errors", .unlocking_hex = "00", .locking_hex = "636a05646174613167516a05646174613268", .flags = legacy_flags, .expected = .{ .err = error.ReturnEncountered } },
@@ -279,7 +279,7 @@ test "go direct script rows: op_return in different branches" {
 
 test "go direct script rows: untaken if branch ignores opcode bytes across the reserved tail" {
     const allocator = std.testing.allocator;
-    const flags = bsvz.script.engine.ExecutionFlags.legacyReference();
+    const flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
 
     var row_index: usize = 321;
     while (row_index <= 372) : (row_index += 1) {

@@ -105,7 +105,7 @@ fn scriptHexWithOpsPushdata1Ops(
 
 test "go direct script rows: bitwise or parity" {
     const allocator = std.testing.allocator;
-    var flags = bsvz.script.engine.ExecutionFlags.legacyReference();
+    var flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
     flags.strict_encoding = true;
 
     try harness.runCase(allocator, .{
@@ -143,7 +143,7 @@ test "go direct script rows: bitwise or parity" {
 
 test "go direct script rows: cat parity" {
     const allocator = std.testing.allocator;
-    const flags = bsvz.script.engine.ExecutionFlags.legacyReference();
+    const flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
 
     try runRows(allocator, flags, &[_]GoRow{
         .{ .name = "go row 944: cat with empty string on the right keeps left", .unlocking_hex = "0361626300", .locking_hex = "7e0361626387", .expected = .{ .success = true } },
@@ -152,7 +152,7 @@ test "go direct script rows: cat parity" {
 
 test "go direct script rows: size parity" {
     const allocator = std.testing.allocator;
-    const flags = bsvz.script.engine.ExecutionFlags.legacyReference();
+    const flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
 
     const zero = try scriptNumBytes(allocator, 0);
     defer allocator.free(zero);
@@ -224,7 +224,7 @@ test "go direct script rows: size parity" {
 
 test "go direct script rows: exact hash vectors" {
     const allocator = std.testing.allocator;
-    const flags = bsvz.script.engine.ExecutionFlags.legacyReference();
+    const flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
 
     const ripe_empty = try decodeHexBytes(allocator, "9c1185a5c5e9fc54612808977ee8f548b2258d31");
     defer allocator.free(ripe_empty);

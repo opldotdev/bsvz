@@ -10,7 +10,7 @@ const GoRow = struct {
 };
 
 fn strictReferenceFlags() bsvz.script.engine.ExecutionFlags {
-    var flags = bsvz.script.engine.ExecutionFlags.legacyReference();
+    var flags = bsvz.script.engine.ExecutionFlags.fromNodeWord(0) catch unreachable;
     flags.strict_encoding = true;
     return flags;
 }

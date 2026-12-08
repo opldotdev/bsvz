@@ -39,6 +39,7 @@ const sequence_locktime_mask: u32 = 0x0000_ffff;
 
 pub const ExecutionContext = context.ExecutionContext;
 pub const ExecutionFlags = context.ExecutionFlags;
+pub const ActivationHeights = context.ActivationHeights;
 pub const ExecutionState = context.ExecutionState;
 pub const ExecutionResult = context.ExecutionResult;
 pub const ExecutionTrace = context.ExecutionTrace;
@@ -80,7 +81,8 @@ pub fn executeScript(ctx: ExecutionContext, script: Script) Error!ExecutionResul
     errdefer state.deinit(ctx.allocator);
 
     try executeIntoState(ctx, &state, .locking, script, null);
-    const success = try finalScriptResult(ctx, &state);
+    if (state.condition_stack.items.len != 0) return error.UnbalancedConditionals;
+    const success = state.stack.items.len != 0 and isTruthy(state.stack.items[state.stack.items.len - 1]);
 
     return .{
         .success = success,
@@ -114,40 +116,25 @@ pub fn executeLockingScriptTraced(
     try executeIntoState(ctx, state, .locking, script, trace);
 }
 
+/// The node's VerifyScript for one input; see thread.zig.
 pub fn verifyScripts(ctx: ExecutionContext, unlocking_script: Script, locking_script: Script) Error!bool {
-    var state: ExecutionState = .{};
-    defer state.deinit(ctx.allocator);
-
-    if (ctx.flags.sig_push_only and !(try isPushOnly(unlocking_script))) return error.SigPushOnly;
-
-    if (!(try executeVerificationPhase(ctx, &state, .unlocking, unlocking_script))) return false;
-    state.clearAltStack(ctx.allocator);
-    if (!(try executeVerificationPhase(ctx, &state, .locking, locking_script))) return false;
-
-    return finalScriptResult(ctx, &state);
+    return @import("thread.zig").verifyScripts(ctx, unlocking_script, locking_script);
 }
 
-fn finalScriptResult(ctx: ExecutionContext, state: *const ExecutionState) Error!bool {
-    if (state.condition_stack.items.len != 0) return error.UnbalancedConditionals;
-    if (state.stack.items.len == 0) return false;
-    if (ctx.flags.clean_stack and state.stack.items.len != 1) return error.CleanStack;
-    return isTruthy(state.stack.items[state.stack.items.len - 1]);
+/// The transaction version the node's checker reports: 0 without a transaction.
+pub fn txVersion(ctx: ExecutionContext) i32 {
+    const tx = ctx.tx orelse return 0;
+    return tx.version;
 }
 
-fn executeVerificationPhase(
-    ctx: ExecutionContext,
-    state: *ExecutionState,
-    active_script: ActiveScript,
-    script: Script,
-) Error!bool {
-    executeIntoState(ctx, state, active_script, script, null) catch |err| switch (err) {
-        error.VerifyFailed => return false,
-        error.ReturnEncountered => if (ctx.flags.utxo_after_genesis) return false else return err,
-        else => return err,
-    };
+/// The node's EnforceNonMalleability for this spend.
+fn enforceNonMalleability(ctx: ExecutionContext) bool {
+    return ctx.flags.enforceNonMalleability(txVersion(ctx));
+}
 
-    if (state.condition_stack.items.len != 0) return error.UnbalancedConditionals;
-    return true;
+/// MINIMALDATA as the node applies it (requireMinimal).
+fn requireMinimal(ctx: ExecutionContext) bool {
+    return ctx.flags.minimal_data and enforceNonMalleability(ctx);
 }
 
 fn executeIntoState(
@@ -165,6 +152,8 @@ fn executeIntoState(
     var cursor: usize = 0;
     var early_return_after_genesis = false;
     state.last_code_separator = 0;
+    // The node counts operations per script (nOpCount in EvalScript).
+    state.ops_executed = 0;
 
     while (cursor < script.bytes.len) {
         const opcode_offset = cursor;
@@ -226,7 +215,7 @@ fn executeIntoState(
                     if (state.stack.items.len == 0) return error.UnbalancedConditionals;
                     const cond_bytes = try popOwned(state);
                     defer ctx.allocator.free(cond_bytes);
-                    if (ctx.flags.minimal_if) {
+                    if (ctx.flags.minimal_if and enforceNonMalleability(ctx)) {
                         if (cond_bytes.len > 1) return error.MinimalIf;
                         if (cond_bytes.len == 1 and cond_bytes[0] != 0x01) return error.MinimalIf;
                     }
@@ -290,27 +279,6 @@ fn executeIntoState(
             continue;
         }
         if (early_return_after_genesis and op != .OP_RETURN) continue;
-
-        if (!ctx.flags.enable_reenabled_opcodes) {
-            switch (op) {
-                .OP_CAT,
-                .OP_SPLIT,
-                .OP_NUM2BIN,
-                .OP_BIN2NUM,
-                .OP_SIZE,
-                .OP_INVERT,
-                .OP_AND,
-                .OP_OR,
-                .OP_XOR,
-                .OP_MUL,
-                .OP_DIV,
-                .OP_MOD,
-                .OP_LSHIFT,
-                .OP_RSHIFT,
-                => return error.UnknownOpcode,
-                else => {},
-            }
-        }
 
         switch (op) {
             .OP_0, .OP_PUSHDATA1, .OP_PUSHDATA2, .OP_PUSHDATA4, .OP_1NEGATE, .OP_1, .OP_2, .OP_3, .OP_4, .OP_5, .OP_6, .OP_7, .OP_8, .OP_9, .OP_10, .OP_11, .OP_12, .OP_13, .OP_14, .OP_15, .OP_16, .OP_IF, .OP_NOTIF, .OP_ELSE, .OP_ENDIF => unreachable,
@@ -540,7 +508,7 @@ fn executeIntoState(
             .OP_NUM2BIN => {
                 try countOp(ctx, state);
                 const size = try popElementSize(ctx, state);
-                if (size > ctx.flags.max_script_element_size) return error.NumberTooBig;
+                if (size > ctx.flags.maxElementSize()) return error.NumberTooBig;
                 const value_bytes = try popOwned(state);
                 defer ctx.allocator.free(value_bytes);
                 // Go/BSV NUM2BIN decodes the source value using its current byte length
@@ -558,7 +526,7 @@ fn executeIntoState(
                 defer value.deinit();
                 const minimal = try value.encodeOwned(ctx.allocator);
                 defer ctx.allocator.free(minimal);
-                if (minimal.len > ctx.flags.scriptNumberLengthLimit()) return error.NumberTooBig;
+                if (minimal.len > ctx.flags.maxScriptNumberLength()) return error.NumberTooBig;
                 try pushCopy(ctx, state, minimal);
             },
             .OP_SIZE => {
@@ -747,7 +715,7 @@ fn executeIntoState(
                 const sig_bytes = try popOwned(state);
                 defer ctx.allocator.free(sig_bytes);
                 const valid = try verifyChecksig(ctx, script, state.last_code_separator, sig_bytes, pubkey_bytes);
-                if (!valid and ctx.flags.null_fail and sig_bytes.len != 0) return error.NullFail;
+                if (!valid and ctx.flags.null_fail and sig_bytes.len != 0 and enforceNonMalleability(ctx)) return error.NullFail;
                 if (op == .OP_CHECKSIGVERIFY) {
                     if (!valid) return error.VerifyFailed;
                 } else {
@@ -790,12 +758,12 @@ fn handlePushData(
     len: usize,
     push_opcode: u8,
 ) Error!void {
-    if (len > ctx.flags.max_script_element_size) return error.ElementTooBig;
+    if (len > ctx.flags.maxElementSize()) return error.ElementTooBig;
     if (script.bytes.len < cursor.* + len) return error.InvalidPushData;
 
     if (shouldExecute(state)) {
         const data = script.bytes[cursor.* .. cursor.* + len];
-        if (ctx.flags.minimal_data and !isMinimalPush(push_opcode, data)) return error.MinimalData;
+        if (requireMinimal(ctx) and !isMinimalPush(push_opcode, data)) return error.MinimalData;
         try pushCopy(ctx, state, data);
     }
 
@@ -808,28 +776,28 @@ fn shouldExecute(state: *const ExecutionState) bool {
 
 fn countOp(ctx: ExecutionContext, state: *ExecutionState) Error!void {
     state.ops_executed += 1;
-    if (state.ops_executed > ctx.flags.max_ops) return error.OpCountLimitExceeded;
+    if (state.ops_executed > ctx.flags.maxOps()) return error.OpCountLimitExceeded;
 }
 
 fn checkStackSize(ctx: ExecutionContext, state: *ExecutionState) Error!void {
     const depth = state.stack.items.len + state.alt_stack.items.len;
-    if (depth > ctx.flags.max_stack_items) return error.StackSizeLimitExceeded;
+    if (depth > ctx.flags.maxStackItems()) return error.StackSizeLimitExceeded;
     if (depth > state.max_stack_depth) state.max_stack_depth = depth;
 }
 
 fn ensureCanGrow(ctx: ExecutionContext, state: *const ExecutionState, extra_items: usize) Error!void {
     const depth = state.stack.items.len + state.alt_stack.items.len;
     const next_depth = depth + extra_items;
-    if (next_depth > ctx.flags.max_stack_items) return error.StackSizeLimitExceeded;
+    if (next_depth > ctx.flags.maxStackItems()) return error.StackSizeLimitExceeded;
 }
 
 fn checkScriptSize(ctx: ExecutionContext, script: Script) Error!void {
-    if (script.bytes.len > ctx.flags.max_script_size) return error.ScriptTooBig;
+    if (script.bytes.len > ctx.flags.maxScriptSize()) return error.ScriptTooBig;
 }
 
 fn pushOwned(ctx: ExecutionContext, state: *ExecutionState, item: []u8) Error!void {
     errdefer ctx.allocator.free(item);
-    if (item.len > ctx.flags.max_script_element_size) return error.ElementTooBig;
+    if (item.len > ctx.flags.maxElementSize()) return error.ElementTooBig;
     try ensureCanGrow(ctx, state, 1);
     try state.stack.append(ctx.allocator, item);
     const depth = state.stack.items.len + state.alt_stack.items.len;
@@ -873,8 +841,8 @@ fn popNum(ctx: ExecutionContext, state: *ExecutionState) Error!num.ScriptNum {
 }
 
 fn decodeScriptNum(ctx: ExecutionContext, value_bytes: []const u8) Error!num.ScriptNum {
-    if (value_bytes.len > ctx.flags.scriptNumberLengthLimit()) return error.NumberTooBig;
-    if (ctx.flags.minimal_data) {
+    if (value_bytes.len > ctx.flags.maxScriptNumberLength()) return error.NumberTooBig;
+    if (requireMinimal(ctx)) {
         return num.ScriptNum.decodeMinimalOwned(ctx.allocator, value_bytes) catch |err| switch (err) {
             error.NonMinimalEncoding => error.MinimalData,
             error.InvalidEncoding => error.InvalidEncoding,
@@ -887,7 +855,7 @@ fn decodeScriptNum(ctx: ExecutionContext, value_bytes: []const u8) Error!num.Scr
 
 fn decodeScriptNumWithMaxLen(ctx: ExecutionContext, value_bytes: []const u8, max_len: usize) Error!num.ScriptNum {
     if (value_bytes.len > max_len) return error.NumberTooBig;
-    if (ctx.flags.minimal_data) {
+    if (requireMinimal(ctx)) {
         return num.ScriptNum.decodeMinimalOwned(ctx.allocator, value_bytes) catch |err| switch (err) {
             error.NonMinimalEncoding => error.MinimalData,
             error.InvalidEncoding => error.InvalidEncoding,
@@ -1025,7 +993,7 @@ fn executeChronicleNopReplacement(ctx: ExecutionContext, state: *ExecutionState,
                 // estimate (current size plus the whole shift-count-in-bytes,
                 // so even 0 << n overflows once n/8 exceeds the limit) and
                 // on the shifted result.
-                const max_len = ctx.flags.scriptNumberLengthLimit();
+                const max_len = ctx.flags.maxScriptNumberLength();
                 const current_size = try scriptNumEncodedLen(ctx, &value);
                 const shift_bytes = bits / 8;
                 if (current_size + shift_bytes > max_len) return error.NumberTooBig;
@@ -1226,7 +1194,7 @@ fn verifyCheckmultisig(
     const signing_script = resolveSigningScript(ctx, current_script);
 
     const key_count = try popIndex(ctx, state);
-    if (!ctx.flags.utxo_after_genesis and key_count > 20) return error.InvalidMultisigKeyCount;
+    if (key_count > ctx.flags.maxPubKeysPerMultisig()) return error.InvalidMultisigKeyCount;
 
     const pubkeys = try ctx.allocator.alloc([]u8, key_count);
     defer ctx.allocator.free(pubkeys);
@@ -1251,7 +1219,7 @@ fn verifyCheckmultisig(
 
     const dummy = try popOwned(state);
     defer ctx.allocator.free(dummy);
-    if (ctx.flags.null_dummy and dummy.len != 0) return error.NullDummy;
+    if (ctx.flags.null_dummy and dummy.len != 0 and enforceNonMalleability(ctx)) return error.NullDummy;
 
     var legacy_script_code: ?Script = null;
     var legacy_script_code_bytes: ?[]const u8 = null;
@@ -1347,6 +1315,10 @@ fn verifyChecksigWithScriptCode(
     if (check_pubkey_encoding) {
         try checkPubKeyEncoding(pubkey_bytes);
     }
+    // COMPRESSED_PUBKEYTYPE: only compressed keys (SCRIPT_ERR_NONCOMPRESSED_PUBKEY).
+    if (ctx.flags.compressed_pubkey_type and !(pubkey_bytes.len == 33 and (pubkey_bytes[0] == 0x02 or pubkey_bytes[0] == 0x03))) {
+        return error.InvalidPublicKeyEncoding;
+    }
     try checkHashTypeEncoding(ctx, hash_type);
 
     const tx_signature = crypto.TxSignature.fromChecksigFormat(sig_bytes) catch {
@@ -1384,7 +1356,7 @@ fn resolveSigningScript(ctx: ExecutionContext, current_script: Script) Script {
 }
 
 fn enforceNullFail(ctx: ExecutionContext, signatures: []const []const u8) Error!void {
-    if (!ctx.flags.null_fail) return;
+    if (!ctx.flags.null_fail or !enforceNonMalleability(ctx)) return;
 
     for (signatures) |candidate| {
         if (candidate.len != 0) return error.NullFail;
@@ -1392,15 +1364,15 @@ fn enforceNullFail(ctx: ExecutionContext, signatures: []const []const u8) Error!
 }
 
 fn shouldCheckSignatureEncoding(ctx: ExecutionContext) bool {
-    return ctx.flags.strict_encoding or ctx.flags.der_signatures or ctx.flags.low_s;
+    return ctx.flags.strictEncoding() or ctx.flags.der_signatures or ctx.flags.low_s;
 }
 
 fn shouldCheckPubKeyEncoding(ctx: ExecutionContext) bool {
-    return ctx.flags.strict_encoding or ctx.flags.strict_pubkey_encoding;
+    return ctx.flags.strictEncoding();
 }
 
 fn checkHashTypeEncoding(ctx: ExecutionContext, hash_type: u8) Error!void {
-    if (!ctx.flags.strict_encoding and !ctx.flags.enable_sighash_forkid and !ctx.flags.verify_bip143_sighash) return;
+    if (!ctx.flags.strictEncoding()) return;
 
     const anyone_can_pay: u8 = @intCast(sighash.SigHashType.anyone_can_pay);
     const forkid: u8 = @intCast(sighash.SigHashType.forkid);
@@ -1411,7 +1383,6 @@ fn checkHashTypeEncoding(ctx: ExecutionContext, hash_type: u8) Error!void {
     if (base_type < sighash.SigHashType.all or base_type > sighash.SigHashType.single) {
         return error.InvalidSigHashType;
     }
-    if (ctx.flags.verify_bip143_sighash and !has_forkid) return error.IllegalForkId;
     if (!ctx.flags.enable_sighash_forkid and has_forkid) return error.IllegalForkId;
     if (ctx.flags.enable_sighash_forkid and !has_forkid) return error.IllegalForkId;
 }
@@ -1447,7 +1418,7 @@ fn checkSignatureEncoding(ctx: ExecutionContext, sig: []const u8) Error!void {
     if ((sig[s_offset] & 0x80) != 0) return error.InvalidSignatureEncoding;
     if (s_len > 1 and sig[s_offset] == 0x00 and (sig[s_offset + 1] & 0x80) == 0) return error.InvalidSignatureEncoding;
 
-    if (ctx.flags.low_s) {
+    if (ctx.flags.low_s and enforceNonMalleability(ctx)) {
         // CPubKey::CheckLowS: S compared with n/2 as a number. An S of more
         // than 32 significant bytes does not parse there and is high.
         const s_bytes = trimLeadingZeroes(sig[s_offset .. s_offset + s_len]);
@@ -2035,14 +2006,14 @@ test "engine matches go multiple else legacy and post-genesis behavior" {
 
     var legacy_false_result = try executeScript(.{
         .allocator = allocator,
-        .flags = ExecutionFlags.legacyReference(),
+        .flags = (try ExecutionFlags.fromNodeWord(0)),
     }, multiple_else_false);
     defer legacy_false_result.deinit(allocator);
     try std.testing.expect(legacy_false_result.success);
 
     try std.testing.expectError(error.UnbalancedConditionals, executeScript(.{
         .allocator = allocator,
-        .flags = ExecutionFlags.postGenesisBsv(),
+        .flags = (try ExecutionFlags.fromNodeWord(0xd0002)),
     }, multiple_else_false));
 
     const multiple_else_true = Script.init(&[_]u8{
@@ -2058,14 +2029,14 @@ test "engine matches go multiple else legacy and post-genesis behavior" {
 
     var legacy_true_result = try executeScript(.{
         .allocator = allocator,
-        .flags = ExecutionFlags.legacyReference(),
+        .flags = (try ExecutionFlags.fromNodeWord(0)),
     }, multiple_else_true);
     defer legacy_true_result.deinit(allocator);
     try std.testing.expect(legacy_true_result.success);
 
     try std.testing.expectError(error.UnbalancedConditionals, executeScript(.{
         .allocator = allocator,
-        .flags = ExecutionFlags.postGenesisBsv(),
+        .flags = (try ExecutionFlags.fromNodeWord(0xd0002)),
     }, multiple_else_true));
 
     const multiple_else_add = Script.init(&[_]u8{
@@ -2084,14 +2055,14 @@ test "engine matches go multiple else legacy and post-genesis behavior" {
 
     var legacy_add_result = try executeScript(.{
         .allocator = allocator,
-        .flags = ExecutionFlags.legacyReference(),
+        .flags = (try ExecutionFlags.fromNodeWord(0)),
     }, multiple_else_add);
     defer legacy_add_result.deinit(allocator);
     try std.testing.expect(legacy_add_result.success);
 
     try std.testing.expectError(error.UnbalancedConditionals, executeScript(.{
         .allocator = allocator,
-        .flags = ExecutionFlags.postGenesisBsv(),
+        .flags = (try ExecutionFlags.fromNodeWord(0xd0002)),
     }, multiple_else_add));
 }
 
@@ -2600,7 +2571,7 @@ test "engine checkmultisig exits early before touching later invalid pubkeys" {
         .input_index = 0,
         .previous_locking_script = locking_script,
         .previous_satoshis = 1_500,
-        .flags = .{ .strict_pubkey_encoding = true },
+        .flags = .{ .strict_encoding = true },
     }, unlocking_script, locking_script)));
 }
 
@@ -2682,8 +2653,7 @@ test "engine checkmultisig errors on the first checked invalid pubkey under stri
         .previous_locking_script = locking_script,
         .previous_satoshis = 1_500,
         .flags = .{
-            .strict_encoding = false,
-            .strict_pubkey_encoding = true,
+            .strict_encoding = true,
         },
     }, unlocking_script, locking_script));
 }
@@ -2822,10 +2792,7 @@ test "engine checkmultisig not turns a malformed signature into true without der
         .input_index = 0,
         .previous_locking_script = locking_script,
         .previous_satoshis = 1_500,
-        .flags = .{
-            .strict_encoding = false,
-            .der_signatures = false,
-        },
+        .flags = .{ .strict_encoding = false, .enable_sighash_forkid = false, .der_signatures = false, .low_s = false, .null_fail = false, .sig_push_only = false, .chronicle = false },
     }, unlocking_script, locking_script));
 
     try std.testing.expectError(error.InvalidSignatureEncoding, verifyScripts(.{
@@ -2834,9 +2801,7 @@ test "engine checkmultisig not turns a malformed signature into true without der
         .input_index = 0,
         .previous_locking_script = locking_script,
         .previous_satoshis = 1_500,
-        .flags = .{
-            .der_signatures = true,
-        },
+        .flags = .{ .der_signatures = true, .low_s = false, .null_fail = false, .sig_push_only = false, .chronicle = false },
     }, unlocking_script, locking_script));
 }
 
@@ -2961,10 +2926,7 @@ test "engine checkmultisig treats a malformed signature as false without dersig"
         .input_index = 0,
         .previous_locking_script = locking_script,
         .previous_satoshis = 1_500,
-        .flags = .{
-            .strict_encoding = false,
-            .der_signatures = false,
-        },
+        .flags = .{ .strict_encoding = false, .enable_sighash_forkid = false, .der_signatures = false, .low_s = false, .null_fail = false, .sig_push_only = false, .chronicle = false },
     }, unlocking_script, locking_script)));
 
     try std.testing.expectError(error.InvalidSignatureEncoding, verifyScripts(.{
@@ -2973,9 +2935,7 @@ test "engine checkmultisig treats a malformed signature as false without dersig"
         .input_index = 0,
         .previous_locking_script = locking_script,
         .previous_satoshis = 1_500,
-        .flags = .{
-            .der_signatures = true,
-        },
+        .flags = .{ .der_signatures = true, .low_s = false, .null_fail = false, .sig_push_only = false, .chronicle = false },
     }, unlocking_script, locking_script));
 }
 
@@ -3110,7 +3070,6 @@ test "engine checkmultisig ignores later hybrid pubkeys when an earlier key alre
         .previous_satoshis = 1_500,
         .flags = .{
             .strict_encoding = true,
-            .strict_pubkey_encoding = true,
         },
     }, unlocking_script, locking_script));
 }
@@ -3182,7 +3141,6 @@ test "engine checkmultisig errors on the first checked hybrid pubkey under stric
         .previous_satoshis = 1_500,
         .flags = .{
             .strict_encoding = true,
-            .strict_pubkey_encoding = true,
         },
     }, unlocking_script, locking_script));
 }
@@ -3256,7 +3214,6 @@ test "engine checkmultisig rejects illegal forkid under legacy strict policy" {
         .flags = .{
             .strict_encoding = true,
             .enable_sighash_forkid = false,
-            .verify_bip143_sighash = false,
         },
     }, unlocking_script, locking_script));
 }
@@ -3321,7 +3278,6 @@ test "engine checkmultisig not accepts a forkid signature when forkid mode is en
         .flags = .{
             .strict_encoding = true,
             .enable_sighash_forkid = false,
-            .verify_bip143_sighash = false,
         },
     }, unlocking_script, locking_script));
 
@@ -3333,7 +3289,6 @@ test "engine checkmultisig not accepts a forkid signature when forkid mode is en
         .previous_satoshis = 1_500,
         .flags = .{
             .enable_sighash_forkid = true,
-            .verify_bip143_sighash = true,
         },
     }, unlocking_script, locking_script));
 }
@@ -3493,7 +3448,6 @@ test "engine legacy checksig removes pushed signature copies from script code wh
         .previous_satoshis = 1_000,
         .flags = .{
             .enable_sighash_forkid = false,
-            .verify_bip143_sighash = false,
         },
     }, unlocking_script, locking_script));
 }
@@ -3565,7 +3519,7 @@ test "engine enforces NULLDUMMY for checkmultisig when enabled" {
         .input_index = 0,
         .previous_locking_script = locking_script,
         .previous_satoshis = 1_000,
-        .flags = .{ .null_dummy = true },
+        .flags = .{ .null_dummy = true, .der_signatures = false, .low_s = false, .null_fail = false, .sig_push_only = false, .chronicle = false },
     }, unlocking_script, locking_script));
 
     try std.testing.expect(try verifyScripts(.{
@@ -3574,7 +3528,7 @@ test "engine enforces NULLDUMMY for checkmultisig when enabled" {
         .input_index = 0,
         .previous_locking_script = locking_script,
         .previous_satoshis = 1_000,
-        .flags = .{ .null_dummy = false },
+        .flags = .{ .null_dummy = false, .der_signatures = false, .low_s = false, .null_fail = false, .sig_push_only = false, .chronicle = false },
     }, unlocking_script, locking_script));
 }
 
@@ -3645,7 +3599,7 @@ test "engine multisig nullfail only trips on non-empty failing signatures" {
         .input_index = 0,
         .previous_locking_script = locking_script,
         .previous_satoshis = 999,
-        .flags = .{ .null_fail = false },
+        .flags = .{ .null_fail = false, .der_signatures = false, .low_s = false, .sig_push_only = false, .chronicle = false },
     }, failing_unlocking_script, locking_script)));
 
     try std.testing.expectError(error.NullFail, verifyScripts(.{
@@ -3654,7 +3608,7 @@ test "engine multisig nullfail only trips on non-empty failing signatures" {
         .input_index = 0,
         .previous_locking_script = locking_script,
         .previous_satoshis = 999,
-        .flags = .{ .null_fail = true },
+        .flags = .{ .null_fail = true, .der_signatures = false, .low_s = false, .sig_push_only = false, .chronicle = false },
     }, failing_unlocking_script, locking_script));
 
     const empty_unlocking_script = Script.init(&[_]u8{
@@ -3668,7 +3622,7 @@ test "engine multisig nullfail only trips on non-empty failing signatures" {
         .input_index = 0,
         .previous_locking_script = locking_script,
         .previous_satoshis = 999,
-        .flags = .{ .null_fail = true },
+        .flags = .{ .null_fail = true, .der_signatures = false, .low_s = false, .sig_push_only = false, .chronicle = false },
     }, empty_unlocking_script, locking_script)));
 }
 
@@ -3736,12 +3690,7 @@ test "engine multisig nullfail scans later signatures after checkmultisig-not fa
         .input_index = 0,
         .previous_locking_script = locking_script,
         .previous_satoshis = 1_000,
-        .flags = .{
-            .der_signatures = true,
-            .null_fail = false,
-            .enable_sighash_forkid = false,
-            .verify_bip143_sighash = false,
-        },
+        .flags = .{ .der_signatures = true, .null_fail = false, .enable_sighash_forkid = false, .low_s = false, .sig_push_only = false, .chronicle = false },
     }, unlocking_script, locking_script));
 
     try std.testing.expectError(error.NullFail, verifyScripts(.{
@@ -3750,12 +3699,7 @@ test "engine multisig nullfail scans later signatures after checkmultisig-not fa
         .input_index = 0,
         .previous_locking_script = locking_script,
         .previous_satoshis = 1_000,
-        .flags = .{
-            .der_signatures = true,
-            .null_fail = true,
-            .enable_sighash_forkid = false,
-            .verify_bip143_sighash = false,
-        },
+        .flags = .{ .der_signatures = true, .null_fail = true, .enable_sighash_forkid = false, .low_s = false, .sig_push_only = false, .chronicle = false },
     }, unlocking_script, locking_script));
 }
 
@@ -3821,7 +3765,6 @@ test "engine multisig nullfail ignores a nonzero dummy when nulldummy is disable
             .null_fail = true,
             .null_dummy = false,
             .enable_sighash_forkid = false,
-            .verify_bip143_sighash = false,
         },
     }, unlocking_script, locking_script));
 }
@@ -3893,10 +3836,7 @@ test "engine multisig nulldummy takes precedence over nullfail" {
         .input_index = 0,
         .previous_locking_script = locking_script,
         .previous_satoshis = 999,
-        .flags = .{
-            .null_dummy = true,
-            .null_fail = true,
-        },
+        .flags = .{ .null_dummy = true, .null_fail = true, .der_signatures = false, .low_s = false, .sig_push_only = false, .chronicle = false },
     }, unlocking_script, locking_script));
 }
 
@@ -3944,7 +3884,7 @@ test "engine checkmultisig not ignores nonzero dummy under nullfail when nulldum
         @intFromEnum(opcode.Opcode.OP_0),
     });
 
-    var flags = ExecutionFlags.legacyReference();
+    var flags = (try ExecutionFlags.fromNodeWord(0));
     flags.der_signatures = true;
     flags.null_fail = true;
     flags.null_dummy = false;
@@ -4022,7 +3962,7 @@ test "engine checkmultisig not reports nullfail before false but after nulldummy
     const unlocking_script = Script.init(try unlocking_bytes.toOwnedSlice(allocator));
     defer allocator.free(unlocking_script.bytes);
 
-    var flags = ExecutionFlags.legacyReference();
+    var flags = (try ExecutionFlags.fromNodeWord(0));
     flags.der_signatures = true;
     flags.null_fail = true;
     flags.null_dummy = false;
@@ -4178,16 +4118,17 @@ test "engine can require a clean final stack" {
 
     try std.testing.expectError(error.CleanStack, verifyScripts(.{
         .allocator = allocator,
-        .flags = .{ .clean_stack = true },
+        .flags = .{ .clean_stack = true, .p2sh = true },
     }, Script.init(&[_]u8{}), Script.init(&[_]u8{
         @intFromEnum(opcode.Opcode.OP_1),
         @intFromEnum(opcode.Opcode.OP_1),
     })));
 
-    try std.testing.expectError(error.CleanStack, executeScript(.{
+    // The node refuses CLEANSTACK without P2SH (SCRIPT_ERR_INVALID_FLAGS).
+    try std.testing.expectError(error.InvalidFlags, verifyScripts(.{
         .allocator = allocator,
-        .flags = .{ .clean_stack = true },
-    }, Script.init(&[_]u8{
+        .flags = .{ .clean_stack = true, .p2sh = false },
+    }, Script.init(&[_]u8{}), Script.init(&[_]u8{
         @intFromEnum(opcode.Opcode.OP_1),
         @intFromEnum(opcode.Opcode.OP_1),
     })));
@@ -4198,7 +4139,7 @@ test "engine matches the go-sdk nop/codeseparator sanity row" {
 
     try std.testing.expect(try verifyScripts(.{
         .allocator = allocator,
-        .flags = .{ .strict_encoding = true },
+        .flags = .{ .strict_encoding = true, .der_signatures = false, .low_s = false, .null_fail = false, .sig_push_only = false, .chronicle = false },
     }, Script.init(&[_]u8{
         @intFromEnum(opcode.Opcode.OP_NOP),
     }), Script.init(&[_]u8{
@@ -4401,7 +4342,7 @@ test "engine matches go top-level op_return tail handling rows" {
 
     try std.testing.expectError(error.ReturnEncountered, executeScript(.{
         .allocator = allocator,
-        .flags = ExecutionFlags.legacyReference(),
+        .flags = (try ExecutionFlags.fromNodeWord(0)),
     }, Script.init(&[_]u8{
         @intFromEnum(opcode.Opcode.OP_1),
         @intFromEnum(opcode.Opcode.OP_RETURN),
@@ -4410,7 +4351,7 @@ test "engine matches go top-level op_return tail handling rows" {
 
     var return_if_result = try executeScript(.{
         .allocator = allocator,
-        .flags = ExecutionFlags.postGenesisBsv(),
+        .flags = (try ExecutionFlags.fromNodeWord(0xd0002)),
     }, Script.init(&[_]u8{
         @intFromEnum(opcode.Opcode.OP_1),
         @intFromEnum(opcode.Opcode.OP_RETURN),
@@ -4421,7 +4362,7 @@ test "engine matches go top-level op_return tail handling rows" {
 
     try std.testing.expectError(error.ReturnEncountered, executeScript(.{
         .allocator = allocator,
-        .flags = ExecutionFlags.legacyReference(),
+        .flags = (try ExecutionFlags.fromNodeWord(0)),
     }, Script.init(&[_]u8{
         @intFromEnum(opcode.Opcode.OP_1),
         @intFromEnum(opcode.Opcode.OP_RETURN),
@@ -4430,7 +4371,7 @@ test "engine matches go top-level op_return tail handling rows" {
 
     var return_bad_opcode_result = try executeScript(.{
         .allocator = allocator,
-        .flags = ExecutionFlags.postGenesisBsv(),
+        .flags = (try ExecutionFlags.fromNodeWord(0xd0002)),
     }, Script.init(&[_]u8{
         @intFromEnum(opcode.Opcode.OP_1),
         @intFromEnum(opcode.Opcode.OP_RETURN),
@@ -4440,93 +4381,80 @@ test "engine matches go top-level op_return tail handling rows" {
     try std.testing.expect(return_bad_opcode_result.success);
 }
 
-test "engine enforces op and stack limits" {
+test "engine enforces the pre-Genesis op and stack limits" {
     const allocator = std.testing.allocator;
+    const pre_genesis = try ExecutionFlags.fromNodeWord(0);
 
+    var ops: [502]u8 = @splat(@intFromEnum(opcode.Opcode.OP_NOP));
+    ops[0] = @intFromEnum(opcode.Opcode.OP_1);
+    var at_limit = try executeScript(.{ .allocator = allocator, .flags = pre_genesis }, Script.init(ops[0..501]));
+    defer at_limit.deinit(allocator);
+    try std.testing.expect(at_limit.success);
     try std.testing.expectError(error.OpCountLimitExceeded, executeScript(.{
         .allocator = allocator,
-        .flags = .{ .max_ops = 1 },
-    }, Script.init(&[_]u8{
-        @intFromEnum(opcode.Opcode.OP_1),
-        @intFromEnum(opcode.Opcode.OP_DUP),
-        @intFromEnum(opcode.Opcode.OP_DUP),
-    })));
+        .flags = pre_genesis,
+    }, Script.init(&ops)));
 
+    const ones: [1001]u8 = @splat(@intFromEnum(opcode.Opcode.OP_1));
+    var thousand = try executeScript(.{ .allocator = allocator, .flags = pre_genesis }, Script.init(ones[0..1000]));
+    defer thousand.deinit(allocator);
+    try std.testing.expect(thousand.success);
     try std.testing.expectError(error.StackSizeLimitExceeded, executeScript(.{
         .allocator = allocator,
-        .flags = .{ .max_stack_items = 2 },
-    }, Script.init(&[_]u8{
-        @intFromEnum(opcode.Opcode.OP_1),
-        @intFromEnum(opcode.Opcode.OP_1),
-        @intFromEnum(opcode.Opcode.OP_1),
-    })));
+        .flags = pre_genesis,
+    }, Script.init(&ones)));
+
+    // After Genesis the node has neither limit under consensus.
+    var unlimited = try executeScript(.{ .allocator = allocator }, Script.init(&ones));
+    defer unlimited.deinit(allocator);
+    try std.testing.expect(unlimited.success);
 }
 
-test "engine enforces script element and script number length limits" {
+test "engine enforces the pre-Genesis script, element and number length limits" {
     const allocator = std.testing.allocator;
+    const pre_genesis = try ExecutionFlags.fromNodeWord(0);
 
+    const big_script: [10_001]u8 = @splat(@intFromEnum(opcode.Opcode.OP_1));
     try std.testing.expectError(error.ScriptTooBig, executeScript(.{
         .allocator = allocator,
-        .flags = .{ .max_script_size = 2 },
-    }, Script.init(&[_]u8{
-        @intFromEnum(opcode.Opcode.OP_1),
-        @intFromEnum(opcode.Opcode.OP_1),
-        @intFromEnum(opcode.Opcode.OP_1),
-    })));
+        .flags = pre_genesis,
+    }, Script.init(&big_script)));
 
+    var push_521 = [_]u8{ @intFromEnum(opcode.Opcode.OP_PUSHDATA2), 0x09, 0x02 } ++ @as([521]u8, @splat(0xaa));
     try std.testing.expectError(error.ElementTooBig, executeScript(.{
         .allocator = allocator,
-        .flags = .{ .max_script_element_size = 1 },
-    }, Script.init(&[_]u8{
-        0x02, 0xaa, 0xbb,
-    })));
-
+        .flags = pre_genesis,
+    }, Script.init(&push_521)));
+    // The node checks the push size of every push before Genesis, executed or not.
+    const untaken = [_]u8{ @intFromEnum(opcode.Opcode.OP_0), @intFromEnum(opcode.Opcode.OP_IF) } ++ push_521 ++
+        [_]u8{ @intFromEnum(opcode.Opcode.OP_ENDIF), @intFromEnum(opcode.Opcode.OP_1) };
     try std.testing.expectError(error.ElementTooBig, executeScript(.{
         .allocator = allocator,
-        .flags = .{ .max_script_element_size = 1 },
-    }, Script.init(&[_]u8{
-        @intFromEnum(opcode.Opcode.OP_0),
-        @intFromEnum(opcode.Opcode.OP_IF),
-        0x02,
-        0xaa,
-        0xbb,
-        @intFromEnum(opcode.Opcode.OP_ENDIF),
-        @intFromEnum(opcode.Opcode.OP_1),
-    })));
+        .flags = pre_genesis,
+    }, Script.init(&untaken)));
+    push_521[1] = 0x08; // 520 bytes is allowed.
+    var push_520 = try executeScript(.{ .allocator = allocator, .flags = pre_genesis }, Script.init(push_521[0 .. push_521.len - 1]));
+    defer push_520.deinit(allocator);
+    try std.testing.expect(push_520.success);
 
-    // Chronicle's 32 MiB limit replaces `max_script_number_length` rather
-    // than being bounded by it (see `scriptNumberLengthLimit`), so this test
-    // of the caller-supplied limit needs pre-Chronicle flags explicitly.
     try std.testing.expectError(error.NumberTooBig, executeScript(.{
         .allocator = allocator,
-        .flags = .{ .max_script_number_length = 4, .utxo_after_chronicle = false },
+        .flags = pre_genesis,
     }, Script.init(&[_]u8{
         0x05,                                0x00, 0x00, 0x00, 0x80, 0x00,
         @intFromEnum(opcode.Opcode.OP_1ADD),
     })));
 
+    // BIN2NUM's operand is not limited, its result is.
     var bin2num_result = try executeScript(.{
         .allocator = allocator,
-        .flags = .{ .max_script_number_length = 1, .utxo_after_chronicle = false },
+        .flags = pre_genesis,
     }, Script.init(&[_]u8{
-        0x02,                                   0x01,                             0x00,
+        0x05,                                   0x01,                             0x00,                                 0x00, 0x00, 0x00,
         @intFromEnum(opcode.Opcode.OP_BIN2NUM), @intFromEnum(opcode.Opcode.OP_1), @intFromEnum(opcode.Opcode.OP_EQUAL),
     }));
     defer bin2num_result.deinit(allocator);
     try std.testing.expect(bin2num_result.success);
-}
-
-test "engine can disable re-enabled BSV opcodes through flags" {
-    const allocator = std.testing.allocator;
-
-    try std.testing.expectError(error.UnknownOpcode, executeScript(.{
-        .allocator = allocator,
-        .flags = .{ .enable_reenabled_opcodes = false },
-    }, Script.init(&[_]u8{
-        0x01,                               0xaa,
-        0x01,                               0xbb,
-        @intFromEnum(opcode.Opcode.OP_CAT),
-    })));
 }
 
 test "engine verifies p2pkh end to end through checksig" {
@@ -4594,11 +4522,11 @@ test "engine verifies p2pkh end to end through checksig" {
         .input_index = 0,
         .previous_locking_script = previous_locking_script,
         .previous_satoshis = 999,
-        .flags = .{ .null_fail = true },
+        .flags = .{ .null_fail = true, .der_signatures = false, .low_s = false, .sig_push_only = false, .chronicle = false },
     }, unlocking_script, previous_locking_script));
 }
 
-test "engine treats malformed pubkeys as false unless strict pubkey policy is enabled" {
+test "engine treats malformed pubkeys as false unless strict encoding is enabled" {
     const allocator = std.testing.allocator;
     var key_bytes = @as([32]u8, @splat(0));
     key_bytes[31] = 1;
@@ -4659,7 +4587,7 @@ test "engine treats malformed pubkeys as false unless strict pubkey policy is en
         .input_index = 0,
         .previous_locking_script = previous_locking_script,
         .previous_satoshis = 1_000,
-        .flags = .{ .strict_encoding = false, .strict_pubkey_encoding = false },
+        .flags = .{ .strict_encoding = false, .enable_sighash_forkid = false },
     }, Script.init(malformed_unlocking), previous_locking_script)));
 
     try std.testing.expectError(error.InvalidPublicKeyEncoding, verifyScripts(.{
@@ -4668,7 +4596,7 @@ test "engine treats malformed pubkeys as false unless strict pubkey policy is en
         .input_index = 0,
         .previous_locking_script = previous_locking_script,
         .previous_satoshis = 1_000,
-        .flags = .{ .strict_encoding = false, .strict_pubkey_encoding = true },
+        .flags = .{ .strict_encoding = true },
     }, Script.init(malformed_unlocking), previous_locking_script));
 }
 
@@ -4733,7 +4661,7 @@ test "engine treats malformed DER signatures as false unless DER policy is enabl
         .input_index = 0,
         .previous_locking_script = previous_locking_script,
         .previous_satoshis = 1_000,
-        .flags = .{ .strict_encoding = false, .der_signatures = false },
+        .flags = .{ .strict_encoding = false, .enable_sighash_forkid = false, .der_signatures = false, .low_s = false, .null_fail = false, .sig_push_only = false, .chronicle = false },
     }, Script.init(malformed_unlocking), previous_locking_script)));
 
     try std.testing.expectError(error.InvalidSignatureEncoding, verifyScripts(.{
@@ -4742,7 +4670,7 @@ test "engine treats malformed DER signatures as false unless DER policy is enabl
         .input_index = 0,
         .previous_locking_script = previous_locking_script,
         .previous_satoshis = 1_000,
-        .flags = .{ .strict_encoding = false, .der_signatures = true },
+        .flags = .{ .strict_encoding = false, .enable_sighash_forkid = false, .der_signatures = true, .low_s = false, .null_fail = false, .sig_push_only = false, .chronicle = false },
     }, Script.init(malformed_unlocking), previous_locking_script));
 }
 
@@ -4812,10 +4740,7 @@ test "engine checksig accepts a multi-byte sighash encoding when dersig is disab
         .input_index = 0,
         .previous_locking_script = previous_locking_script,
         .previous_satoshis = 1_000,
-        .flags = .{
-            .strict_encoding = false,
-            .der_signatures = false,
-        },
+        .flags = .{ .strict_encoding = false, .enable_sighash_forkid = false, .der_signatures = false, .low_s = false, .null_fail = false, .sig_push_only = false, .chronicle = false },
     }, Script.init(unlocking), previous_locking_script));
 
     try std.testing.expectError(error.InvalidSignatureEncoding, verifyScripts(.{
@@ -4824,10 +4749,7 @@ test "engine checksig accepts a multi-byte sighash encoding when dersig is disab
         .input_index = 0,
         .previous_locking_script = previous_locking_script,
         .previous_satoshis = 1_000,
-        .flags = .{
-            .strict_encoding = false,
-            .der_signatures = true,
-        },
+        .flags = .{ .strict_encoding = false, .enable_sighash_forkid = false, .der_signatures = true, .low_s = false, .null_fail = false, .sig_push_only = false, .chronicle = false },
     }, Script.init(unlocking), previous_locking_script));
 }
 
@@ -4896,10 +4818,7 @@ test "engine checksig accepts a valid hybrid pubkey when strict encoding is disa
         .input_index = 0,
         .previous_locking_script = previous_locking_script,
         .previous_satoshis = 1_000,
-        .flags = .{
-            .strict_encoding = false,
-            .strict_pubkey_encoding = false,
-        },
+        .flags = .{ .strict_encoding = false, .enable_sighash_forkid = false, .der_signatures = false, .low_s = false, .null_fail = false, .sig_push_only = false, .chronicle = false },
     }, Script.init(unlocking), previous_locking_script));
 
     try std.testing.expectError(error.InvalidPublicKeyEncoding, verifyScripts(.{
@@ -4908,10 +4827,7 @@ test "engine checksig accepts a valid hybrid pubkey when strict encoding is disa
         .input_index = 0,
         .previous_locking_script = previous_locking_script,
         .previous_satoshis = 1_000,
-        .flags = .{
-            .strict_encoding = true,
-            .strict_pubkey_encoding = false,
-        },
+        .flags = .{ .strict_encoding = true, .der_signatures = false, .low_s = false, .null_fail = false, .sig_push_only = false, .chronicle = false },
     }, Script.init(unlocking), previous_locking_script));
 }
 
@@ -4981,10 +4897,7 @@ test "engine checksig not treats an invalid hybrid pubkey as false unless strict
         .input_index = 0,
         .previous_locking_script = previous_locking_script,
         .previous_satoshis = 1_000,
-        .flags = .{
-            .strict_encoding = false,
-            .strict_pubkey_encoding = false,
-        },
+        .flags = .{ .strict_encoding = false, .enable_sighash_forkid = false, .der_signatures = false, .low_s = false, .null_fail = false, .sig_push_only = false, .chronicle = false },
     }, Script.init(unlocking), previous_locking_script));
 
     try std.testing.expectError(error.InvalidPublicKeyEncoding, verifyScripts(.{
@@ -4993,10 +4906,7 @@ test "engine checksig not treats an invalid hybrid pubkey as false unless strict
         .input_index = 0,
         .previous_locking_script = previous_locking_script,
         .previous_satoshis = 1_000,
-        .flags = .{
-            .strict_encoding = true,
-            .strict_pubkey_encoding = false,
-        },
+        .flags = .{ .strict_encoding = true, .der_signatures = false, .low_s = false, .null_fail = false, .sig_push_only = false, .chronicle = false },
     }, Script.init(unlocking), previous_locking_script));
 }
 
@@ -5065,7 +4975,6 @@ test "engine checksig not accepts a forkid signature when forkid mode is enabled
         .flags = .{
             .strict_encoding = true,
             .enable_sighash_forkid = false,
-            .verify_bip143_sighash = false,
         },
     }, Script.init(unlocking), previous_locking_script));
 
@@ -5077,7 +4986,6 @@ test "engine checksig not accepts a forkid signature when forkid mode is enabled
         .previous_satoshis = 1_000,
         .flags = .{
             .enable_sighash_forkid = true,
-            .verify_bip143_sighash = true,
         },
     }, Script.init(unlocking), previous_locking_script));
 }
@@ -5196,7 +5104,7 @@ test "engine checksig not matches go malformed-signature dersig matrix" {
         defer allocator.free(unlocking_bytes);
         const unlocking_script = Script.init(unlocking_bytes);
 
-        var relaxed_flags = ExecutionFlags.legacyReference();
+        var relaxed_flags = (try ExecutionFlags.fromNodeWord(0));
         relaxed_flags.strict_encoding = false;
         relaxed_flags.der_signatures = false;
 
@@ -5209,7 +5117,7 @@ test "engine checksig not matches go malformed-signature dersig matrix" {
             .flags = relaxed_flags,
         }, unlocking_script, previous_locking_script));
 
-        var dersig_flags = ExecutionFlags.legacyReference();
+        var dersig_flags = (try ExecutionFlags.fromNodeWord(0));
         dersig_flags.strict_encoding = false;
         dersig_flags.der_signatures = true;
 
@@ -5378,7 +5286,6 @@ test "engine checksig not matches go invalid sighash-type row in legacy mode" {
         .flags = .{
             .strict_encoding = false,
             .enable_sighash_forkid = false,
-            .verify_bip143_sighash = false,
         },
     }, unlocking_script, previous_locking_script));
 
@@ -5391,7 +5298,6 @@ test "engine checksig not matches go invalid sighash-type row in legacy mode" {
         .flags = .{
             .strict_encoding = true,
             .enable_sighash_forkid = false,
-            .verify_bip143_sighash = false,
         },
     }, unlocking_script, previous_locking_script));
 }
@@ -5403,7 +5309,6 @@ test "engine rejects reserved sighash bits under strict encoding" {
         .allocator = allocator,
         .flags = .{
             .enable_sighash_forkid = false,
-            .verify_bip143_sighash = false,
             .strict_encoding = true,
         },
     }, 0x21));
@@ -5416,7 +5321,6 @@ test "engine can disable forkid mode explicitly for legacy sighash policy" {
         .allocator = allocator,
         .flags = .{
             .enable_sighash_forkid = false,
-            .verify_bip143_sighash = false,
             .strict_encoding = true,
         },
     }, @intCast(sighash.SigHashType.all));
@@ -5425,7 +5329,6 @@ test "engine can disable forkid mode explicitly for legacy sighash policy" {
         .allocator = allocator,
         .flags = .{
             .enable_sighash_forkid = false,
-            .verify_bip143_sighash = false,
             .strict_encoding = true,
         },
     }, @intCast(sighash.SigHashType.all | sighash.SigHashType.forkid)));
@@ -5550,12 +5453,7 @@ test "engine checkmultisig not enforces low-S policy" {
         .input_index = 0,
         .previous_locking_script = locking_script,
         .previous_satoshis = 1_500,
-        .flags = .{
-            .strict_encoding = false,
-            .low_s = false,
-            .enable_sighash_forkid = false,
-            .verify_bip143_sighash = false,
-        },
+        .flags = .{ .strict_encoding = false, .low_s = false, .enable_sighash_forkid = false, .der_signatures = false, .null_fail = false, .sig_push_only = false, .chronicle = false },
     }, unlocking_script, locking_script));
 
     try std.testing.expectError(error.HighS, verifyScripts(.{
@@ -5564,12 +5462,7 @@ test "engine checkmultisig not enforces low-S policy" {
         .input_index = 0,
         .previous_locking_script = locking_script,
         .previous_satoshis = 1_500,
-        .flags = .{
-            .strict_encoding = false,
-            .low_s = true,
-            .enable_sighash_forkid = false,
-            .verify_bip143_sighash = false,
-        },
+        .flags = .{ .strict_encoding = false, .low_s = true, .enable_sighash_forkid = false, .der_signatures = false, .null_fail = false, .sig_push_only = false, .chronicle = false },
     }, unlocking_script, locking_script));
 }
 
@@ -5701,7 +5594,6 @@ test "engine ignores codeseparator in an unexecuted legacy branch" {
         .previous_satoshis = 700,
         .flags = .{
             .enable_sighash_forkid = false,
-            .verify_bip143_sighash = false,
         },
     }, unlocking_script, locking_script));
 }
@@ -5830,7 +5722,6 @@ test "engine honors chained legacy codeseparator signing boundaries" {
         .previous_satoshis = 700,
         .flags = .{
             .enable_sighash_forkid = false,
-            .verify_bip143_sighash = false,
         },
     }, unlocking_script, locking_script));
 
@@ -5858,7 +5749,6 @@ test "engine honors chained legacy codeseparator signing boundaries" {
         .previous_satoshis = 700,
         .flags = .{
             .enable_sighash_forkid = false,
-            .verify_bip143_sighash = false,
         },
     }, wrong_unlocking_script, locking_script)));
 }
@@ -5981,7 +5871,6 @@ test "engine codeseparator wrong final signature yields a clean false result" {
         .previous_satoshis = 700,
         .flags = .{
             .enable_sighash_forkid = false,
-            .verify_bip143_sighash = false,
         },
     }, unlocking_script, locking_script);
     defer state.deinit(allocator);
@@ -6105,7 +5994,6 @@ test "engine codeseparator wrong middle signature fails at checksigverify" {
         .previous_satoshis = 700,
         .flags = .{
             .enable_sighash_forkid = false,
-            .verify_bip143_sighash = false,
         },
     }, unlocking_script, locking_script));
 }
@@ -6237,7 +6125,6 @@ test "engine codeseparator can ignore a leading verified prelude in legacy mode"
         .previous_satoshis = 700,
         .flags = .{
             .enable_sighash_forkid = false,
-            .verify_bip143_sighash = false,
         },
     }, unlocking_script, locking_script));
 }
@@ -6371,7 +6258,6 @@ test "engine codeseparator can isolate middle prelude to the final signature in 
         .previous_satoshis = 700,
         .flags = .{
             .enable_sighash_forkid = false,
-            .verify_bip143_sighash = false,
         },
     }, unlocking_script, locking_script));
 }
@@ -6488,7 +6374,6 @@ test "engine codeseparator wrong first signature fails at the first checksigveri
         .previous_satoshis = 700,
         .flags = .{
             .enable_sighash_forkid = false,
-            .verify_bip143_sighash = false,
         },
     }, unlocking_script, locking_script));
 }
@@ -6668,7 +6553,7 @@ test "engine verifies checkmultisig through an active codeseparator in legacy an
         .previous_locking_script = locking_script,
         .previous_satoshis = 1_500,
         .flags = blk: {
-            var flags = ExecutionFlags.legacyReference();
+            var flags = (try ExecutionFlags.fromNodeWord(0));
             flags.strict_encoding = false;
             flags.der_signatures = false;
             break :blk flags;
@@ -6702,7 +6587,7 @@ test "engine verifies checkmultisig through an active codeseparator in legacy an
         .input_index = 0,
         .previous_locking_script = locking_script,
         .previous_satoshis = 1_500,
-        .flags = ExecutionFlags.postGenesisBsv(),
+        .flags = (try ExecutionFlags.fromNodeWord(0xd0002)),
     }, forkid_unlocking, locking_script));
 }
 
@@ -6782,7 +6667,7 @@ test "engine enforces active checklocktimeverify semantics in legacy reference m
         .lock_time = 5,
     };
 
-    var flags = ExecutionFlags.legacyReference();
+    var flags = (try ExecutionFlags.fromNodeWord(0));
     flags.verify_check_locktime = true;
 
     const success_script = Script.init(&[_]u8{
@@ -6838,7 +6723,7 @@ test "engine enforces active checksequenceverify semantics in legacy reference m
         .lock_time = 0,
     };
 
-    var flags = ExecutionFlags.legacyReference();
+    var flags = (try ExecutionFlags.fromNodeWord(0));
     flags.verify_check_sequence = true;
 
     const success_script = Script.init(&[_]u8{
@@ -6894,7 +6779,7 @@ test "engine rejects negative checklocktimeverify operands" {
         .lock_time = 5,
     };
 
-    var flags = ExecutionFlags.legacyReference();
+    var flags = (try ExecutionFlags.fromNodeWord(0));
     flags.verify_check_locktime = true;
 
     const script = Script.init(&[_]u8{
@@ -6947,7 +6832,7 @@ test "engine enforces locktime type matching and finalized-input checks for chec
         .lock_time = @intCast(lock_time_threshold - 1),
     };
 
-    var flags = ExecutionFlags.legacyReference();
+    var flags = (try ExecutionFlags.fromNodeWord(0));
     flags.verify_check_locktime = true;
 
     try std.testing.expectError(error.UnsatisfiedLockTime, executeScript(.{
@@ -6981,7 +6866,7 @@ test "engine enforces locktime type matching and finalized-input checks for chec
 test "engine honors disabled-bit and version or type edge cases for checksequenceverify" {
     const allocator = std.testing.allocator;
 
-    var flags = ExecutionFlags.legacyReference();
+    var flags = (try ExecutionFlags.fromNodeWord(0));
     flags.verify_check_sequence = true;
 
     const disabled_operand = try num.ScriptNum.encode(allocator, @as(i64, sequence_locktime_disabled));
@@ -7110,7 +6995,7 @@ test "engine rejects negative checksequenceverify operands" {
         .lock_time = 0,
     };
 
-    var flags = ExecutionFlags.legacyReference();
+    var flags = (try ExecutionFlags.fromNodeWord(0));
     flags.verify_check_sequence = true;
 
     const script = Script.init(&[_]u8{
@@ -7153,7 +7038,7 @@ test "engine applies minimal-data rules to active checklocktimeverify operands" 
         .lock_time = 1,
     };
 
-    var flags = ExecutionFlags.legacyReference();
+    var flags = (try ExecutionFlags.fromNodeWord(0));
     flags.verify_check_locktime = true;
     flags.minimal_data = true;
 

@@ -28,7 +28,7 @@ fn runRows(
 
 test "go strict sigcheck rows: stack and count preconditions" {
     const allocator = std.testing.allocator;
-    const flags = bsvz.script.engine.ExecutionFlags.legacyReference();
+    const flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
 
     try runRows(allocator, flags, &[_]GoRow{
         .{
@@ -55,7 +55,7 @@ test "go strict sigcheck rows: stack and count preconditions" {
 test "go strict sigcheck rows: signature policy gates" {
     const allocator = std.testing.allocator;
 
-    var low_s_flags = bsvz.script.engine.ExecutionFlags.legacyReference();
+    var low_s_flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
     low_s_flags.low_s = true;
 
     try harness.runCase(allocator, .{
@@ -74,7 +74,7 @@ test "go strict sigcheck rows: signature policy gates" {
         .expected = .{ .err = error.HighS },
     });
 
-    var dersig_flags = bsvz.script.engine.ExecutionFlags.legacyReference();
+    var dersig_flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
     dersig_flags.der_signatures = true;
 
     try harness.runCase(allocator, .{
@@ -91,7 +91,7 @@ test "go direct checksig rows: bip66 example 4 nullfail matrix" {
     const locking_hex =
         "21" ++ "038282263212c609d9ea2a6e3e172de238d8c39cabd5ac1ca10646e23fd5f51508" ++ "ac91";
 
-    var base_flags = bsvz.script.engine.ExecutionFlags.legacyReference();
+    var base_flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
     base_flags.der_signatures = true;
 
     try harness.runCase(allocator, .{
@@ -135,7 +135,7 @@ test "go direct checksig rows: additional bip66 result shapes" {
     const locking_hex =
         "21" ++ "038282263212c609d9ea2a6e3e172de238d8c39cabd5ac1ca10646e23fd5f51508" ++ "ac";
 
-    var relaxed_flags = bsvz.script.engine.ExecutionFlags.legacyReference();
+    var relaxed_flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
     relaxed_flags.der_signatures = false;
 
     var dersig_flags = relaxed_flags;
@@ -209,7 +209,7 @@ test "go direct checksig rows: additional bip66 result shapes" {
 test "go direct checksig rows: padding-related dersig policy rows" {
     const allocator = std.testing.allocator;
 
-    var relaxed_flags = bsvz.script.engine.ExecutionFlags.legacyReference();
+    var relaxed_flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
     relaxed_flags.der_signatures = false;
 
     var dersig_flags = relaxed_flags;
@@ -260,7 +260,7 @@ test "go direct checksig rows: malformed dersig matrix" {
     const allocator = std.testing.allocator;
     const locking_hex = "00ac91";
 
-    var dersig_flags = bsvz.script.engine.ExecutionFlags.legacyReference();
+    var dersig_flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
     dersig_flags.der_signatures = true;
 
     const cases = [_]struct {
@@ -318,7 +318,7 @@ test "go direct checksig rows: sighash policy gates" {
     const checksig_not_locking_hex =
         "21" ++ "02865c40293a680cb9c020e7b1e106d8c1916d3cef99aa431a56d253e69256dac0" ++ "ac91";
 
-    var legacy_strict = bsvz.script.engine.ExecutionFlags.legacyReference();
+    var legacy_strict = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
     legacy_strict.strict_encoding = true;
 
     try harness.runCase(allocator, .{
@@ -329,7 +329,7 @@ test "go direct checksig rows: sighash policy gates" {
         .expected = .{ .err = error.IllegalForkId },
     });
 
-    var forkid_flags = bsvz.script.engine.ExecutionFlags.postGenesisBsv();
+    var forkid_flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0xd0002));
     forkid_flags.der_signatures = true;
 
     try harness.runCase(allocator, .{
@@ -376,7 +376,7 @@ test "go direct checksig rows: sighash policy gates" {
         .name = "row 2132 checksig not accepts undefined sighash type without strictenc",
         .unlocking_hex = "47304402207409b5b320296e5e2136a7b281a7f803028ca4ca44e2b83eebd46932677725de02202d4eea1c8d3c98e6f42614f54764e6e5e6542e213eb4d079737e9a8b6e9812ec05",
         .locking_hex = "41048282263212c609d9ea2a6e3e172de238d8c39cabd5ac1ca10646e23fd5f5150811f8a8098557dfe45e8256e830b60ace62d613ac2f7b17bed31b6eaff6e26cafac91",
-        .flags = bsvz.script.engine.ExecutionFlags.legacyReference(),
+        .flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0)),
         .expected = .{ .success = true },
     });
 
@@ -410,9 +410,9 @@ test "go direct checksig rows: sighash policy gates" {
 
 test "go strict sigcheck rows: strict pubkey encoding" {
     const allocator = std.testing.allocator;
-    const relaxed_flags = bsvz.script.engine.ExecutionFlags.legacyReference();
+    const relaxed_flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
 
-    var strict_flags = bsvz.script.engine.ExecutionFlags.legacyReference();
+    var strict_flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
     strict_flags.strict_encoding = true;
 
     try runRows(allocator, relaxed_flags, &[_]GoRow{
@@ -461,7 +461,7 @@ test "go strict sigcheck rows: strict pubkey encoding" {
 test "go strict sigcheck rows: nulldummy result shapes" {
     const allocator = std.testing.allocator;
 
-    var flags = bsvz.script.engine.ExecutionFlags.legacyReference();
+    var flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
     flags.null_dummy = true;
 
     try runRows(allocator, flags, &[_]GoRow{
@@ -483,7 +483,7 @@ test "go strict sigcheck rows: nulldummy result shapes" {
 test "go direct sigcheck rows: exact illegal forkid checksig-not cases" {
     const allocator = std.testing.allocator;
 
-    var strict_flags = bsvz.script.engine.ExecutionFlags.legacyReference();
+    var strict_flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
     strict_flags.strict_encoding = true;
 
     try runRows(allocator, strict_flags, &[_]GoRow{
@@ -498,7 +498,7 @@ test "go direct sigcheck rows: exact illegal forkid checksig-not cases" {
 
 test "go exact codeseparator sigcheck rows" {
     const allocator = std.testing.allocator;
-    const flags = bsvz.script.engine.ExecutionFlags.legacyReference();
+    const flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
 
     const Row = struct {
         unlocking_asm: []const u8,

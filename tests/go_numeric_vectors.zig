@@ -76,7 +76,7 @@ fn scriptHexForAsmIntsAndOps(
 test "go numeric rows: exact stack-shape result rows" {
     const allocator = std.testing.allocator;
 
-    try runRows(allocator, bsvz.script.engine.ExecutionFlags.legacyReference(), &[_]GoRow{
+    try runRows(allocator, (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0)), &[_]GoRow{
         .{ .name = "ifdup over zero preserves false stack shape", .unlocking_hex = "0073", .locking_hex = "7451880087", .expected = .{ .success = true } },
         .{ .name = "ifdup over one duplicates true value", .unlocking_hex = "5173", .locking_hex = "74528851885187", .expected = .{ .success = true } },
         .{ .name = "drop over zero leaves empty depth", .unlocking_hex = "0075", .locking_hex = "740087", .expected = .{ .success = true } },
@@ -87,7 +87,7 @@ test "go numeric rows: exact stack-shape result rows" {
 
 test "go numeric rows: exact arithmetic result rows" {
     const allocator = std.testing.allocator;
-    const flags = bsvz.script.engine.ExecutionFlags.legacyReference();
+    const flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
 
     const row252_unlocking = try scriptHexForAsmIntsAndOps(allocator, &[_]i64{ 2, -2 }, &[_]Opcode{.OP_ADD});
     defer allocator.free(row252_unlocking);
@@ -169,7 +169,7 @@ test "go numeric rows: exact arithmetic result rows" {
 
 test "go numeric rows: exact unary arithmetic result-shape rows" {
     const allocator = std.testing.allocator;
-    const flags = bsvz.script.engine.ExecutionFlags.legacyReference();
+    const flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
 
     const row525_unlocking = try scriptHexForAsmIntsAndOps(allocator, &[_]i64{0}, &[_]Opcode{.OP_1ADD});
     defer allocator.free(row525_unlocking);
@@ -189,7 +189,7 @@ test "go numeric rows: exact unary arithmetic result-shape rows" {
 
 test "go numeric rows: exact false and overflow result rows" {
     const allocator = std.testing.allocator;
-    const flags = bsvz.script.engine.ExecutionFlags.legacyReference();
+    const flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
 
     const row1030_unlocking = try scriptHexForAsmIntsAndOps(allocator, &[_]i64{ 0, 1 }, &[_]Opcode{});
     defer allocator.free(row1030_unlocking);
@@ -231,7 +231,7 @@ test "go numeric rows: exact false and overflow result rows" {
 test "go numeric rows: exact stack underflow result rows" {
     const allocator = std.testing.allocator;
 
-    try runRows(allocator, bsvz.script.engine.ExecutionFlags.legacyReference(), &[_]GoRow{
+    try runRows(allocator, (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0)), &[_]GoRow{
         .{ .name = "nip requires two stack items", .unlocking_hex = "51", .locking_hex = "77", .expected = .{ .err = error.StackUnderflow } },
         .{ .name = "go row 1417: rot requires three stack items", .unlocking_hex = "5151", .locking_hex = "7b", .expected = .{ .err = error.StackUnderflow } },
         .{ .name = "tuck requires two stack items", .unlocking_hex = "51", .locking_hex = "7d", .expected = .{ .err = error.StackUnderflow } },

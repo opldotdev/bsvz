@@ -45,7 +45,7 @@ fn runRows(
 
 test "go direct script rows: size parity" {
     const allocator = std.testing.allocator;
-    var flags = bsvz.script.engine.ExecutionFlags.legacyReference();
+    var flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
     flags.strict_encoding = true;
 
     const size_rows = [_]struct {
@@ -255,7 +255,7 @@ test "go direct script rows: boolean and minmaxwithin parity" {
     }, &[_]u8{});
     defer allocator.free(within_319_hex);
 
-    try runRows(allocator, bsvz.script.engine.ExecutionFlags.legacyReference(), &[_]GoRow{
+    try runRows(allocator, (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0)), &[_]GoRow{
         .{ .name = "not over one becomes zero", .unlocking_hex = "5191", .locking_hex = "0087", .expected = .{ .success = true } },
         .{ .name = "zeronotequal over one stays one", .unlocking_hex = "5192", .locking_hex = "5187", .expected = .{ .success = true } },
         .{ .name = "booland with false and false becomes true after not", .unlocking_hex = "00009a", .locking_hex = "91", .expected = .{ .success = true } },
@@ -269,7 +269,7 @@ test "go direct script rows: boolean and minmaxwithin parity" {
 
 test "go direct script rows: comparison and minmax exact rows" {
     const allocator = std.testing.allocator;
-    const flags = bsvz.script.engine.ExecutionFlags.legacyReference();
+    const flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
 
     const neg_eleven = try scriptNumBytes(allocator, -11);
     defer allocator.free(neg_eleven);
@@ -434,7 +434,7 @@ test "go direct script rows: comparison and minmax exact rows" {
 test "go direct script rows: boolean underflow parity" {
     const allocator = std.testing.allocator;
 
-    try runRows(allocator, bsvz.script.engine.ExecutionFlags.legacyReference(), &[_]GoRow{
+    try runRows(allocator, (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0)), &[_]GoRow{
         .{ .name = "negate underflows with empty stack", .unlocking_hex = "61", .locking_hex = "8f51", .expected = .{ .err = error.StackUnderflow } },
         .{ .name = "abs underflows with empty stack", .unlocking_hex = "61", .locking_hex = "9051", .expected = .{ .err = error.StackUnderflow } },
         .{ .name = "not underflows with empty stack", .unlocking_hex = "", .locking_hex = "91", .expected = .{ .err = error.StackUnderflow } },
@@ -451,7 +451,7 @@ test "go direct script rows: boolean underflow parity" {
 test "go direct script rows: compact boolean and arithmetic result shapes" {
     const allocator = std.testing.allocator;
 
-    try runRows(allocator, bsvz.script.engine.ExecutionFlags.legacyReference(), &[_]GoRow{
+    try runRows(allocator, (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0)), &[_]GoRow{
         .{ .name = "abs over negative one leaves a truthy result", .unlocking_hex = "4f90", .locking_hex = "", .expected = .{ .success = true } },
         .{ .name = "not over zero leaves a truthy result", .unlocking_hex = "0091", .locking_hex = "", .expected = .{ .success = true } },
         .{ .name = "zeronotequal over negative one leaves a truthy result", .unlocking_hex = "4f92", .locking_hex = "", .expected = .{ .success = true } },
@@ -464,7 +464,7 @@ test "go direct script rows: compact boolean and arithmetic result shapes" {
 test "go direct script rows: exact raw numeric encoding boundaries" {
     const allocator = std.testing.allocator;
 
-    try runRows(allocator, bsvz.script.engine.ExecutionFlags.legacyReference(), &[_]GoRow{
+    try runRows(allocator, (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0)), &[_]GoRow{
         .{ .name = "raw zero byte reports size zero", .unlocking_hex = "00", .locking_hex = "820087", .expected = .{ .success = true } },
         .{ .name = "raw 0x81 compares equal to negative one", .unlocking_hex = "0181", .locking_hex = "4f87", .expected = .{ .success = true } },
         .{ .name = "raw 0x01 compares equal to one", .unlocking_hex = "0101", .locking_hex = "5187", .expected = .{ .success = true } },

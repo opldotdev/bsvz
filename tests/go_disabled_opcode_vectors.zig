@@ -27,7 +27,7 @@ fn runRows(
 
 test "go direct script rows: executed and skipped disabled opcode precedence" {
     const allocator = std.testing.allocator;
-    var flags = bsvz.script.engine.ExecutionFlags.legacyReference();
+    var flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
     flags.strict_encoding = true;
 
     try harness.runCase(allocator, .{
@@ -60,14 +60,14 @@ test "go direct script rows: executed and skipped disabled opcode precedence" {
 
 test "go direct script rows: skipped disabled opcode exact row" {
     const allocator = std.testing.allocator;
-    var flags = bsvz.script.engine.ExecutionFlags.legacyReference();
+    var flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
     flags.strict_encoding = true;
 
     try harness.runCase(allocator, .{
         .name = "if disabled 2div in untaken branch remains ok after genesis",
         .unlocking_hex = "5200",
         .locking_hex = "639668",
-        .flags = bsvz.script.engine.ExecutionFlags.postGenesisBsv(),
+        .flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0xd0002)),
         .expected = .{ .success = true },
     });
 }
@@ -75,7 +75,7 @@ test "go direct script rows: skipped disabled opcode exact row" {
 test "go direct script rows: small integer opcode push sanity" {
     const allocator = std.testing.allocator;
 
-    try runRows(allocator, bsvz.script.engine.ExecutionFlags.legacyReference(), &[_]GoRow{
+    try runRows(allocator, (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0)), &[_]GoRow{
         .{ .name = "op_10 pushes byte 0x0a", .unlocking_hex = "010a", .locking_hex = "5a87", .expected = .{ .success = true } },
     });
 }

@@ -86,7 +86,7 @@ fn runRows(
 test "go direct script rows: minimaldata push forms" {
     const allocator = std.testing.allocator;
 
-    var flags = bsvz.script.engine.ExecutionFlags.legacyReference();
+    var flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
     flags.minimal_data = true;
 
     try harness.runCase(allocator, .{
@@ -162,7 +162,7 @@ test "go direct script rows: minimaldata push forms" {
 test "go direct script rows: minimaldata numeric arguments" {
     const allocator = std.testing.allocator;
 
-    var flags = bsvz.script.engine.ExecutionFlags.legacyReference();
+    var flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
     flags.minimal_data = true;
 
     const locking_not_drop_1 = try builders.scriptHexFromBytes(allocator, &[_]u8{
@@ -290,7 +290,7 @@ test "go direct script rows: minimaldata numeric arguments" {
 test "go direct script rows: minimaldata multisig counts" {
     const allocator = std.testing.allocator;
 
-    var flags = bsvz.script.engine.ExecutionFlags.legacyReference();
+    var flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
     flags.minimal_data = true;
 
     const checkmultisig_drop_1 = try scriptHexForOps(allocator, &[_]bsvz.script.opcode.Opcode{
@@ -346,7 +346,7 @@ test "go direct script rows: minimaldata multisig counts" {
 
 test "go direct script rows: minimaldata ignored in untaken branches" {
     const allocator = std.testing.allocator;
-    var flags = bsvz.script.engine.ExecutionFlags.legacyReference();
+    var flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
     flags.minimal_data = true;
 
     try runRows(allocator, flags, &[_]GoRow{

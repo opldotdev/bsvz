@@ -27,7 +27,7 @@ fn runRows(
 
 test "go direct script rows: stack-index invalid operations" {
     const allocator = std.testing.allocator;
-    const flags = bsvz.script.engine.ExecutionFlags.legacyReference();
+    const flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
 
     try runRows(allocator, flags, &[_]GoRow{
         .{ .name = "pick rejects out-of-range positive index", .unlocking_hex = "51515153", .locking_hex = "79", .expected = .{ .err = error.StackUnderflow } },

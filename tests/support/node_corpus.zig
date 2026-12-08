@@ -172,11 +172,6 @@ pub fn outcomeMatches(expected: []const u8, outcome: Outcome) !bool {
     };
 }
 
-/// Whether the outcome is the node's verdict (valid or not), ignoring the class.
-pub fn verdictMatches(expected: []const u8, outcome: Outcome) bool {
-    return std.mem.eql(u8, expected, "OK") == (outcome == .success);
-}
-
 const Class = struct {
     success: bool = false,
     false_result: bool = false,

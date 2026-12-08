@@ -50,71 +50,20 @@ const VectorFile = struct {
 /// as "id word". Each later change of the node-rules work removes its own;
 /// the list is empty when bsvz gives the node's verdict everywhere.
 const known_differences = [_][]const u8{
-    // A1 version gate
-    "advisory/1a-crypto-00012 0x3d462f",
-    "advisory/1a-crypto-00012 0x3d47ff",
-    "advisory/1b-flow-00961 0x1d462f",
-    "advisory/1b-flow-00961 0x3d462f",
-    "advisory/1b-flow-00961 0x3d47ff",
-    "advisory/1c-arith-00351 0x3d47ff",
-    "script/altstack-after-scriptsig-return-v2 0x3d462f",
-    "script/codesep-return-scriptsig-p2pk-v2 0x3d462f",
-    "sig/high-s-forkid-v2 0x3d462f",
-    "script/verif-nop-return-truncated-push-scriptsig 0x1d462f",
-    "era/p2sh-pre-genesis-high-s-v2 0x15462f",
-    "era/p2sh-pre-genesis-extra-push-v2 0x1547ff",
-    "era/sigpushonly-pre-genesis-coin-post-chronicle-v2 0x15462f",
-    "policy/minimalif-v2 0x3d67ff",
-    "policy/cleanstack-version-00000002 0x3d47ff",
-    "policy/cleanstack-version-7fffffff 0x3d47ff",
-    "era/cltv-non-minimal-zero-v2 0x1547ff",
-    "policy/multisig-non-minimal-nkeys-v2 0x3d47ff",
-    "policy/nulldummy-v2 0x3d47ff",
-    "script/empty-lock-scriptsig-return-v2 0x3d462f",
-    "rnd/s24-206 0x3d462f",
-    "rnd/s24-206 0x3d47ff",
-    "rnd/s11-372 0x3d462f",
-    "rnd/s11-372 0x3d47ff",
+    // A2 SIGHASH_CHRONICLE
     "rnd/s1-270 0x3d462f",
     "rnd/s1-270 0x3d47ff",
-    "rnd/s21-710 0x1d462f",
-    "rnd/s22-447 0x1d462f",
     "rnd/s102-741 0x3d462f",
     "rnd/s102-741 0x3d47ff",
     "rnd/s11-845 0x3d462f",
     "rnd/s11-845 0x3d47ff",
     "rnd/s11-339 0x3d462f",
     "rnd/s11-339 0x3d47ff",
-    "rnd/s3-785 0x3d462f",
-    "rnd/s3-785 0x3d47ff",
-    "rnd/s11-374 0x1d462f",
-    "c1/nullfail-version2 0x3d462f",
-    "c1/nullfail-version-0x7fffffff 0x3d462f",
-    "c1/pushonly-version2 0x3d462f",
-    "c1/minimaldata-lshift-v2-relay 0x3d47ff",
-    "sig/codesep-checksig-in-scriptsig-signs-lock 0x3d462f",
-    "sig/codesep-checksig-in-scriptsig-signs-lock 0x1d462f",
-    "sig/codesep-checksig-in-scriptsig-signs-scriptsig-only 0x3d462f",
-    "sig/codesep-checksig-in-scriptsig-signs-scriptsig-only 0x1d462f",
-    "sig/codesep-multisig-in-scriptsig-signs-lock 0x3d462f",
-    "sig/codesep-multisig-in-scriptsig-signs-lock 0x1d462f",
-    "sig/codesep-multisig-in-scriptsig-signs-scriptsig-only 0x3d462f",
-    "sig/codesep-multisig-in-scriptsig-signs-scriptsig-only 0x1d462f",
-    // A2 SIGHASH_CHRONICLE
     "advisory/2a-gen-00959 0x3d462f",
     "advisory/2a-gen-00959 0x3d47ff",
     "advisory/2b-eras-00064 0x1d462f",
     "sig/chronicle-sighash-checkmultisig 0x3d462f",
     "sig/chronicle-sighash-checkmultisig 0x3d47ff",
-    // A3 number width
-    "advisory/4-gen-00009 0x3d462f",
-    "num/num2bin-33554432 0x3d462f",
-    "num/lshiftnum-zero-at-limit 0x3d462f",
-    "num/lshiftnum-zero-over-limit 0x3d462f",
-    "num/lshiftnum-one-by-255999999 0x3d462f",
-    "num/lshiftnum-one-by-256000000 0x3d462f",
-    "c4/num2bin-32000001 0x3d462f",
-    "c4/num2bin-33554432 0x3d462f",
     // A4 SUBSTR/LEFT/RIGHT operands
     "c7/10byte-nonminimal-4 0x3d462f",
     "c7/12byte-nonminimal-4 0x3d462f",
@@ -153,15 +102,16 @@ const known_differences = [_][]const u8{
     // A10 FindAndDelete
     "sig/multisig-op0-drop-sig-over-stripped 0x3d062f",
     "sig/multisig-op0-drop-sig-over-stripped 0x3d462f",
-    "sig/multisig-op0-drop-sig-over-unstripped 0x3d462f",
     "sig/multisig-trailing-codesep-sig-over-full-lock 0x3d462f",
-    "sig/multisig-trailing-codesep-sig-over-stripped-lock 0x3d462f",
     // A11 scriptCode in the scriptSig
+    "sig/codesep-checksig-in-scriptsig-signs-lock 0x3d462f",
+    "sig/codesep-checksig-in-scriptsig-signs-lock 0x1d462f",
+    "sig/codesep-multisig-in-scriptsig-signs-lock 0x3d462f",
+    "sig/codesep-multisig-in-scriptsig-signs-lock 0x1d462f",
     "sig/checksig-in-scriptsig-post-chronicle 0x3d460f",
     "sig/checksig-in-scriptsig-post-chronicle 0x3d47df",
     "sig/checksig-in-scriptsig-pre-chronicle 0xd460f",
     "sig/checksig-in-scriptsig-pre-chronicle 0xd47df",
-    "sig/leading-codesep-sig-over-whole-lock-v2 0x3d462f",
     "sig/codesep-checksig-in-scriptsig-signs-scriptsig-only 0xd460f",
     "sig/codesep-multisig-in-scriptsig-signs-scriptsig-only 0xd460f",
     // A12 shift counts
@@ -183,8 +133,6 @@ const known_differences = [_][]const u8{
     "sig/hybrid-pubkey-pre-uahf 0x605",
     "sig/lax-der-long-form-outer-length 0x1",
     "sig/legacy-scriptcode-return-4c0501 0x80605",
-    // A18 final-result order
-    "script/cleanstack-false-top-is-eval-false 0x3d472f",
 };
 
 /// The corpus class name of a BDK error message (bitcoin-sv `ScriptErrorString`).
@@ -312,12 +260,15 @@ test "every node vector gives the node's verdict and error class" {
             if (!matches) {
                 const key = try std.fmt.allocPrint(allocator, "{s} {s}", .{ case.id, word_text });
                 try differences.append(allocator, key);
-                if (!isKnownDifference(key)) {
-                    var buf: [128]u8 = undefined;
-                    var w: std.Io.Writer = .fixed(&buf);
-                    outcome.writeDebug(&w) catch {};
-                    std.debug.print("node vector {s}: node {s}, bsvz {s}\n", .{ key, class, w.buffered() });
-                }
+                var buf: [128]u8 = undefined;
+                var w: std.Io.Writer = .fixed(&buf);
+                outcome.writeDebug(&w) catch {};
+                std.debug.print("node vector {s}{s}: node {s}, bsvz {s}\n", .{
+                    key,
+                    if (isKnownDifference(key)) " (known)" else "",
+                    class,
+                    w.buffered(),
+                });
             }
         }
     }

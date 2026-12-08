@@ -10,7 +10,7 @@ const GoRow = struct {
 };
 
 fn runRows(allocator: std.mem.Allocator, rows: []const GoRow) !void {
-    const flags = bsvz.script.engine.ExecutionFlags.legacyReference();
+    const flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
     for (rows) |row| {
         try harness.runCase(allocator, .{
             .name = row.name,

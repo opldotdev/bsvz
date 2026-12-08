@@ -11,12 +11,8 @@ pub const Error = interpreter.Error || error{
     ScriptVerificationFailed,
 };
 
-/// Chronicle is active on BSV mainnet (height 943,816), so inputs are
-/// verified under post-Chronicle rules (OP_2MUL, OP_2DIV, ...), as go-sdk's
-/// spv.Verify does since go-sdk 413ed49 ("fix(spv): verify scripts under
-/// Chronicle rules", #360). `postChronicleBsv()` is also `ExecutionFlags`'s
-/// default now; spelled out here so this stays correct if that ever changes.
-const script_flags = interpreter.ExecutionFlags.postChronicleBsv();
+/// One word for every input until per-input words come from the coin heights.
+const script_flags: interpreter.ExecutionFlags = .{};
 
 pub const GullibleChainTracker = struct {
     pub fn isValidRootForHeight(_: GullibleChainTracker, _: @import("../crypto/lib.zig").Hash256, _: u32) !bool {

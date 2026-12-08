@@ -28,7 +28,7 @@ fn runRows(
 
 test "go direct parser rows: malformed pushdata lengths" {
     const allocator = std.testing.allocator;
-    const flags = bsvz.script.engine.ExecutionFlags.legacyReference();
+    const flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
 
     const rows = [_]GoRow{};
 
@@ -37,8 +37,8 @@ test "go direct parser rows: malformed pushdata lengths" {
 
 test "go direct parser rows: op_return tail scanning and result shapes" {
     const allocator = std.testing.allocator;
-    const legacy_flags = bsvz.script.engine.ExecutionFlags.legacyReference();
-    const post_genesis_flags = bsvz.script.engine.ExecutionFlags.postGenesisBsv();
+    const legacy_flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
+    const post_genesis_flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0xd0002));
 
     const legacy_rows = [_]GoRow{
         .{
@@ -87,8 +87,8 @@ test "go direct parser rows: op_return tail scanning and result shapes" {
 
 test "go direct parser rows: compact if return tail families" {
     const allocator = std.testing.allocator;
-    const legacy_flags = bsvz.script.engine.ExecutionFlags.legacyReference();
-    const post_genesis_flags = bsvz.script.engine.ExecutionFlags.postGenesisBsv();
+    const legacy_flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
+    const post_genesis_flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0xd0002));
 
     const legacy_rows = [_]GoRow{};
 
@@ -100,7 +100,7 @@ test "go direct parser rows: compact if return tail families" {
 
 test "go direct parser rows: pushdata equivalence forms" {
     const allocator = std.testing.allocator;
-    const flags = bsvz.script.engine.ExecutionFlags.legacyReference();
+    const flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
 
     const repeated_z_bytes = try builders.repeatedHexByte(allocator, 74, 'z');
     defer allocator.free(repeated_z_bytes);
@@ -152,7 +152,7 @@ test "go direct parser rows: pushdata equivalence forms" {
 
 test "go direct parser rows: compact bad-op precedence after conditionals" {
     const allocator = std.testing.allocator;
-    const post_genesis_flags = bsvz.script.engine.ExecutionFlags.postGenesisBsv();
+    const post_genesis_flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0xd0002));
 
     try runRows(allocator, post_genesis_flags, &[_]GoRow{
         .{
@@ -178,7 +178,7 @@ test "go direct parser rows: compact bad-op precedence after conditionals" {
 
 test "go direct parser rows: untaken non-minimal pushes are ignored under minimaldata" {
     const allocator = std.testing.allocator;
-    var flags = bsvz.script.engine.ExecutionFlags.legacyReference();
+    var flags = (try bsvz.script.engine.ExecutionFlags.fromNodeWord(0));
     flags.minimal_data = true;
 
     try runRows(allocator, flags, &[_]GoRow{

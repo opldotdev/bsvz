@@ -55,40 +55,6 @@ const names = std.StaticStringMap(u32).initComptime(.{
     .{ "UTXO_AFTER_CHRONICLE", bit.UTXO_AFTER_CHRONICLE },
 });
 
-fn has(word: u32, b: u32) bool {
-    return word & b != 0;
-}
-
-/// The old field-by-field profile for `word`, with consensus limits for the coin's era.
-fn flagsForWord(word: u32) Flags {
-    const after_genesis = has(word, bit.UTXO_AFTER_GENESIS);
-    var f: Flags = if (after_genesis) .{} else Flags.legacyReference();
-    if (after_genesis) {
-        f.max_ops = std.math.maxInt(u32);
-        f.max_stack_items = std.math.maxInt(usize);
-        f.max_script_element_size = std.math.maxInt(usize);
-        f.max_script_size = std.math.maxInt(u32);
-        f.max_script_number_length = 750_000;
-    }
-    f.utxo_after_genesis = after_genesis;
-    f.utxo_after_chronicle = has(word, bit.UTXO_AFTER_CHRONICLE);
-    f.strict_encoding = has(word, bit.STRICTENC) or has(word, bit.SIGHASH_FORKID);
-    f.der_signatures = has(word, bit.DERSIG);
-    f.low_s = has(word, bit.LOW_S);
-    f.null_dummy = has(word, bit.NULLDUMMY);
-    f.sig_push_only = has(word, bit.SIGPUSHONLY);
-    f.minimal_data = has(word, bit.MINIMALDATA);
-    f.discourage_upgradable_nops = has(word, bit.DISCOURAGE_UPGRADABLE_NOPS);
-    f.clean_stack = has(word, bit.CLEANSTACK);
-    f.verify_check_locktime = has(word, bit.CHECKLOCKTIMEVERIFY);
-    f.verify_check_sequence = has(word, bit.CHECKSEQUENCEVERIFY);
-    f.minimal_if = has(word, bit.MINIMALIF);
-    f.null_fail = has(word, bit.NULLFAIL);
-    f.enable_sighash_forkid = has(word, bit.SIGHASH_FORKID);
-    f.verify_bip143_sighash = has(word, bit.SIGHASH_FORKID);
-    return f;
-}
-
 /// Verifies input `input_index` of `tx`, which spends `previous_output`, under the node word `word`.
 pub fn verifyInput(
     allocator: std.mem.Allocator,
@@ -98,12 +64,6 @@ pub fn verifyInput(
     word: u32,
 ) bsvz.script.thread.VerificationOutcome {
     var ctx = bsvz.script.engine.ExecutionContext.forSpend(allocator, tx, input_index, previous_output.satoshis);
-    ctx.previous_locking_script = previous_output.locking_script;
-    ctx.flags = flagsForWord(word);
-    return bsvz.script.thread.verifyScriptsWithLegacyP2SHOutcome(
-        ctx,
-        tx.inputs[input_index].unlocking_script,
-        previous_output.locking_script,
-        has(word, bit.P2SH) and !has(word, bit.UTXO_AFTER_GENESIS),
-    );
+    ctx.flags = Flags.fromNodeWord(word) catch |err| return .{ .script_error = err };
+    return bsvz.script.thread.verifyScriptsOutcome(ctx, tx.inputs[input_index].unlocking_script, previous_output.locking_script);
 }
