@@ -19,6 +19,8 @@ pub const sourceOutputForInput = @import("transaction.zig").sourceOutputForInput
 pub const fees = @import("fees.zig");
 pub const Preimage = @import("preimage.zig").Preimage;
 pub const fee_model = @import("fee_model/lib.zig");
+/// The node's transaction rules outside scripts (finality, maturity, amounts, structure).
+pub const rules = @import("rules.zig");
 
 pub const sighash = @import("sighash.zig");
 pub const preimage = @import("preimage.zig");

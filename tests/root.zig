@@ -2,6 +2,7 @@ comptime {
     _ = @import("external_coverage_notice.zig");
     _ = @import("node_corpus.zig");
     _ = @import("node_vectors.zig");
+    _ = @import("node_tx_corpus.zig");
     _ = @import("smoke.zig");
     _ = @import("chronicle_vectors.zig");
     _ = @import("chronicle_amm_pool.zig");
