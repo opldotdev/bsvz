@@ -42,6 +42,12 @@ Crypto, keys, script, transactions, SPV, BEEF, and broadcast. 28 BRC standards c
 - the BSV script corpus (go-sdk v1.7.11): 1,549 rows, all 1,483 executable rows give the node's verdict and error class, 66 comment rows
 - node vectors: every case in `tests/data/node_cases.json` gives the verdict and error class bitcoin-sv v1.2.3 (gobdk v1.4.0) recorded in `tests/data/node_vectors.json`
 
+**Transaction rules, with the node as the bar:**
+
+- `transaction.rules.check` applies the node's rules outside scripts for a block at or after Genesis, each refusal its own error: structure (inputs, outputs, size, null and duplicate outpoints, no P2SH outputs, no coinbase), amounts (`MAX_MONEY`, inputs not below outputs), finality (lock time against the height or the median time past) and coinbase (100 blocks) and confiscation (1,000 blocks) maturity, over a context that states the block and every input's coin; `spv.verify` and `spv.verifyBeef` apply them to every unmined transaction
+- the node's `tx_valid.json` and `tx_invalid.json` (bitcoin-sv v1.2.3, from go-sdk v1.7.11): every case gives the node's verdict, through the rules and the scripts, as the node's own harness runs it
+- not checked, as they need the node's own data: the frozen-TXO blacklists and the confiscation whitelist (a confiscation transaction is refused)
+
 </details>
 
 ## Getting Started
@@ -168,7 +174,7 @@ For a coin created after Chronicle (`utxo_after_chronicle`) the node's rules are
 | `0xb3`–`0xb7` are `OP_SUBSTR`, `OP_LEFT`, `OP_RIGHT`, `OP_LSHIFTNUM`, `OP_RSHIFTNUM` (numeric shifts; right shift rounds toward zero) | `OP_NOP4`–`OP_NOP8`: no-ops |
 | Script numbers can be up to 32,000,000 bytes long | 750,000 bytes after Genesis, 4 before |
 
-Every limit (operations, script size, number length, multisig keys, element size, stack items) follows the coin's era, as the node's consensus limits do. For another coin or block, `ActivationHeights.mainnet.blockValidationFlags(coin_height, spend_height)` (or `.testnet`) gives the node's word for an output mined at `coin_height` spent in the block at `spend_height` (`ActivationHeights.unmined` for a height not yet mined), and `ExecutionFlags.fromNodeWord(word)` takes any word. `utxo_after_chronicle` requires `utxo_after_genesis` (otherwise `error.InvalidFlags`). `spv.verify` and `spv.verifyBeef` take the spend height and use a word per input: the coin's era is the height of its source transaction's merkle path, a source without one is taken as unmined, and a P2SH-shaped output is taken as created before Genesis unless its source is a coinbase with a merkle path. Signatures follow the node too: `SIGHASH_CHRONICLE` (0x20) selects the original digest, and in the Chronicle era a transaction with version above 1 is exempt from the malleability rules (`LOW_S`, `NULLFAIL`, `NULLDUMMY`, `MINIMALDATA`, `MINIMALIF`, `CLEANSTACK`, `SIGPUSHONLY`).
+Every limit (operations, script size, number length, multisig keys, element size, stack items) follows the coin's era, as the node's consensus limits do. For another coin or block, `ActivationHeights.mainnet.blockValidationFlags(coin_height, spend_height)` (or `.testnet`) gives the node's word for an output mined at `coin_height` spent in the block at `spend_height` (`ActivationHeights.unmined` for a height not yet mined), and `ExecutionFlags.fromNodeWord(word)` takes any word. `utxo_after_chronicle` requires `utxo_after_genesis` (otherwise `error.InvalidFlags`). `spv.verify` and `spv.verifyBeef` take the block an unmined transaction is checked for (`spv.Spend`: its height and the median time past of the block before it) and use a word per input: the coin's era is the height of its source transaction's merkle path, a source without one is taken as unmined, and a P2SH-shaped output is taken as created before Genesis unless its source is a coinbase with a merkle path. Signatures follow the node too: `SIGHASH_CHRONICLE` (0x20) selects the original digest, and in the Chronicle era a transaction with version above 1 is exempt from the malleability rules (`LOW_S`, `NULLFAIL`, `NULLDUMMY`, `MINIMALDATA`, `MINIMALIF`, `CLEANSTACK`, `SIGPUSHONLY`).
 
 <details>
 <summary>API reference and examples</summary>

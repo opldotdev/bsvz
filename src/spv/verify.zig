@@ -5,12 +5,18 @@ const standard = @import("../script/standard.zig");
 const txmod = @import("../transaction/lib.zig");
 const chainhash = @import("../primitives/lib.zig").chainhash;
 
-pub const ActivationHeights = context.ActivationHeights;
+const rules = txmod.rules;
 
-pub const Error = interpreter.Error || error{
+pub const ActivationHeights = context.ActivationHeights;
+/// The block `verify` and `verifyBeef` check unmined transactions for.
+pub const Spend = rules.Spend;
+
+pub const Error = interpreter.Error || rules.Error || error{
     FeeTooLow,
     InvalidBeef,
     MissingSourceOutput,
+    MissingSourceTransaction,
+    SourceTransactionMismatch,
     MissingTransaction,
     InvalidMerklePath,
     ScriptVerificationFailed,
@@ -28,6 +34,21 @@ fn activationHeightsOf(chain_tracker: anytype) ActivationHeights {
     if (@hasDecl(Base, "activationHeights")) return chain_tracker.activationHeights();
     return ActivationHeights.mainnet;
 }
+
+/// What an unmined transaction is checked against: every rule for a block
+/// (`verify`, `verifyBeef`), or its scripts alone for the next block
+/// (`verifyScripts`).
+const Mode = union(enum) {
+    rules: Spend,
+    scripts_only,
+
+    fn scriptSpendHeight(self: Mode) u32 {
+        return switch (self) {
+            .rules => |spend| spend.height,
+            .scripts_only => ActivationHeights.unmined,
+        };
+    }
+};
 
 /// The node's word for spending `prevout` through `input` in a block at
 /// `spend_height`. The coin's era follows the height of the merkle path its
@@ -75,6 +96,41 @@ fn verifyInput(
     }
 }
 
+/// The coin input `index` of `tx` spends, from `source`, the transaction its
+/// outpoint names: the output's amount, the height of `source`'s merkle path
+/// (`spend.height` for a source without one: it is mined in the same block or
+/// not yet), and whether `source` is a coinbase or a confiscation transaction.
+fn coinFrom(tx: *const txmod.Transaction, index: usize, source: *const txmod.Transaction, spend: Spend) !rules.Coin {
+    const outpoint = tx.inputs[index].previous_outpoint;
+    if (outpoint.index >= source.outputs.len) return error.MissingSourceOutput;
+    return .{
+        .satoshis = source.outputs[outpoint.index].satoshis,
+        .height = if (source.merkle_path) |path| path.block_height else spend.height,
+        .coinbase = source.isCoinbase(),
+        .confiscation = rules.isConfiscation(source),
+    };
+}
+
+/// The node's rules (`txmod.rules.check`) for the unmined `tx`, spending the
+/// coins the sources `sources.of(tx, index)` gives. Every input needs its source
+/// transaction: without it, nothing says whether the coin is a coinbase's or
+/// a confiscation transaction's, or how deep it is.
+fn checkRules(
+    allocator: std.mem.Allocator,
+    tx: *const txmod.Transaction,
+    heights: ActivationHeights,
+    spend: Spend,
+    sources: anytype,
+) !void {
+    const coins = try allocator.alloc(rules.Coin, tx.inputs.len);
+    defer allocator.free(coins);
+    for (coins, 0..) |*coin, index| {
+        const source = try sources.of(tx, index);
+        coin.* = try coinFrom(tx, index, source, spend);
+    }
+    try rules.check(allocator, tx, .{ .network = heights, .spend = spend, .coins = coins });
+}
+
 pub const GullibleChainTracker = struct {
     pub fn isValidRootForHeight(_: GullibleChainTracker, _: @import("../crypto/lib.zig").Hash256, _: u32) !bool {
         return true;
@@ -82,18 +138,52 @@ pub const GullibleChainTracker = struct {
 };
 
 /// Checks `tx` and its unmined ancestors. A transaction with a merkle path is
-/// accepted once `chain_tracker` confirms the path; every other one has its
-/// scripts verified with the node's word for each input, for a block at
-/// `spend_height` (`ActivationHeights.unmined` for the next block), on the
-/// network of `chain_tracker` (mainnet unless it has `activationHeights()`).
+/// accepted once `chain_tracker` confirms the path. Every other one must pass
+/// the node's transaction rules for the block `spend` (`txmod.rules.check`:
+/// structure, amounts, finality against `spend.median_time_past`, coinbase
+/// and confiscation maturity), and then its scripts, with the node's word for
+/// each input, on the network of `chain_tracker` (mainnet unless it has
+/// `activationHeights()`).
+///
+/// Every input of an unmined transaction must carry its source transaction
+/// (`error.MissingSourceTransaction`), and that transaction's txid must be the
+/// one the input's outpoint names (`error.SourceTransactionMismatch`): the
+/// rules read the coin's height, and whether it is a coinbase's or a
+/// confiscation transaction's, from it. A source with a merkle path was mined
+/// at that path's height; one without is taken as mined in `spend`.
 pub fn verify(
     allocator: std.mem.Allocator,
     tx: *const txmod.Transaction,
     chain_tracker: anytype,
     fee_model: ?txmod.fee_model.SatoshisPerKilobyte,
-    spend_height: u32,
+    spend: Spend,
+) !bool {
+    return verifyTransaction(allocator, tx, chain_tracker, fee_model, .{ .rules = spend });
+}
+
+/// An input's source transaction, as `verify` takes it: the one the input
+/// carries, which must hash to the txid its outpoint names.
+const CarriedSources = struct {
+    allocator: std.mem.Allocator,
+
+    fn of(self: CarriedSources, tx: *const txmod.Transaction, index: usize) !*const txmod.Transaction {
+        const input = &tx.inputs[index];
+        const source = txmod.sourceTransactionForInput(input) orelse return error.MissingSourceTransaction;
+        const source_txid = try source.txid(self.allocator);
+        if (!source_txid.eql(input.previous_outpoint.txid)) return error.SourceTransactionMismatch;
+        return source;
+    }
+};
+
+fn verifyTransaction(
+    allocator: std.mem.Allocator,
+    tx: *const txmod.Transaction,
+    chain_tracker: anytype,
+    fee_model: ?txmod.fee_model.SatoshisPerKilobyte,
+    mode: Mode,
 ) !bool {
     const heights = activationHeightsOf(chain_tracker);
+    const spend_height = mode.scriptSpendHeight();
     var verified = std.AutoHashMap(chainhash.Hash, void).init(allocator);
     defer verified.deinit();
     var queue: std.ArrayList(*const txmod.Transaction) = .empty;
@@ -120,6 +210,11 @@ pub fn verify(
             continue;
         }
 
+        switch (mode) {
+            .rules => |spend| try checkRules(allocator, current, heights, spend, CarriedSources{ .allocator = allocator }),
+            .scripts_only => {},
+        }
+
         for (current.inputs, 0..) |input, index| {
             const prevout = txmod.sourceOutputForInput(&input) orelse return error.MissingSourceOutput;
             const source = txmod.sourceTransactionForInput(&input);
@@ -144,14 +239,26 @@ pub fn verify(
     return true;
 }
 
-/// `verify` for the transaction `root_txid` names in `beef`.
+/// An input's source transaction, as `verifyBeef` takes it: the transaction
+/// `beef` holds under the txid the input's outpoint names.
+const BeefSources = struct {
+    beef: *const txmod.Beef,
+
+    fn of(self: BeefSources, tx: *const txmod.Transaction, index: usize) !*const txmod.Transaction {
+        const source_txid = chainhash.Hash{ .bytes = tx.inputs[index].previous_outpoint.txid.bytes };
+        return self.beef.findTransaction(source_txid) orelse error.MissingSourceTransaction;
+    }
+};
+
+/// `verify` for the transaction `root_txid` names in `beef`. The source of an
+/// input is the transaction `beef` holds under the txid its outpoint names.
 pub fn verifyBeef(
     allocator: std.mem.Allocator,
     beef: *const txmod.Beef,
     root_txid: chainhash.Hash,
     chain_tracker: anytype,
     fee_model: ?txmod.fee_model.SatoshisPerKilobyte,
-    spend_height: u32,
+    spend: Spend,
 ) !bool {
     const heights = activationHeightsOf(chain_tracker);
     if (!try beef.isValid(allocator, false)) return error.InvalidBeef;
@@ -182,17 +289,17 @@ pub fn verifyBeef(
             continue;
         }
 
-        for (tx.inputs, 0..) |input, index| {
-            const prevout = txmod.sourceOutputForInput(&input) orelse return error.MissingSourceOutput;
-            const source_txid = chainhash.Hash{ .bytes = input.previous_outpoint.txid.bytes };
-            const source = beef.findTransaction(source_txid);
-            const source_height: ?u32 = if (source) |source_tx|
-                if (source_tx.merkle_path) |path| path.block_height else null
-            else
-                null;
-            try verifyInput(allocator, tx, index, prevout, inputWord(heights, prevout, source, source_height, spend_height));
+        try checkRules(allocator, tx, heights, spend, BeefSources{ .beef = beef });
 
-            if (source != null and !verified.contains(source_txid)) {
+        for (tx.inputs, 0..) |input, index| {
+            // checkRules found every source in `beef`, with the output spent.
+            const source_txid = chainhash.Hash{ .bytes = input.previous_outpoint.txid.bytes };
+            const source = beef.findTransaction(source_txid).?;
+            const prevout = source.outputs[input.previous_outpoint.index];
+            const source_height: ?u32 = if (source.merkle_path) |path| path.block_height else null;
+            try verifyInput(allocator, tx, index, prevout, inputWord(heights, prevout, source, source_height, spend.height));
+
+            if (!verified.contains(source_txid)) {
                 try queue.append(allocator, source_txid);
             }
         }
@@ -203,11 +310,15 @@ pub fn verifyBeef(
     return true;
 }
 
-/// `verify` for the next block with a chain tracker that accepts every merkle
-/// path: the heights the paths state are trusted.
+/// The scripts of `tx` and its unmined ancestors alone, for the next block,
+/// with a chain tracker that accepts every merkle path: the heights the paths
+/// state are trusted. No transaction rule is applied (`verify` applies them).
 pub fn verifyScripts(allocator: std.mem.Allocator, tx: *const txmod.Transaction) !bool {
-    return verify(allocator, tx, GullibleChainTracker{}, null, ActivationHeights.unmined);
+    return verifyTransaction(allocator, tx, GullibleChainTracker{}, null, .scripts_only);
 }
+
+/// A mainnet block after Chronicle, for the tests.
+const next_block: Spend = .{ .height = 950_000, .median_time_past = 1_780_000_000 };
 
 const go_brc62_hex =
     "0100beef01fe636d0c0007021400fe507c0c7aa754cef1f7889d5fd395cf1f785dd7de98eed895dbedfe4e5bc70d1502ac4e164f5bc16746bb0868404292ac8318bbac3800e4aad13a014da427adce3e010b00bc4ff395efd11719b277694cface5aa50d085a0bb81f613f70313acd28cf4557010400574b2d9142b8d28b61d88e3b2c3f44d858411356b49a28a4643b6d1a6a092a5201030051a05fc84d531b5d250c23f4f886f6812f9fe3f402d61607f977b4ecd2701c19010000fd781529d58fc2523cf396a7f25440b409857e7e221766c57214b1d38c7b481f01010062f542f45ea3660f86c013ced80534cb5fd4c19d66c56e7e8c5d4bf2d40acc5e010100b121e91836fd7cd5102b654e9f72f3cf6fdbfd0b161c53a9c54b12c841126331020100000001cd4e4cac3c7b56920d1e7655e7e260d31f29d9a388d04910f1bbd72304a79029010000006b483045022100e75279a205a547c445719420aa3138bf14743e3f42618e5f86a19bde14bb95f7022064777d34776b05d816daf1699493fcdf2ef5a5ab1ad710d9c97bfb5b8f7cef3641210263e2dee22b1ddc5e11f6fab8bcd2378bdd19580d640501ea956ec0e786f93e76ffffffff013e660000000000001976a9146bfd5c7fbe21529d45803dbcf0c87dd3c71efbc288ac0000000001000100000001ac4e164f5bc16746bb0868404292ac8318bbac3800e4aad13a014da427adce3e000000006a47304402203a61a2e931612b4bda08d541cfb980885173b8dcf64a3471238ae7abcd368d6402204cbf24f04b9aa2256d8901f0ed97866603d2be8324c2bfb7a37bf8fc90edd5b441210263e2dee22b1ddc5e11f6fab8bcd2378bdd19580d640501ea956ec0e786f93e76ffffffff013c660000000000001976a9146bfd5c7fbe21529d45803dbcf0c87dd3c71efbc288ac0000000000";
@@ -236,7 +347,7 @@ test "verify accepts merkle path with gullible tracker" {
     };
     tx.merkle_path = path;
 
-    try std.testing.expect(try verify(allocator, &tx, GullibleChainTracker{}, null, ActivationHeights.unmined));
+    try std.testing.expect(try verify(allocator, &tx, GullibleChainTracker{}, null, next_block));
 }
 
 test "verify walks non-owning source transaction ancestry" {
@@ -287,7 +398,7 @@ test "verify walks non-owning source transaction ancestry" {
         .locking_script = .{ .bytes = &[_]u8{0x51} },
     };
 
-    try std.testing.expect(try verify(allocator, &child, GullibleChainTracker{}, null, ActivationHeights.unmined));
+    try std.testing.expect(try verify(allocator, &child, GullibleChainTracker{}, null, next_block));
 }
 
 test "verify accepts a spend that needs Chronicle (OP_2MUL)" {
@@ -340,7 +451,7 @@ test "verify accepts a spend that needs Chronicle (OP_2MUL)" {
         .locking_script = .{ .bytes = &[_]u8{0x51} },
     };
 
-    try std.testing.expect(try verify(allocator, &child, GullibleChainTracker{}, null, ActivationHeights.unmined));
+    try std.testing.expect(try verify(allocator, &child, GullibleChainTracker{}, null, next_block));
 }
 
 test "verifyBeef walks ancestor transactions from root txid" {
@@ -417,7 +528,7 @@ test "verifyBeef walks ancestor transactions from root txid" {
         .{ .bytes = child_txid.bytes },
         GullibleChainTracker{},
         null,
-        ActivationHeights.unmined,
+        next_block,
     ));
 }
 
@@ -472,13 +583,13 @@ test "verify fee model paid vs required" {
     const paid = try txmod.fees.getFee(&tx);
     try std.testing.expectEqual(@as(u64, 100), paid);
 
-    try std.testing.expect(try verify(allocator, &tx, GullibleChainTracker{}, FeeModel{ .satoshis = 1 }, ActivationHeights.unmined));
+    try std.testing.expect(try verify(allocator, &tx, GullibleChainTracker{}, FeeModel{ .satoshis = 1 }, next_block));
     try std.testing.expectError(error.FeeTooLow, verify(
         allocator,
         &tx,
         GullibleChainTracker{},
         FeeModel{ .satoshis = 2_000_000 },
-        ActivationHeights.unmined,
+        next_block,
     ));
 }
 
@@ -561,7 +672,7 @@ test "verify spends a pre-Chronicle coin under its own era's rules" {
         .locking_script = .{ .bytes = &[_]u8{0x51} },
     };
 
-    try std.testing.expectError(error.UnknownOpcode, verify(allocator, &child, GullibleChainTracker{}, null, ActivationHeights.unmined));
+    try std.testing.expectError(error.UnknownOpcode, verify(allocator, &child, GullibleChainTracker{}, null, next_block));
 }
 
 test "verify takes a tracker's activation heights" {
@@ -579,3 +690,206 @@ test "verify takes a tracker's activation heights" {
 
 const MerklePath = @import("merkle_path.zig").MerklePath;
 const PathElement = @import("merkle_path.zig").PathElement;
+
+// verify and verifyBeef apply the node's transaction rules (txmod.rules) to
+// every unmined transaction, with the coins read from its sources.
+
+const op_true = [_]u8{0x51};
+
+/// A transaction with `outputs` (each of `satoshis` to OP_TRUE) and, when
+/// `height` is set, a merkle path at that height. A coinbase when
+/// `coinbase`, otherwise it spends an outpoint of txid 0x11.. .
+fn testSource(allocator: std.mem.Allocator, coinbase: bool, outputs: []const txmod.Output, height: ?u32) !txmod.Transaction {
+    const inputs = try allocator.alloc(txmod.Input, 1);
+    inputs[0] = .{
+        .previous_outpoint = if (coinbase)
+            .{ .txid = .zero(), .index = std.math.maxInt(u32) }
+        else
+            .{ .txid = .{ .bytes = @as([32]u8, @splat(0x11)) }, .index = 0 },
+        .unlocking_script = .{ .bytes = &op_true },
+        .sequence = 0xffff_ffff,
+    };
+    var tx = txmod.Transaction{
+        .version = 1,
+        .inputs = inputs,
+        .outputs = try allocator.dupe(txmod.Output, outputs),
+        .lock_time = 0,
+    };
+    if (height) |h| {
+        const txid = try tx.txid(allocator);
+        tx.merkle_path = .{ .block_height = h, .path = try allocator.alloc([]PathElement, 1) };
+        tx.owns_merkle_path = true;
+        tx.merkle_path.?.path[0] = try allocator.alloc(PathElement, 1);
+        tx.merkle_path.?.path[0][0] = .{ .offset = 0, .hash = txid, .txid = true };
+    }
+    return tx;
+}
+
+/// A transaction spending output `vout` of `source` with OP_TRUE and paying
+/// `satoshis` to OP_TRUE.
+fn testSpend(allocator: std.mem.Allocator, source: *const txmod.Transaction, vout: u32, satoshis: i64, lock_time: u32, sequence: u32) !txmod.Transaction {
+    const inputs = try allocator.alloc(txmod.Input, 1);
+    inputs[0] = .{
+        .previous_outpoint = .{ .txid = try source.txid(allocator), .index = vout },
+        .unlocking_script = .{ .bytes = &op_true },
+        .sequence = sequence,
+        .source_transaction = @ptrCast(source),
+    };
+    const outputs = try allocator.alloc(txmod.Output, 1);
+    outputs[0] = .{ .satoshis = satoshis, .locking_script = .{ .bytes = &op_true } };
+    return .{ .version = 1, .inputs = inputs, .outputs = outputs, .lock_time = lock_time };
+}
+
+fn atHeight(height: u32) Spend {
+    return .{ .height = height, .median_time_past = next_block.median_time_past };
+}
+
+test "verify refuses an unmined spend of a coinbase output before it is 100 blocks deep" {
+    const allocator = std.testing.allocator;
+    const mined: u32 = 940_000;
+    var coinbase = try testSource(allocator, true, &.{.{ .satoshis = 50, .locking_script = .{ .bytes = &op_true } }}, mined);
+    defer coinbase.deinit(allocator);
+    var child = try testSpend(allocator, &coinbase, 0, 50, 0, 0xffff_ffff);
+    defer child.deinit(allocator);
+
+    try std.testing.expectError(error.PrematureCoinbaseSpend, verify(allocator, &child, GullibleChainTracker{}, null, atHeight(mined + 99)));
+    try std.testing.expect(try verify(allocator, &child, GullibleChainTracker{}, null, atHeight(mined + 100)));
+    // verifyScripts checks scripts only.
+    try std.testing.expect(try verifyScripts(allocator, &child));
+}
+
+test "verify refuses an unmined spend of a confiscation output before it is 1000 blocks deep" {
+    const allocator = std.testing.allocator;
+    const mined: u32 = 940_000;
+    const marker = rules.confiscation_marker ++ [_]u8{ 0x15, 0x01 } ++ @as([20]u8, @splat(0xab));
+    var confiscation = try testSource(allocator, false, &.{
+        .{ .satoshis = 0, .locking_script = .{ .bytes = &marker } },
+        .{ .satoshis = 50, .locking_script = .{ .bytes = &op_true } },
+    }, mined);
+    defer confiscation.deinit(allocator);
+    var child = try testSpend(allocator, &confiscation, 1, 50, 0, 0xffff_ffff);
+    defer child.deinit(allocator);
+
+    try std.testing.expectError(error.PrematureConfiscationSpend, verify(allocator, &child, GullibleChainTracker{}, null, atHeight(mined + 999)));
+    try std.testing.expect(try verify(allocator, &child, GullibleChainTracker{}, null, atHeight(mined + 1000)));
+}
+
+test "verify refuses an unmined confiscation transaction: its whitelist is the node's" {
+    const allocator = std.testing.allocator;
+    var parent = try testSource(allocator, false, &.{.{ .satoshis = 50, .locking_script = .{ .bytes = &op_true } }}, 940_000);
+    defer parent.deinit(allocator);
+    var child = try testSpend(allocator, &parent, 0, 0, 0, 0xffff_ffff);
+    defer child.deinit(allocator);
+    const marker = rules.confiscation_marker ++ [_]u8{ 0x15, 0x01 } ++ @as([20]u8, @splat(0xab));
+    @constCast(child.outputs)[0].locking_script = .{ .bytes = &marker };
+    try std.testing.expectError(error.ConfiscationTransaction, verify(allocator, &child, GullibleChainTracker{}, null, next_block));
+}
+
+test "verify refuses an unmined transaction that is not final in the block" {
+    const allocator = std.testing.allocator;
+    var parent = try testSource(allocator, false, &.{.{ .satoshis = 50, .locking_script = .{ .bytes = &op_true } }}, 940_000);
+    defer parent.deinit(allocator);
+
+    var height_locked = try testSpend(allocator, &parent, 0, 50, next_block.height, 0);
+    defer height_locked.deinit(allocator);
+    try std.testing.expectError(error.NonFinal, verify(allocator, &height_locked, GullibleChainTracker{}, null, next_block));
+    try std.testing.expect(try verify(allocator, &height_locked, GullibleChainTracker{}, null, atHeight(next_block.height + 1)));
+
+    var time_locked = try testSpend(allocator, &parent, 0, 50, next_block.median_time_past, 0);
+    defer time_locked.deinit(allocator);
+    try std.testing.expectError(error.NonFinal, verify(allocator, &time_locked, GullibleChainTracker{}, null, next_block));
+    try std.testing.expect(try verify(allocator, &time_locked, GullibleChainTracker{}, null, .{
+        .height = next_block.height,
+        .median_time_past = next_block.median_time_past + 1,
+    }));
+}
+
+test "verify refuses an unmined transaction paying out more than it spends" {
+    const allocator = std.testing.allocator;
+    var parent = try testSource(allocator, false, &.{.{ .satoshis = 50, .locking_script = .{ .bytes = &op_true } }}, 940_000);
+    defer parent.deinit(allocator);
+    var child = try testSpend(allocator, &parent, 0, 51, 0, 0xffff_ffff);
+    defer child.deinit(allocator);
+    try std.testing.expectError(error.InputsBelowOutputs, verify(allocator, &child, GullibleChainTracker{}, null, next_block));
+}
+
+test "verify applies the rules to unmined ancestors too" {
+    const allocator = std.testing.allocator;
+    var coinbase = try testSource(allocator, true, &.{.{ .satoshis = 50, .locking_script = .{ .bytes = &op_true } }}, 940_000);
+    defer coinbase.deinit(allocator);
+    // The unmined parent pays out more than it spends; the child is fine.
+    var parent = try testSpend(allocator, &coinbase, 0, 60, 0, 0xffff_ffff);
+    defer parent.deinit(allocator);
+    var child = try testSpend(allocator, &parent, 0, 60, 0, 0xffff_ffff);
+    defer child.deinit(allocator);
+    try std.testing.expectError(error.InputsBelowOutputs, verify(allocator, &child, GullibleChainTracker{}, null, next_block));
+}
+
+test "verify needs each unmined input's source transaction, and the one its outpoint names" {
+    const allocator = std.testing.allocator;
+    var parent = try testSource(allocator, false, &.{.{ .satoshis = 50, .locking_script = .{ .bytes = &op_true } }}, 940_000);
+    defer parent.deinit(allocator);
+    var other = try testSource(allocator, true, &.{.{ .satoshis = 50, .locking_script = .{ .bytes = &op_true } }}, 940_000);
+    defer other.deinit(allocator);
+
+    // An output given without its transaction: nothing says how deep or what it is.
+    var bare = try testSpend(allocator, &parent, 0, 50, 0, 0xffff_ffff);
+    defer bare.deinit(allocator);
+    @constCast(bare.inputs)[0].source_transaction = null;
+    @constCast(bare.inputs)[0].source_output = .{ .satoshis = 50, .locking_script = .{ .bytes = &op_true } };
+    try std.testing.expectError(error.MissingSourceTransaction, verify(allocator, &bare, GullibleChainTracker{}, null, next_block));
+    try std.testing.expect(try verifyScripts(allocator, &bare));
+
+    // A source transaction other than the one the outpoint names.
+    var swapped = try testSpend(allocator, &parent, 0, 50, 0, 0xffff_ffff);
+    defer swapped.deinit(allocator);
+    @constCast(swapped.inputs)[0].source_transaction = @ptrCast(&other);
+    try std.testing.expectError(error.SourceTransactionMismatch, verify(allocator, &swapped, GullibleChainTracker{}, null, next_block));
+
+    // An outpoint index past the source's outputs.
+    var past_end = try testSpend(allocator, &parent, 1, 50, 0, 0xffff_ffff);
+    defer past_end.deinit(allocator);
+    try std.testing.expectError(error.MissingSourceOutput, verify(allocator, &past_end, GullibleChainTracker{}, null, next_block));
+}
+
+test "verify refuses a spend height before Genesis or above the node's heights" {
+    const allocator = std.testing.allocator;
+    var parent = try testSource(allocator, false, &.{.{ .satoshis = 50, .locking_script = .{ .bytes = &op_true } }}, 100);
+    defer parent.deinit(allocator);
+    var child = try testSpend(allocator, &parent, 0, 50, 0, 0xffff_ffff);
+    defer child.deinit(allocator);
+    try std.testing.expectError(error.SpendBeforeGenesis, verify(allocator, &child, GullibleChainTracker{}, null, atHeight(ActivationHeights.mainnet.genesis - 1)));
+    try std.testing.expectError(error.SpendHeightOutOfRange, verify(allocator, &child, GullibleChainTracker{}, null, atHeight(ActivationHeights.unmined)));
+}
+
+test "verifyBeef applies the rules, reading each coin from the BEEF" {
+    const allocator = std.testing.allocator;
+    const mined: u32 = 940_000;
+    var coinbase = try testSource(allocator, true, &.{.{ .satoshis = 50, .locking_script = .{ .bytes = &op_true } }}, mined);
+    defer coinbase.deinit(allocator);
+    var child = try testSpend(allocator, &coinbase, 0, 50, 0, 0xffff_ffff);
+    defer child.deinit(allocator);
+    const coinbase_txid = try coinbase.txid(allocator);
+    const child_txid = try child.txid(allocator);
+
+    var beef = txmod.newBeefV2(allocator);
+    defer beef.deinit();
+    beef.bumps = try allocator.alloc(MerklePath, 1);
+    beef.bumps[0] = try coinbase.merkle_path.?.clone(allocator);
+    var coinbase_entry = try coinbase.shallowClone(allocator);
+    coinbase_entry.merkle_path = beef.bumps[0];
+    coinbase_entry.owns_merkle_path = false;
+    try beef.transactions.put(.{ .bytes = coinbase_txid.bytes }, .{
+        .data_format = .RawTxAndBumpIndex,
+        .transaction = coinbase_entry,
+        .bump_index = 0,
+    });
+    try beef.transactions.put(.{ .bytes = child_txid.bytes }, .{
+        .data_format = .RawTx,
+        .transaction = try child.clone(allocator),
+    });
+
+    const root: chainhash.Hash = .{ .bytes = child_txid.bytes };
+    try std.testing.expectError(error.PrematureCoinbaseSpend, verifyBeef(allocator, &beef, root, GullibleChainTracker{}, null, atHeight(mined + 99)));
+    try std.testing.expect(try verifyBeef(allocator, &beef, root, GullibleChainTracker{}, null, atHeight(mined + 100)));
+}

@@ -4,4 +4,5 @@ pub const MerkleTreeParent = @import("merkle_tree_parent.zig").MerkleTreeParent;
 pub const verify = @import("verify.zig").verify;
 pub const verifyBeef = @import("verify.zig").verifyBeef;
 pub const verifyScripts = @import("verify.zig").verifyScripts;
+pub const Spend = @import("verify.zig").Spend;
 pub const GullibleChainTracker = @import("verify.zig").GullibleChainTracker;

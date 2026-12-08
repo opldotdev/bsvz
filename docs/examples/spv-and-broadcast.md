@@ -2,7 +2,7 @@
 
 ## SPV verification
 
-For transaction graphs already hydrated with source transactions or source outputs:
+For transaction graphs already hydrated with source transactions:
 
 ```zig
 const ok = try bsvz.spv.verify(
@@ -10,10 +10,13 @@ const ok = try bsvz.spv.verify(
     &tx,
     bsvz.spv.GullibleChainTracker{},
     null,
+    // The block the unmined transactions are checked for: for the next block,
+    // the tip's height + 1 and the tip's median time past.
+    .{ .height = tip_height + 1, .median_time_past = tip_median_time_past },
 );
 ```
 
-`GullibleChainTracker` accepts every Merkle root. Replace it with your own chain tracker when you want header-backed root validation.
+Every unmined transaction must pass the node's transaction rules for that block (`bsvz.transaction.rules`: structure, amounts, finality, coinbase and confiscation maturity) and then its scripts. Each of its inputs must carry its source transaction, whose txid is the one the input's outpoint names. `GullibleChainTracker` accepts every Merkle root. Replace it with your own chain tracker when you want header-backed root validation. `bsvz.spv.verifyScripts(allocator, &tx)` checks the scripts alone.
 
 ## BEEF verification
 
@@ -27,6 +30,7 @@ const ok = try bsvz.spv.verifyBeef(
     root_txid,
     bsvz.spv.GullibleChainTracker{},
     null,
+    .{ .height = tip_height + 1, .median_time_past = tip_median_time_past },
 );
 ```
 

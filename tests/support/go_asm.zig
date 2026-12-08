@@ -54,8 +54,11 @@ pub fn appendOpcodeToken(bytes: *std.ArrayList(u8), allocator: std.mem.Allocator
         return;
     }
 
+    // The node's ParseScript takes a name with or without its OP_ prefix
+    // (bitcoin-sv src/core_read.cpp:22-33).
+    const name = if (std.mem.startsWith(u8, token, "OP_")) token[3..] else token;
     var name_buf: [64]u8 = undefined;
-    const full_name = try std.fmt.bufPrint(&name_buf, "OP_{s}", .{token});
+    const full_name = try std.fmt.bufPrint(&name_buf, "OP_{s}", .{name});
     const op = std.meta.stringToEnum(Opcode, full_name) orelse return error.UnknownOpcode;
     try bytes.append(allocator, @intFromEnum(op));
 }
