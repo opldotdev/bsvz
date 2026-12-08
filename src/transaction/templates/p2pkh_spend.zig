@@ -21,7 +21,7 @@ pub fn signInput(
     scope: u32,
 ) !crypto.TxSignature {
     if (scope > std.math.maxInt(u8)) return error.InvalidSigHashType;
-    const digest = try sighash.digest(allocator, tx, input_index, previous_locking_script, previous_satoshis, scope);
+    const digest = try sighash.digest(allocator, tx, input_index, previous_locking_script, previous_satoshis, scope, true);
 
     return .{
         .der = try private_key.signDigest256(digest.bytes),
@@ -83,6 +83,7 @@ pub fn verifyInput(
         previous_locking_script,
         previous_satoshis,
         tx_signature.sighash_type,
+        true,
     );
     return public_key.verifyDigest256(digest.bytes, tx_signature.der);
 }

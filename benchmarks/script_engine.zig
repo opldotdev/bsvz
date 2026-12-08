@@ -46,7 +46,8 @@ const sha256_locking = [_]u8{
 } ++ @as([32]u8, @splat(0xab)) ++ [_]u8{
     0xa8,
     0x82,
-    0x01, 0x20,
+    0x01,
+    0x20,
     0x9c,
 };
 
@@ -55,7 +56,8 @@ const hash160_locking = [_]u8{
 } ++ @as([20]u8, @splat(0xcd)) ++ [_]u8{
     0xa9,
     0x82,
-    0x01, 0x14,
+    0x01,
+    0x14,
     0x9c,
 };
 
@@ -63,14 +65,9 @@ fn buildStackOpsScript() [25]u8 {
     return [_]u8{
         0x51, 0x52, 0x53, 0x54, 0x55,
         0x56, 0x57, 0x58, 0x59, 0x5a,
-        0x76,
-        0x7c,
-        0x7b,
-        0x75, 0x75, 0x75, 0x75, 0x75, 0x75, 0x75, 0x75,
-        0x93,
-        0x54,
-        0x9c,
-        0x51,
+        0x76, 0x7c, 0x7b, 0x75, 0x75,
+        0x75, 0x75, 0x75, 0x75, 0x75,
+        0x75, 0x93, 0x54, 0x9c, 0x51,
     };
 }
 
@@ -300,6 +297,7 @@ fn benchP2PKHSighash(allocator: std.mem.Allocator) void {
         fixture.locking,
         fixture.prev_satoshis,
         fixture.tx_signature.sighash_type,
+        true,
     ) catch unreachable;
 }
 
@@ -313,6 +311,7 @@ fn benchP2PKHSecpVerify(allocator: std.mem.Allocator) void {
         fixture.locking,
         fixture.prev_satoshis,
         fixture.tx_signature.sighash_type,
+        true,
     ) catch unreachable;
     const ok = bsvz.crypto.verifyDigest256Sec1(
         &fixture.pubkey_bytes,
@@ -332,6 +331,7 @@ fn benchP2PKHSecpVerifyParsed(allocator: std.mem.Allocator) void {
         fixture.locking,
         fixture.prev_satoshis,
         fixture.tx_signature.sighash_type,
+        true,
     ) catch unreachable;
     fixture.parsed_signature.verifyPrehashed(digest.bytes, fixture.parsed_public_key) catch unreachable;
 }

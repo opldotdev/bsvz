@@ -2952,6 +2952,51 @@
      "valid": true
     }
    ]
+  },
+  {
+   "id": "sig/low-s-r-at-order-high-s-v1",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": false,
+     "nodeError": "Signature must be zero for failed CHECK(MULTI)SIG operation"
+    },
+    {
+     "word": "0x3d47ff",
+     "valid": false,
+     "nodeError": "Signature must be zero for failed CHECK(MULTI)SIG operation"
+    }
+   ]
+  },
+  {
+   "id": "sig/low-s-s-at-order-v1",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": false,
+     "nodeError": "Signature must be zero for failed CHECK(MULTI)SIG operation"
+    },
+    {
+     "word": "0x3d47ff",
+     "valid": false,
+     "nodeError": "Signature must be zero for failed CHECK(MULTI)SIG operation"
+    }
+   ]
+  },
+  {
+   "id": "sig/multisig-nullfail-before-nulldummy-v1",
+   "results": [
+    {
+     "word": "0x3d462f",
+     "valid": false,
+     "nodeError": "Signature must be zero for failed CHECK(MULTI)SIG operation"
+    },
+    {
+     "word": "0x3d47ff",
+     "valid": false,
+     "nodeError": "Signature must be zero for failed CHECK(MULTI)SIG operation"
+    }
+   ]
   }
  ]
 }

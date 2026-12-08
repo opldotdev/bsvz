@@ -211,6 +211,7 @@ const classes = std.StaticStringMap(Class).initComptime(.{
     .{ "PUBKEYTYPE", Class{ .errors = &.{error.InvalidPublicKeyEncoding} } },
     .{ "SIG_HASHTYPE", Class{ .errors = &.{error.InvalidSigHashType} } },
     .{ "ILLEGAL_FORKID", Class{ .errors = &.{error.IllegalForkId} } },
+    .{ "ILLEGAL_CHRONICLE", Class{ .errors = &.{error.IllegalChronicle} } },
     // bsvz names a missing FORKID bit with the same error as a forbidden one.
     .{ "MUST_USE_FORKID", Class{ .errors = &.{error.IllegalForkId} } },
     .{ "NULLFAIL", Class{ .errors = &.{error.NullFail} } },

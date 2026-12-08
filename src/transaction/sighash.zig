@@ -15,6 +15,8 @@ pub const SigHashType = struct {
     pub const all: u32 = 0x01;
     pub const none: u32 = 0x02;
     pub const single: u32 = 0x03;
+    /// SIGHASH_CHRONICLE: signs with the original digest after Chronicle.
+    pub const chronicle: u32 = 0x20;
     pub const forkid: u32 = 0x40;
     pub const anyone_can_pay: u32 = 0x80;
     pub const output_mask: u32 = 0x1f;
@@ -30,6 +32,24 @@ pub const SigHashType = struct {
     pub fn hasAnyoneCanPay(scope: u32) bool {
         return (scope & anyone_can_pay) != 0;
     }
+
+    pub fn hasChronicle(scope: u32) bool {
+        return (scope & chronicle) != 0;
+    }
+
+    /// The node's SigHashType::isDefined: the type without CHRONICLE, FORKID
+    /// and ANYONECANPAY is ALL, NONE or SINGLE.
+    pub fn isDefined(scope: u32) bool {
+        const base = scope & ~(chronicle | forkid | anyone_can_pay);
+        return base >= all and base <= single;
+    }
+
+    /// The node's SignatureHash choice: the BIP143 digest when the spend
+    /// enables SIGHASH_FORKID and the type has FORKID without CHRONICLE;
+    /// otherwise the original digest.
+    pub fn usesBip143(scope: u32, enable_forkid: bool) bool {
+        return enable_forkid and hasForkId(scope) and !hasChronicle(scope);
+    }
 };
 
 pub fn formatPreimage(
@@ -39,10 +59,12 @@ pub fn formatPreimage(
     subscript: Script,
     satoshis: primitives.money.Satoshis,
     scope: u32,
+    /// The spend's SIGHASH_FORKID flag (`ExecutionFlags.enable_sighash_forkid`).
+    enable_forkid: bool,
 ) ![]u8 {
     if (input_index >= tx.inputs.len) return error.InputIndexOutOfRange;
 
-    if (SigHashType.hasForkId(scope)) {
+    if (SigHashType.usesBip143(scope, enable_forkid)) {
         return formatForkIdPreimage(allocator, tx, input_index, subscript, satoshis, scope);
     }
 
@@ -57,8 +79,6 @@ fn formatForkIdPreimage(
     satoshis: primitives.money.Satoshis,
     scope: u32,
 ) ![]u8 {
-    std.debug.assert(SigHashType.hasForkId(scope));
-
     const hash_prevouts = try hashPrevouts(allocator, tx, scope);
     const hash_sequence = try hashSequence(allocator, tx, scope);
     const hash_outputs = try hashOutputs(allocator, tx, input_index, scope);
@@ -115,8 +135,11 @@ fn formatLegacyPreimage(
         return allocator.dupe(u8, &legacySingleBugBytes());
     }
 
-    const normalized_subscript = try stripCodeSeparators(allocator, subscript.bytes);
-    defer allocator.free(normalized_subscript);
+    const script_code = try allocator.alloc(u8, legacyScriptCodeCapacity(subscript.bytes));
+    defer allocator.free(script_code);
+    var script_code_sink: BufferSink = .{ .buffer = script_code };
+    try serializeLegacyScriptCode(&script_code_sink, subscript.bytes);
+    const serialized_script_code = script_code_sink.written();
 
     var out: std.ArrayList(u8) = .empty;
     defer out.deinit(allocator);
@@ -127,11 +150,11 @@ fn formatLegacyPreimage(
 
     if (SigHashType.hasAnyoneCanPay(scope)) {
         try appendVarInt(&out, 1, allocator);
-        try appendLegacyInput(&out, allocator, tx.inputs[input_index], normalized_subscript, tx.inputs[input_index].sequence);
+        try appendLegacyInput(&out, allocator, tx.inputs[input_index], serialized_script_code, tx.inputs[input_index].sequence);
     } else {
         try appendVarInt(&out, tx.inputs.len, allocator);
         for (tx.inputs, 0..) |input, index| {
-            const input_script = if (index == input_index) normalized_subscript else "";
+            const input_script = if (index == input_index) serialized_script_code else &[_]u8{0};
             const sequence = if (index == input_index or (base_type != SigHashType.none and base_type != SigHashType.single))
                 input.sequence
             else
@@ -168,15 +191,18 @@ pub fn digest(
     subscript: Script,
     satoshis: primitives.money.Satoshis,
     scope: u32,
+    /// The spend's SIGHASH_FORKID flag (`ExecutionFlags.enable_sighash_forkid`).
+    enable_forkid: bool,
 ) !crypto.Hash256 {
     _ = allocator;
-    if (!SigHashType.hasForkId(scope) and SigHashType.baseType(scope) == SigHashType.single and input_index >= tx.outputs.len) {
+    const bip143 = SigHashType.usesBip143(scope, enable_forkid);
+    if (!bip143 and SigHashType.baseType(scope) == SigHashType.single and input_index >= tx.outputs.len) {
         return .{ .bytes = legacySingleBugBytes() };
     }
 
     if (input_index >= tx.inputs.len) return error.InputIndexOutOfRange;
 
-    if (SigHashType.hasForkId(scope)) {
+    if (bip143) {
         return digestForkId(tx, input_index, subscript, satoshis, scope);
     }
 
@@ -284,17 +310,16 @@ fn digestLegacy(
         const input = tx.inputs[input_index];
         const input_count_len = try primitives.varint.VarInt.encodeInto(&varint_buf, 1);
         state.update(varint_buf[0..input_count_len]);
-        try updateLegacyInput(&state, input, subscript.bytes, input.sequence);
+        try updateLegacyInput(&state, input, subscript.bytes, true, input.sequence);
     } else {
         const input_count_len = try primitives.varint.VarInt.encodeInto(&varint_buf, tx.inputs.len);
         state.update(varint_buf[0..input_count_len]);
         for (tx.inputs, 0..) |input, index| {
-            const input_script = if (index == input_index) subscript.bytes else "";
             const sequence = if (index == input_index or (base_type != SigHashType.none and base_type != SigHashType.single))
                 input.sequence
             else
                 0;
-            try updateLegacyInput(&state, input, input_script, sequence);
+            try updateLegacyInput(&state, input, if (index == input_index) subscript.bytes else "", index == input_index, sequence);
         }
     }
 
@@ -327,17 +352,19 @@ fn updateLegacyInput(
     state: *std.crypto.hash.sha2.Sha256,
     input: @import("input.zig").Input,
     script_bytes: []const u8,
+    signing: bool,
     sequence: u32,
 ) !void {
     var int_buf_4: [4]u8 = undefined;
-    var varint_buf: [9]u8 = undefined;
 
     state.update(&input.previous_outpoint.txid.bytes);
     std.mem.writeInt(u32, &int_buf_4, input.previous_outpoint.index, .little);
     state.update(&int_buf_4);
-    const varint_len = try primitives.varint.VarInt.encodeInto(&varint_buf, script_bytes.len);
-    state.update(varint_buf[0..varint_len]);
-    state.update(script_bytes);
+    if (signing) {
+        try serializeLegacyScriptCode(state, script_bytes);
+    } else {
+        state.update(&[_]u8{0});
+    }
     std.mem.writeInt(u32, &int_buf_4, sequence, .little);
     state.update(&int_buf_4);
 }
@@ -377,15 +404,15 @@ fn appendVarInt(list: *std.ArrayList(u8), value: usize, allocator: std.mem.Alloc
     try list.appendSlice(allocator, buf[0..len]);
 }
 
-fn appendLegacyInput(list: *std.ArrayList(u8), allocator: std.mem.Allocator, input: @import("input.zig").Input, script_bytes: []const u8, sequence: u32) !void {
+/// `serialized_script` is the script field as written: its length prefix and its bytes.
+fn appendLegacyInput(list: *std.ArrayList(u8), allocator: std.mem.Allocator, input: @import("input.zig").Input, serialized_script: []const u8, sequence: u32) !void {
     try list.appendSlice(allocator, &input.previous_outpoint.txid.bytes);
 
     var int_buf_4: [4]u8 = undefined;
     std.mem.writeInt(u32, &int_buf_4, input.previous_outpoint.index, .little);
     try list.appendSlice(allocator, &int_buf_4);
 
-    try appendVarInt(list, script_bytes.len, allocator);
-    try list.appendSlice(allocator, script_bytes);
+    try list.appendSlice(allocator, serialized_script);
 
     std.mem.writeInt(u32, &int_buf_4, sequence, .little);
     try list.appendSlice(allocator, &int_buf_4);
@@ -405,63 +432,99 @@ fn appendLegacySinglePlaceholderOutput(list: *std.ArrayList(u8), allocator: std.
     try list.append(allocator, 0x00);
 }
 
-fn stripCodeSeparators(allocator: std.mem.Allocator, script_bytes: []const u8) ![]u8 {
-    var out: std.ArrayList(u8) = .empty;
-    defer out.deinit(allocator);
+const op_pushdata1: u8 = 0x4c;
+const op_pushdata2: u8 = 0x4d;
+const op_pushdata4: u8 = 0x4e;
+const op_codeseparator: u8 = 0xab;
 
-    var cursor: usize = 0;
-    while (cursor < script_bytes.len) {
-        const byte = script_bytes[cursor];
-        cursor += 1;
+const LegacyOp = struct {
+    op: u8,
+    /// The position after the instruction, or where the node's iterator stops
+    /// when it cannot read it.
+    next: usize,
+    ok: bool,
+};
 
-        if (byte >= 0x01 and byte <= 0x4b) {
-            if (script_bytes.len < cursor + byte) return error.EndOfStream;
-            try out.append(allocator, byte);
-            try out.appendSlice(allocator, script_bytes[cursor .. cursor + byte]);
-            cursor += byte;
-            continue;
-        }
+/// The node's CScript::GetOp2 (script.h:163-198). On failure the position is
+/// unchanged at the end of the script, otherwise just past the opcode and the
+/// length bytes it could read.
+fn legacyGetOp(script: []const u8, start: usize) LegacyOp {
+    if (start >= script.len) return .{ .op = 0, .next = start, .ok = false };
+    var pc = start;
+    const op = script[pc];
+    pc += 1;
+    if (op > op_pushdata4) return .{ .op = op, .next = pc, .ok = true };
 
-        if (byte == @intFromEnum(@import("../script/opcode.zig").Opcode.OP_PUSHDATA1)) {
-            if (script_bytes.len < cursor + 1) return error.EndOfStream;
-            const len = script_bytes[cursor];
-            if (script_bytes.len < cursor + 1 + len) return error.EndOfStream;
-            try out.append(allocator, byte);
-            try out.append(allocator, script_bytes[cursor]);
-            try out.appendSlice(allocator, script_bytes[cursor + 1 .. cursor + 1 + len]);
-            cursor += 1 + len;
-            continue;
-        }
+    var size: usize = op;
+    const size_len: usize = switch (op) {
+        op_pushdata1 => 1,
+        op_pushdata2 => 2,
+        op_pushdata4 => 4,
+        else => 0,
+    };
+    if (size_len > 0) {
+        if (script.len - pc < size_len) return .{ .op = op, .next = pc, .ok = false };
+        size = switch (size_len) {
+            1 => script[pc],
+            2 => std.mem.readInt(u16, script[pc..][0..2], .little),
+            else => std.mem.readInt(u32, script[pc..][0..4], .little),
+        };
+        pc += size_len;
+    }
+    if (script.len - pc < size) return .{ .op = op, .next = pc, .ok = false };
+    return .{ .op = op, .next = pc + size, .ok = true };
+}
 
-        if (byte == @intFromEnum(@import("../script/opcode.zig").Opcode.OP_PUSHDATA2)) {
-            if (script_bytes.len < cursor + 2) return error.EndOfStream;
-            const len = std.mem.readInt(u16, script_bytes[cursor..][0..2], .little);
-            if (script_bytes.len < cursor + 2 + len) return error.EndOfStream;
-            try out.append(allocator, byte);
-            try out.appendSlice(allocator, script_bytes[cursor..][0..2]);
-            try out.appendSlice(allocator, script_bytes[cursor + 2 .. cursor + 2 + len]);
-            cursor += 2 + len;
-            continue;
-        }
+fn legacyScriptCodeCapacity(script: []const u8) usize {
+    return 9 + script.len;
+}
 
-        if (byte == @intFromEnum(@import("../script/opcode.zig").Opcode.OP_PUSHDATA4)) {
-            if (script_bytes.len < cursor + 4) return error.EndOfStream;
-            const len = std.mem.readInt(u32, script_bytes[cursor..][0..4], .little);
-            if (script_bytes.len < cursor + 4 + len) return error.EndOfStream;
-            try out.append(allocator, byte);
-            try out.appendSlice(allocator, script_bytes[cursor..][0..4]);
-            try out.appendSlice(allocator, script_bytes[cursor + 4 .. cursor + 4 + len]);
-            cursor += 4 + len;
-            continue;
-        }
+/// The node's CTransactionSignatureSerializer::SerializeScriptCode
+/// (script_interpreter.cpp:1862-1892): the OP_CODESEPARATORs read while
+/// decoding are left out and the length prefix is the script's length minus
+/// their number. Decoding stops at an instruction it cannot read; the bytes
+/// read up to there are written while the prefix still counts the whole
+/// script. A malformed script code is never an error.
+fn serializeLegacyScriptCode(sink: anytype, script: []const u8) !void {
+    var separators: usize = 0;
+    var pc: usize = 0;
+    while (true) {
+        const step = legacyGetOp(script, pc);
+        if (!step.ok) break;
+        if (step.op == op_codeseparator) separators += 1;
+        pc = step.next;
+    }
+    var varint_buf: [9]u8 = undefined;
+    const varint_len = try primitives.varint.VarInt.encodeInto(&varint_buf, script.len - separators);
+    sink.update(varint_buf[0..varint_len]);
 
-        if (byte != @intFromEnum(@import("../script/opcode.zig").Opcode.OP_CODESEPARATOR)) {
-            try out.append(allocator, byte);
+    var begin: usize = 0;
+    pc = 0;
+    while (true) {
+        const step = legacyGetOp(script, pc);
+        pc = step.next;
+        if (!step.ok) break;
+        if (step.op == op_codeseparator) {
+            sink.update(script[begin .. pc - 1]);
+            begin = pc;
         }
     }
-
-    return out.toOwnedSlice(allocator);
+    if (begin != script.len) sink.update(script[begin..pc]);
 }
+
+const BufferSink = struct {
+    buffer: []u8,
+    len: usize = 0,
+
+    fn update(self: *BufferSink, bytes: []const u8) void {
+        @memcpy(self.buffer[self.len..][0..bytes.len], bytes);
+        self.len += bytes.len;
+    }
+
+    fn written(self: *const BufferSink) []const u8 {
+        return self.buffer[0..self.len];
+    }
+};
 
 test "forkid sighash preimage matches the parser layout" {
     const allocator = std.testing.allocator;
@@ -488,7 +551,7 @@ test "forkid sighash preimage matches the parser layout" {
 
     const subscript = Script.init(&[_]u8{ 0x76, 0xa9, 0x14, 0x88, 0xac });
     const scope = SigHashType.forkid | SigHashType.all;
-    const preimage = try formatPreimage(allocator, &tx, 0, subscript, 9_999, scope);
+    const preimage = try formatPreimage(allocator, &tx, 0, subscript, 9_999, scope, true);
     defer allocator.free(preimage);
 
     const parsed = try @import("preimage.zig").Preimage.parse(preimage);
@@ -560,6 +623,7 @@ test "forkid sighash matches the replay-protected single anyone-can-pay vector" 
         subscript,
         16_777_215,
         SigHashType.forkid | SigHashType.single | SigHashType.anyone_can_pay,
+        true,
     );
     defer allocator.free(preimage);
 
@@ -609,7 +673,7 @@ test "legacy sighash preimage matches the Go SDK single-input all vector" {
     ));
     defer allocator.free(subscript.bytes);
 
-    const preimage = try formatPreimage(allocator, &tx, 0, subscript, 100_000_000, SigHashType.all);
+    const preimage = try formatPreimage(allocator, &tx, 0, subscript, 100_000_000, SigHashType.all, true);
     defer allocator.free(preimage);
 
     try std.testing.expectEqualSlices(u8, expected_preimage, preimage);
@@ -637,7 +701,7 @@ test "legacy sighash digest matches the Go SDK two-input all vector" {
     ));
     defer allocator.free(subscript.bytes);
 
-    const actual = try digest(allocator, &tx, 1, subscript, 2_000_000_000, SigHashType.all);
+    const actual = try digest(allocator, &tx, 1, subscript, 2_000_000_000, SigHashType.all, true);
     try std.testing.expectEqualSlices(u8, expected_digest, &actual.bytes);
 }
 
@@ -674,9 +738,9 @@ test "legacy sighash returns the consensus single out-of-range sentinel" {
 
     const subscript = Script.init(&[_]u8{0x51});
     const expected = legacySingleBugBytes();
-    const preimage = try formatPreimage(allocator, &tx, 1, subscript, 0, SigHashType.single);
+    const preimage = try formatPreimage(allocator, &tx, 1, subscript, 0, SigHashType.single, true);
     defer allocator.free(preimage);
-    const actual = try digest(allocator, &tx, 1, subscript, 0, SigHashType.single);
+    const actual = try digest(allocator, &tx, 1, subscript, 0, SigHashType.single, true);
 
     try std.testing.expectEqualSlices(u8, &expected, preimage);
     try std.testing.expectEqualSlices(u8, &expected, &actual.bytes);
@@ -705,9 +769,104 @@ test "legacy sighash strips OP_CODESEPARATOR from the subscript" {
         .lock_time = 9,
     };
 
-    const preimage = try formatPreimage(allocator, &tx, 0, Script.init(&[_]u8{ 0x51, 0xab, 0x52 }), 0, SigHashType.all);
+    const preimage = try formatPreimage(allocator, &tx, 0, Script.init(&[_]u8{ 0x51, 0xab, 0x52 }), 0, SigHashType.all, true);
     defer allocator.free(preimage);
 
     try std.testing.expect(std.mem.indexOf(u8, preimage, &[_]u8{ 0x02, 0x51, 0x52 }) != null);
     try std.testing.expect(std.mem.indexOf(u8, preimage, &[_]u8{0xab}) == null);
+}
+
+fn sighashTestTx() Transaction {
+    return .{
+        .version = 1,
+        .inputs = &[_]@import("input.zig").Input{
+            .{
+                .previous_outpoint = .{
+                    .txid = .{ .bytes = @as([32]u8, @splat(0x31)) },
+                    .index = 2,
+                },
+                .unlocking_script = .{ .bytes = "" },
+                .sequence = 0xffff_ffff,
+            },
+        },
+        .outputs = &[_]Output{
+            .{
+                .satoshis = 777,
+                .locking_script = .{ .bytes = &[_]u8{0x51} },
+            },
+        },
+        .lock_time = 0,
+    };
+}
+
+test "legacy preimage writes a malformed script code as the node serialises it" {
+    // go-sdk TestTx_CalcInputPreimageLegacyFull_NodeSerializeScriptCode: the length prefix
+    // counts the whole script minus the OP_CODESEPARATORs read; the bytes stop where
+    // CScript::GetOp gives up.
+    const allocator = std.testing.allocator;
+    const tx = sighashTestTx();
+    const rows = [_]struct { subscript: []const u8, want: []const u8 }{
+        .{ .subscript = "51ab52ab", .want = "025152" },
+        .{ .subscript = "", .want = "00" },
+        .{ .subscript = "ac6a4c", .want = "03ac6a4c" },
+        .{ .subscript = "ac6a4c0501", .want = "05ac6a4c05" },
+        .{ .subscript = "abac6a4dff", .want = "04ac6a4d" },
+        .{ .subscript = "ac4d0300aa", .want = "05ac4d0300" },
+        .{ .subscript = "acab4e010203", .want = "05ac4e" },
+        .{ .subscript = "4e05000000abab", .want = "074e05000000" },
+        .{ .subscript = "05aabb", .want = "0305" },
+        .{ .subscript = "6aab4c", .want = "026a4c" },
+    };
+    for (rows) |row| {
+        const subscript = try primitives.hex.decode(allocator, row.subscript);
+        defer allocator.free(subscript);
+        const want = try primitives.hex.decode(allocator, row.want);
+        defer allocator.free(want);
+
+        const preimage = try formatPreimage(allocator, &tx, 0, Script.init(subscript), 777, SigHashType.all, true);
+        defer allocator.free(preimage);
+        // version(4) + input count(1) + txid(32) + index(4)
+        try std.testing.expectEqualSlices(u8, want, preimage[41 .. 41 + want.len]);
+        try std.testing.expectEqualSlices(u8, &[_]u8{ 0xff, 0xff, 0xff, 0xff }, preimage[41 + want.len .. 41 + want.len + 4]);
+
+        const expected = crypto.hash.hash256(preimage);
+        const actual = try digest(allocator, &tx, 0, Script.init(subscript), 777, SigHashType.all, true);
+        try std.testing.expectEqualSlices(u8, &expected.bytes, &actual.bytes);
+    }
+}
+
+test "the digest is BIP143 only with the spend's FORKID flag, the FORKID bit and no CHRONICLE bit" {
+    const allocator = std.testing.allocator;
+    const tx = sighashTestTx();
+    const subscript = Script.init(&[_]u8{ 0x51, 0xab, 0x52 });
+    const all_forkid = SigHashType.all | SigHashType.forkid;
+
+    const bip143 = try digest(allocator, &tx, 0, subscript, 777, all_forkid, true);
+    const bip143_preimage = try formatPreimage(allocator, &tx, 0, subscript, 777, all_forkid, true);
+    defer allocator.free(bip143_preimage);
+    try std.testing.expectEqualSlices(u8, &crypto.hash.hash256(bip143_preimage).bytes, &bip143.bytes);
+
+    const cases = [_]struct { scope: u32, enable_forkid: bool }{
+        .{ .scope = all_forkid, .enable_forkid = false },
+        .{ .scope = all_forkid | SigHashType.chronicle, .enable_forkid = true },
+        .{ .scope = SigHashType.all | SigHashType.chronicle, .enable_forkid = true },
+        .{ .scope = SigHashType.all, .enable_forkid = true },
+    };
+    for (cases) |case| {
+        const original = try digest(allocator, &tx, 0, subscript, 777, case.scope, case.enable_forkid);
+        const preimage = try formatPreimage(allocator, &tx, 0, subscript, 777, case.scope, case.enable_forkid);
+        defer allocator.free(preimage);
+        // The original layout: the script code field right after the outpoint.
+        try std.testing.expectEqualSlices(u8, &[_]u8{ 0x02, 0x51, 0x52 }, preimage[41..44]);
+        try std.testing.expectEqualSlices(u8, &crypto.hash.hash256(preimage).bytes, &original.bytes);
+        try std.testing.expect(!std.mem.eql(u8, &bip143.bytes, &original.bytes));
+    }
+}
+
+test "SigHashType.isDefined masks CHRONICLE, FORKID and ANYONECANPAY" {
+    try std.testing.expect(SigHashType.isDefined(0x21));
+    try std.testing.expect(SigHashType.isDefined(0xe3));
+    try std.testing.expect(!SigHashType.isDefined(0x20));
+    try std.testing.expect(!SigHashType.isDefined(0x04));
+    try std.testing.expect(!SigHashType.isDefined(0x00));
 }

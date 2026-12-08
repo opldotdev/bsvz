@@ -1,6 +1,5 @@
 const std = @import("std");
 const context = @import("context.zig");
-const bytes = @import("bytes.zig");
 const engine = @import("engine.zig");
 const Script = @import("script.zig").Script;
 const Output = @import("../transaction/output.zig").Output;
@@ -202,6 +201,9 @@ pub const ScriptThread = struct {
             return self.finishVerification(.script_error, .unlocking, error.InvalidFlags);
         }
         const enforce = flags.enforceNonMalleability(engine.txVersion(self.ctx));
+        // The node's checksigData: a signature check in the unlocking script
+        // hashes the locking script too under Chronicle rules.
+        self.ctx.previous_locking_script = locking_script;
 
         // SIGPUSHONLY applies after Genesis and before Chronicle, or after
         // Chronicle to a non-malleable transaction.
@@ -233,10 +235,6 @@ pub const ScriptThread = struct {
             // Not empty: HASH160 <h> EQUAL would have failed on an empty stack.
             const redeem_script = self.state.stack.pop() orelse return self.finishVerification(.false_result, .locking, null);
             defer self.ctx.allocator.free(redeem_script);
-
-            const previous_locking_script = self.ctx.previous_locking_script;
-            self.ctx.previous_locking_script = Script.init(redeem_script);
-            defer self.ctx.previous_locking_script = previous_locking_script;
 
             if (self.executePhaseDetailedImpl(.locking, Script.init(redeem_script), trace)) |result| return result;
             if (!stackTopTruthy(&self.state)) return self.finishVerification(.false_result, .final, null);
@@ -352,7 +350,7 @@ pub fn verifyScriptsDetailed(
     unlocking_script: Script,
     locking_script: Script,
 ) VerificationResult {
-    var thread = ScriptThread.init(genericPairContext(ctx));
+    var thread = ScriptThread.init(ctx);
     defer thread.deinit();
     return thread.verifyPairDetailed(unlocking_script, locking_script);
 }
@@ -362,63 +360,9 @@ pub fn verifyScriptsTraced(
     unlocking_script: Script,
     locking_script: Script,
 ) TracedVerificationResult {
-    var thread = ScriptThread.init(genericPairContext(ctx));
+    var thread = ScriptThread.init(ctx);
     defer thread.deinit();
     return thread.verifyPairTraced(unlocking_script, locking_script);
-}
-
-pub fn verifyExecutableScripts(
-    ctx: ExecutionContext,
-    unlocking_script: Script,
-    full_locking_script: Script,
-) Error!bool {
-    var result = verifyExecutableScriptsDetailed(ctx, unlocking_script, full_locking_script);
-    defer result.deinit(ctx.allocator);
-    return result.toLegacy();
-}
-
-pub fn verifyExecutableScriptsOutcome(
-    ctx: ExecutionContext,
-    unlocking_script: Script,
-    full_locking_script: Script,
-) VerificationOutcome {
-    var result = verifyExecutableScriptsDetailed(ctx, unlocking_script, full_locking_script);
-    return result.deinitToOutcome(ctx.allocator);
-}
-
-pub fn verifyExecutableScriptsDetailed(
-    ctx: ExecutionContext,
-    unlocking_script: Script,
-    full_locking_script: Script,
-) VerificationResult {
-    var thread = ScriptThread.init(executableContext(ctx, full_locking_script));
-    defer thread.deinit();
-
-    const executable_locking_script = bytes.executableCodePart(full_locking_script) catch |err| {
-        return thread.finishVerification(.script_error, .locking, err);
-    };
-    return thread.verifyPairDetailed(unlocking_script, executable_locking_script);
-}
-
-pub fn verifyExecutableScriptsTraced(
-    ctx: ExecutionContext,
-    unlocking_script: Script,
-    full_locking_script: Script,
-) TracedVerificationResult {
-    var thread = ScriptThread.init(executableContext(ctx, full_locking_script));
-    defer thread.deinit();
-
-    var trace: ExecutionTrace = .{};
-    const executable_locking_script = bytes.executableCodePart(full_locking_script) catch |err| {
-        return .{
-            .result = thread.finishVerification(.script_error, .locking, err),
-            .trace = trace,
-        };
-    };
-    return .{
-        .result = thread.verifyPairImpl(unlocking_script, executable_locking_script, &trace),
-        .trace = trace,
-    };
 }
 
 fn cloneStackInto(
@@ -462,7 +406,7 @@ pub fn verifyPrevoutSpend(
     previous_output: Output,
     unlocking_script: Script,
 ) Error!bool {
-    return verifyExecutableScripts(
+    return verifyScripts(
         ExecutionContext.forPrevoutSpend(allocator, tx, input_index, previous_output),
         unlocking_script,
         previous_output.locking_script,
@@ -476,7 +420,7 @@ pub fn verifyPrevoutSpendOutcome(
     previous_output: Output,
     unlocking_script: Script,
 ) VerificationOutcome {
-    return verifyExecutableScriptsOutcome(
+    return verifyScriptsOutcome(
         ExecutionContext.forPrevoutSpend(allocator, tx, input_index, previous_output),
         unlocking_script,
         previous_output.locking_script,
@@ -490,7 +434,7 @@ pub fn verifyPrevoutSpendDetailed(
     previous_output: Output,
     unlocking_script: Script,
 ) VerificationResult {
-    return verifyExecutableScriptsDetailed(
+    return verifyScriptsDetailed(
         ExecutionContext.forPrevoutSpend(allocator, tx, input_index, previous_output),
         unlocking_script,
         previous_output.locking_script,
@@ -504,7 +448,7 @@ pub fn verifyPrevoutSpendTraced(
     previous_output: Output,
     unlocking_script: Script,
 ) TracedVerificationResult {
-    return verifyExecutableScriptsTraced(
+    return verifyScriptsTraced(
         ExecutionContext.forPrevoutSpend(allocator, tx, input_index, previous_output),
         unlocking_script,
         previous_output.locking_script,
@@ -518,22 +462,10 @@ fn finalResult(ctx: ExecutionContext, state: *ExecutionState) Error!bool {
     return engine.isTruthy(state.stack.items[state.stack.items.len - 1]);
 }
 
-fn executableContext(ctx: ExecutionContext, full_locking_script: Script) ExecutionContext {
-    var result = ctx;
-    result.previous_locking_script = full_locking_script;
-    return result;
-}
-
-fn genericPairContext(ctx: ExecutionContext) ExecutionContext {
-    var result = ctx;
-    result.previous_locking_script = null;
-    return result;
-}
-
-test "thread verifyExecutableScripts trims state suffix for execution but preserves full locking script in context" {
+test "thread verifyScripts ends at a top-level OP_RETURN after Genesis, before the bytes after it" {
     const allocator = std.testing.allocator;
 
-    try std.testing.expect(try verifyExecutableScripts(.{
+    try std.testing.expect(try verifyScripts(.{
         .allocator = allocator,
     }, Script.init(&[_]u8{}), Script.init(&[_]u8{
         @intFromEnum(@import("opcode.zig").Opcode.OP_1),
@@ -543,7 +475,7 @@ test "thread verifyExecutableScripts trims state suffix for execution but preser
     })));
 }
 
-test "thread verifyScriptsDetailed ignores stale previous locking script context" {
+test "thread verifyScriptsDetailed signs over the locking script it is given, not a stale context script" {
     const allocator = std.testing.allocator;
     const interpreter = @import("../transaction/templates/p2pkh_spend.zig");
     const p2pkh = @import("templates/p2pkh.zig");
@@ -679,10 +611,10 @@ test "thread verifyScriptsDetailed reports script errors with owned state" {
     try std.testing.expectEqual(error.AltStackUnderflow, result.script_error.?);
 }
 
-test "thread verifyExecutableScriptsDetailed preserves code-part parse failures as structured results" {
+test "thread verifyScriptsDetailed reports a malformed push as a structured result" {
     const allocator = std.testing.allocator;
 
-    var result = verifyExecutableScriptsDetailed(.{
+    var result = verifyScriptsDetailed(.{
         .allocator = allocator,
     }, Script.init(&[_]u8{}), Script.init(&[_]u8{
         @intFromEnum(@import("opcode.zig").Opcode.OP_PUSHDATA1),

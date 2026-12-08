@@ -50,20 +50,6 @@ const VectorFile = struct {
 /// as "id word". Each later change of the node-rules work removes its own;
 /// the list is empty when bsvz gives the node's verdict everywhere.
 const known_differences = [_][]const u8{
-    // A2 SIGHASH_CHRONICLE
-    "rnd/s1-270 0x3d462f",
-    "rnd/s1-270 0x3d47ff",
-    "rnd/s102-741 0x3d462f",
-    "rnd/s102-741 0x3d47ff",
-    "rnd/s11-845 0x3d462f",
-    "rnd/s11-845 0x3d47ff",
-    "rnd/s11-339 0x3d462f",
-    "rnd/s11-339 0x3d47ff",
-    "advisory/2a-gen-00959 0x3d462f",
-    "advisory/2a-gen-00959 0x3d47ff",
-    "advisory/2b-eras-00064 0x1d462f",
-    "sig/chronicle-sighash-checkmultisig 0x3d462f",
-    "sig/chronicle-sighash-checkmultisig 0x3d47ff",
     // A4 SUBSTR/LEFT/RIGHT operands
     "c7/10byte-nonminimal-4 0x3d462f",
     "c7/12byte-nonminimal-4 0x3d462f",
@@ -77,43 +63,6 @@ const known_differences = [_][]const u8{
     "era/op-count-501-pre-genesis 0x15462f",
     "x/ops-unexecuted-pre-genesis 0x15462f",
     "x/ops-multisig-keys-pre-genesis 0x15462f",
-    // A8 empty-signature pubkey check
-    "sig/checksig-emptysig-badpktype 0x10607",
-    "sig/checksig-emptysig-badpktype 0x3d462f",
-    "sig/checksig-emptysig-badpktype 0x3d47ff",
-    "sig/multisig-emptysig-badpktype 0x10607",
-    "sig/multisig-emptysig-badpktype 0x3d462f",
-    "sig/multisig-emptysig-badpktype 0x3d47ff",
-    "sig/multisig-emptysig-2-keys-2nd-badpktype 0x10607",
-    "sig/multisig-emptysig-2-keys-2nd-badpktype 0x3d462f",
-    "sig/multisig-2of4-empty-real-bad-key1-v2 0x3d062f",
-    "sig/multisig-2of4-empty-real-bad-key1-v2 0x3d462f",
-    "sig/multisig-2of4-empty-real-bad-key1-v1 0x10607",
-    "sig/multisig-2of4-empty-real-bad-key1-v1 0x3d062f",
-    // A9 off-curve pubkey
-    "sig/nullfail-offcurve-pk-x=5-v01 0x3d462f",
-    "sig/nullfail-offcurve-pk-x=5-v01 0x3d47ff",
-    "sig/nullfail-offcurve-pk-x=5-v02 0x3d462f",
-    "sig/nullfail-offcurve-pk-x=5-v02 0x3d47ff",
-    "sig/nullfail-offcurve-pk-x=7-v01 0x3d462f",
-    "sig/nullfail-offcurve-pk-x=7-v01 0x3d47ff",
-    "sig/nullfail-offcurve-pk-x=7-v02 0x3d462f",
-    "sig/nullfail-offcurve-pk-x=7-v02 0x3d47ff",
-    // A10 FindAndDelete
-    "sig/multisig-op0-drop-sig-over-stripped 0x3d062f",
-    "sig/multisig-op0-drop-sig-over-stripped 0x3d462f",
-    "sig/multisig-trailing-codesep-sig-over-full-lock 0x3d462f",
-    // A11 scriptCode in the scriptSig
-    "sig/codesep-checksig-in-scriptsig-signs-lock 0x3d462f",
-    "sig/codesep-checksig-in-scriptsig-signs-lock 0x1d462f",
-    "sig/codesep-multisig-in-scriptsig-signs-lock 0x3d462f",
-    "sig/codesep-multisig-in-scriptsig-signs-lock 0x1d462f",
-    "sig/checksig-in-scriptsig-post-chronicle 0x3d460f",
-    "sig/checksig-in-scriptsig-post-chronicle 0x3d47df",
-    "sig/checksig-in-scriptsig-pre-chronicle 0xd460f",
-    "sig/checksig-in-scriptsig-pre-chronicle 0xd47df",
-    "sig/codesep-checksig-in-scriptsig-signs-scriptsig-only 0xd460f",
-    "sig/codesep-multisig-in-scriptsig-signs-scriptsig-only 0xd460f",
     // A12 shift counts
     "num/lshift-count-2pow64 0x1d462f",
     "num/rshift-count-2pow64-plus-3 0x1d462f",
@@ -128,11 +77,6 @@ const known_differences = [_][]const u8{
     // A14 NUM2BIN size
     "mem/num2bin-2-pow-31 0x3d461f",
     "mem/num2bin-2-pow-31 0x3d460f",
-    // A16 pre-UAHF words
-    "advisory/8-gen-00995 0x605",
-    "sig/hybrid-pubkey-pre-uahf 0x605",
-    "sig/lax-der-long-form-outer-length 0x1",
-    "sig/legacy-scriptcode-return-4c0501 0x80605",
 };
 
 /// The corpus class name of a BDK error message (bitcoin-sv `ScriptErrorString`).

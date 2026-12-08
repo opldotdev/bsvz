@@ -224,6 +224,9 @@ pub const ExecutionContext = struct {
     allocator: std.mem.Allocator,
     tx: ?*const Transaction = null,
     input_index: usize = 0,
+    /// The locking script being spent. The verify functions set it; a caller
+    /// running the unlocking script on its own sets it so that a signature
+    /// check there hashes it under Chronicle rules (the node's checksigData).
     previous_locking_script: ?Script = null,
     previous_satoshis: i64 = 0,
     flags: ExecutionFlags = .{},

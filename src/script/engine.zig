@@ -9,7 +9,6 @@ const opcode = @import("opcode.zig");
 const parser = @import("parser.zig");
 const chunk = @import("chunk.zig");
 const Script = @import("script.zig").Script;
-const script_helpers = @import("bytes.zig");
 const sighash = @import("../transaction/sighash.zig");
 const Input = @import("../transaction/input.zig").Input;
 const Output = @import("../transaction/output.zig").Output;
@@ -352,7 +351,7 @@ fn executeIntoState(
             },
             .OP_CODESEPARATOR => {
                 try countOp(ctx, state);
-                if (active_script == .locking) state.last_code_separator = cursor;
+                state.last_code_separator = cursor;
             },
             .OP_TOALTSTACK => {
                 try countOp(ctx, state);
@@ -714,7 +713,7 @@ fn executeIntoState(
                 defer ctx.allocator.free(pubkey_bytes);
                 const sig_bytes = try popOwned(state);
                 defer ctx.allocator.free(sig_bytes);
-                const valid = try verifyChecksig(ctx, script, state.last_code_separator, sig_bytes, pubkey_bytes);
+                const valid = try verifyChecksig(ctx, active_script, script, state.last_code_separator, sig_bytes, pubkey_bytes);
                 if (!valid and ctx.flags.null_fail and sig_bytes.len != 0 and enforceNonMalleability(ctx)) return error.NullFail;
                 if (op == .OP_CHECKSIGVERIFY) {
                     if (!valid) return error.VerifyFailed;
@@ -724,7 +723,7 @@ fn executeIntoState(
             },
             .OP_CHECKMULTISIG, .OP_CHECKMULTISIGVERIFY => {
                 try countOp(ctx, state);
-                const valid = try verifyCheckmultisig(ctx, state, script);
+                const valid = try verifyCheckmultisig(ctx, state, active_script, script);
                 if (op == .OP_CHECKMULTISIGVERIFY) {
                     if (!valid) return error.VerifyFailed;
                 } else {
@@ -1158,41 +1157,31 @@ fn hashOp(allocator: std.mem.Allocator, op: opcode.Opcode, data: []const u8) Err
     };
 }
 
+/// The node's CHECKSIG (script_interpreter.cpp:1450-1508) up to its result;
+/// the caller applies NULLFAIL.
 fn verifyChecksig(
     ctx: ExecutionContext,
+    active_script: ActiveScript,
     current_script: Script,
     last_code_separator: usize,
     sig_bytes: []const u8,
     pubkey_bytes: []const u8,
 ) Error!bool {
-    const signing_script = resolveSigningScript(ctx, current_script);
-    if (sig_bytes.len < 1) return false;
-    try checkHashTypeEncoding(ctx, sig_bytes[sig_bytes.len - 1]);
-    const legacy_normalization = !sighash.SigHashType.hasForkId(sig_bytes[sig_bytes.len - 1]);
+    try checkSignatureEncoding(ctx, sig_bytes);
+    try checkPubKeyEncoding(ctx, pubkey_bytes);
 
-    if (!legacy_normalization and last_code_separator == 0) {
-        return verifyChecksigWithScriptCode(ctx, signing_script, sig_bytes, pubkey_bytes);
-    }
-
-    const script_code = try buildScriptCode(
-        ctx.allocator,
-        signing_script,
-        last_code_separator,
-        if (legacy_normalization) &[_][]const u8{sig_bytes} else &.{},
-        legacy_normalization,
-    );
-    defer ctx.allocator.free(script_code.bytes);
-
-    return verifyChecksigWithScriptCode(ctx, script_code, sig_bytes, pubkey_bytes);
+    var script_code = try buildScriptCode(ctx, active_script, current_script, last_code_separator, &.{sig_bytes});
+    defer script_code.deinit(ctx.allocator);
+    return checkSig(ctx, script_code.bytes, sig_bytes, pubkey_bytes);
 }
 
+/// The node's CHECKMULTISIG (script_interpreter.cpp:1510-1655) up to its result.
 fn verifyCheckmultisig(
     ctx: ExecutionContext,
     state: *ExecutionState,
+    active_script: ActiveScript,
     current_script: Script,
 ) Error!bool {
-    const signing_script = resolveSigningScript(ctx, current_script);
-
     const key_count = try popIndex(ctx, state);
     if (key_count > ctx.flags.maxPubKeysPerMultisig()) return error.InvalidMultisigKeyCount;
 
@@ -1217,142 +1206,77 @@ fn verifyCheckmultisig(
         for (signatures) |item| ctx.allocator.free(item);
     }
 
+    // The node requires the dummy on the stack before it checks a signature.
     const dummy = try popOwned(state);
     defer ctx.allocator.free(dummy);
-    if (ctx.flags.null_dummy and dummy.len != 0 and enforceNonMalleability(ctx)) return error.NullDummy;
 
-    var legacy_script_code: ?Script = null;
-    var legacy_script_code_bytes: ?[]const u8 = null;
-    defer if (legacy_script_code_bytes) |owned| ctx.allocator.free(owned);
+    // One scriptCode for every pair, cleaned of every signature, empty ones included.
+    var script_code = try buildScriptCode(ctx, active_script, current_script, state.last_code_separator, signatures);
+    defer script_code.deinit(ctx.allocator);
 
-    var forkid_script_code: ?Script = null;
-    var forkid_script_code_bytes: ?[]const u8 = null;
-    defer if (forkid_script_code_bytes) |owned| ctx.allocator.free(owned);
-
+    var success = true;
     var key_index: usize = 0;
     var sig_index: usize = 0;
-    while (sig_index < signatures.len and key_index < pubkeys.len) {
-        const script_code = try multisigScriptCodeForSignature(
-            ctx,
-            signing_script,
-            state.last_code_separator,
-            signatures,
-            signatures[sig_index],
-            &legacy_script_code,
-            &legacy_script_code_bytes,
-            &forkid_script_code,
-            &forkid_script_code_bytes,
-        );
+    var keys_left = pubkeys.len;
+    var sigs_left = signatures.len;
+    while (success and sigs_left > 0) {
+        // The node checks the encodings of every pair it evaluates, in this order.
+        try checkSignatureEncoding(ctx, signatures[sig_index]);
+        try checkPubKeyEncoding(ctx, pubkeys[key_index]);
 
-        if (try verifyChecksigWithScriptCode(ctx, script_code, signatures[sig_index], pubkeys[key_index])) {
+        if (try checkSig(ctx, script_code.bytes, signatures[sig_index], pubkeys[key_index])) {
             sig_index += 1;
+            sigs_left -= 1;
         }
         key_index += 1;
+        keys_left -= 1;
 
-        if (signatures.len - sig_index > pubkeys.len - key_index) {
-            try enforceNullFail(ctx, signatures);
-            return false;
-        }
+        // More signatures left than keys: too many have failed.
+        if (sigs_left > keys_left) success = false;
     }
 
-    if (sig_index != signatures.len) {
-        try enforceNullFail(ctx, signatures);
-        return false;
-    }
-
-    return true;
+    // NULLFAIL while the arguments are cleaned up, then NULLDUMMY.
+    if (!success) try enforceNullFail(ctx, signatures);
+    if (ctx.flags.null_dummy and dummy.len != 0 and enforceNonMalleability(ctx)) return error.NullDummy;
+    return success;
 }
 
-fn multisigScriptCodeForSignature(
+/// The node's TransactionSignatureChecker::CheckSig
+/// (script_interpreter.cpp:2133-2164): false for an empty signature, a key
+/// CPubKey cannot hold or parse, a signature its lax DER parser cannot read,
+/// and a signature that does not verify.
+fn checkSig(
     ctx: ExecutionContext,
-    signing_script: Script,
-    last_code_separator: usize,
-    signatures: []const []const u8,
-    current_signature: []const u8,
-    legacy_script_code: *?Script,
-    legacy_script_code_bytes: *?[]const u8,
-    forkid_script_code: *?Script,
-    forkid_script_code_bytes: *?[]const u8,
-) Error!Script {
-    if (current_signature.len < 1) return signing_script;
-
-    const legacy_normalization = !sighash.SigHashType.hasForkId(current_signature[current_signature.len - 1]);
-    if (!legacy_normalization and last_code_separator == 0) return signing_script;
-
-    if (legacy_normalization) {
-        if (legacy_script_code.*) |cached| return cached;
-
-        const built = try buildScriptCode(ctx.allocator, signing_script, last_code_separator, signatures, true);
-        legacy_script_code_bytes.* = built.bytes;
-        legacy_script_code.* = built;
-        return built;
-    }
-
-    if (forkid_script_code.*) |cached| return cached;
-
-    const built = try buildScriptCode(ctx.allocator, signing_script, last_code_separator, &.{}, false);
-    forkid_script_code_bytes.* = built.bytes;
-    forkid_script_code.* = built;
-    return built;
-}
-
-fn verifyChecksigWithScriptCode(
-    ctx: ExecutionContext,
-    script_code: Script,
+    script_code: []const u8,
     sig_bytes: []const u8,
     pubkey_bytes: []const u8,
 ) Error!bool {
+    if (sig_bytes.len == 0) return false;
+    if (!isValidCheckSigPubKey(pubkey_bytes)) return false;
     const tx = ctx.tx orelse return error.MissingChecksigContext;
-    if (sig_bytes.len < 1) return false;
+
     const hash_type = sig_bytes[sig_bytes.len - 1];
-    const der_bytes = sig_bytes[0 .. sig_bytes.len - 1];
-    const check_signature_encoding = shouldCheckSignatureEncoding(ctx);
-    const check_pubkey_encoding = shouldCheckPubKeyEncoding(ctx);
-
-    if (check_signature_encoding) {
-        try checkSignatureEncoding(ctx, der_bytes);
-    }
-    if (check_pubkey_encoding) {
-        try checkPubKeyEncoding(pubkey_bytes);
-    }
-    // COMPRESSED_PUBKEYTYPE: only compressed keys (SCRIPT_ERR_NONCOMPRESSED_PUBKEY).
-    if (ctx.flags.compressed_pubkey_type and !(pubkey_bytes.len == 33 and (pubkey_bytes[0] == 0x02 or pubkey_bytes[0] == 0x03))) {
-        return error.InvalidPublicKeyEncoding;
-    }
-    try checkHashTypeEncoding(ctx, hash_type);
-
-    const tx_signature = crypto.TxSignature.fromChecksigFormat(sig_bytes) catch {
-        if (check_signature_encoding) return error.InvalidSignatureEncoding;
-        return false;
-    };
-    _ = (if (check_pubkey_encoding)
-        crypto.PublicKey.fromSec1(pubkey_bytes)
-    else
-        crypto.PublicKey.fromSec1Relaxed(pubkey_bytes)) catch {
-        if (check_pubkey_encoding) return error.InvalidPublicKeyEncoding;
-        return false;
-    };
-
     const digest = try sighash.digest(
         ctx.allocator,
         tx,
         ctx.input_index,
-        script_code,
+        Script.init(script_code),
         ctx.previous_satoshis,
-        tx_signature.sighash_type,
+        hash_type,
+        ctx.flags.enable_sighash_forkid,
     );
-    if (check_signature_encoding) {
-        return crypto.verifyDigest256Sec1(pubkey_bytes, digest.bytes, tx_signature.der) catch {
-            return error.InvalidSignatureEncoding;
-        };
-    }
-    return crypto.verifyDigest256RelaxedSec1(pubkey_bytes, digest.bytes, tx_signature.der.asSlice()) catch {
-        return false;
-    };
+    return crypto.verifyDigest256RelaxedSec1(pubkey_bytes, digest.bytes, sig_bytes[0 .. sig_bytes.len - 1]) catch false;
 }
 
-fn resolveSigningScript(ctx: ExecutionContext, current_script: Script) Script {
-    return ctx.previous_locking_script orelse current_script;
+/// CPubKey::IsValid: 33 bytes with prefix 0x02/0x03, or 65 bytes with prefix
+/// 0x04/0x06/0x07.
+fn isValidCheckSigPubKey(pubkey: []const u8) bool {
+    if (pubkey.len == 0) return false;
+    return switch (pubkey[0]) {
+        0x02, 0x03 => pubkey.len == 33,
+        0x04, 0x06, 0x07 => pubkey.len == 65,
+        else => false,
+    };
 }
 
 fn enforceNullFail(ctx: ExecutionContext, signatures: []const []const u8) Error!void {
@@ -1363,178 +1287,184 @@ fn enforceNullFail(ctx: ExecutionContext, signatures: []const []const u8) Error!
     }
 }
 
-fn shouldCheckSignatureEncoding(ctx: ExecutionContext) bool {
-    return ctx.flags.strictEncoding() or ctx.flags.der_signatures or ctx.flags.low_s;
-}
-
-fn shouldCheckPubKeyEncoding(ctx: ExecutionContext) bool {
-    return ctx.flags.strictEncoding();
-}
-
-fn checkHashTypeEncoding(ctx: ExecutionContext, hash_type: u8) Error!void {
-    if (!ctx.flags.strictEncoding()) return;
-
-    const anyone_can_pay: u8 = @intCast(sighash.SigHashType.anyone_can_pay);
-    const forkid: u8 = @intCast(sighash.SigHashType.forkid);
-    const base_with_forkid = hash_type & ~anyone_can_pay;
-    const has_forkid = (hash_type & forkid) != 0;
-    const base_type = if (has_forkid) (base_with_forkid ^ forkid) else base_with_forkid;
-
-    if (base_type < sighash.SigHashType.all or base_type > sighash.SigHashType.single) {
-        return error.InvalidSigHashType;
+/// The node's CheckPubKeyEncoding (script_interpreter.cpp:312-329).
+fn checkPubKeyEncoding(ctx: ExecutionContext, pubkey: []const u8) Error!void {
+    if (ctx.flags.strictEncoding() and !isCompressedOrUncompressedPubKey(pubkey)) {
+        return error.InvalidPublicKeyEncoding;
     }
-    if (!ctx.flags.enable_sighash_forkid and has_forkid) return error.IllegalForkId;
-    if (ctx.flags.enable_sighash_forkid and !has_forkid) return error.IllegalForkId;
+    // COMPRESSED_PUBKEYTYPE: only compressed keys (SCRIPT_ERR_NONCOMPRESSED_PUBKEY).
+    if (ctx.flags.compressed_pubkey_type and !(pubkey.len == 33 and (pubkey[0] == 0x02 or pubkey[0] == 0x03))) {
+        return error.InvalidPublicKeyEncoding;
+    }
 }
 
-fn checkPubKeyEncoding(pubkey: []const u8) Error!void {
-    if (pubkey.len == 33 and (pubkey[0] == 0x02 or pubkey[0] == 0x03)) return;
-    if (pubkey.len == 65 and pubkey[0] == 0x04) return;
-    return error.InvalidPublicKeyEncoding;
+fn isCompressedOrUncompressedPubKey(pubkey: []const u8) bool {
+    if (pubkey.len == 33 and (pubkey[0] == 0x02 or pubkey[0] == 0x03)) return true;
+    return pubkey.len == 65 and pubkey[0] == 0x04;
 }
 
+/// The node's CheckSignatureEncoding (script_interpreter.cpp:265-310) for a
+/// signature with its hash type byte.
 fn checkSignatureEncoding(ctx: ExecutionContext, sig: []const u8) Error!void {
-    if (sig.len < 8) return error.InvalidSignatureEncoding;
-    if (sig.len > crypto.signature.max_der_signature_len) return error.InvalidSignatureEncoding;
-    if (sig[0] != 0x30) return error.InvalidSignatureEncoding;
-    if (sig[1] != sig.len - 2) return error.InvalidSignatureEncoding;
-    if (sig[2] != 0x02) return error.InvalidSignatureEncoding;
+    // An empty signature is the compact way to fail a check.
+    if (sig.len == 0) return;
+    const flags = ctx.flags;
+    const der = sig[0 .. sig.len - 1];
+
+    if ((flags.der_signatures or flags.low_s or flags.strictEncoding()) and !isValidSignatureEncoding(der)) {
+        return error.InvalidSignatureEncoding;
+    }
+    if (flags.low_s and !checkLowS(der) and enforceNonMalleability(ctx)) return error.HighS;
+
+    if (flags.strictEncoding()) {
+        const hash_type: u32 = sig[sig.len - 1];
+        if (!sighash.SigHashType.isDefined(hash_type)) return error.InvalidSigHashType;
+        const uses_forkid = sighash.SigHashType.hasForkId(hash_type);
+        const uses_chronicle = sighash.SigHashType.hasChronicle(hash_type);
+        if (!flags.enable_sighash_forkid and uses_forkid) return error.IllegalForkId;
+        if (!flags.chronicle and uses_chronicle) return error.IllegalChronicle;
+        // The node's MUST_USE_FORKID.
+        if (flags.enable_sighash_forkid and !uses_forkid) return error.IllegalForkId;
+    }
+}
+
+/// The node's IsValidSignatureEncoding (strict DER), on the signature
+/// without its hash type byte.
+fn isValidSignatureEncoding(sig: []const u8) bool {
+    if (sig.len < 8) return false;
+    if (sig.len > crypto.signature.max_der_signature_len) return false;
+    if (sig[0] != 0x30) return false;
+    if (sig[1] != sig.len - 2) return false;
+    if (sig[2] != 0x02) return false;
 
     const r_len = sig[3];
-    const s_type_offset = 4 + r_len;
+    const s_type_offset = 4 + @as(usize, r_len);
     const s_len_offset = s_type_offset + 1;
-    if (s_type_offset >= sig.len) return error.InvalidSignatureEncoding;
-    if (s_len_offset >= sig.len) return error.InvalidSignatureEncoding;
-    if (sig[s_type_offset] != 0x02) return error.InvalidSignatureEncoding;
+    if (s_len_offset >= sig.len) return false;
+    if (sig[s_type_offset] != 0x02) return false;
 
     const s_len = sig[s_len_offset];
     const s_offset = s_len_offset + 1;
-    if (s_offset + s_len != sig.len) return error.InvalidSignatureEncoding;
-    if (r_len == 0 or s_len == 0) return error.InvalidSignatureEncoding;
+    if (s_offset + s_len != sig.len) return false;
+    if (r_len == 0 or s_len == 0) return false;
 
     const r_offset = 4;
-    if ((sig[r_offset] & 0x80) != 0) return error.InvalidSignatureEncoding;
-    if (r_len > 1 and sig[r_offset] == 0x00 and (sig[r_offset + 1] & 0x80) == 0) return error.InvalidSignatureEncoding;
-    if ((sig[s_offset] & 0x80) != 0) return error.InvalidSignatureEncoding;
-    if (s_len > 1 and sig[s_offset] == 0x00 and (sig[s_offset + 1] & 0x80) == 0) return error.InvalidSignatureEncoding;
+    if ((sig[r_offset] & 0x80) != 0) return false;
+    if (r_len > 1 and sig[r_offset] == 0x00 and (sig[r_offset + 1] & 0x80) == 0) return false;
+    if ((sig[s_offset] & 0x80) != 0) return false;
+    if (s_len > 1 and sig[s_offset] == 0x00 and (sig[s_offset + 1] & 0x80) == 0) return false;
+    return true;
+}
 
-    if (ctx.flags.low_s and enforceNonMalleability(ctx)) {
-        // CPubKey::CheckLowS: S compared with n/2 as a number. An S of more
-        // than 32 significant bytes does not parse there and is high.
-        const s_bytes = trimLeadingZeroes(sig[s_offset .. s_offset + s_len]);
-        if (s_bytes.len > 32) return error.HighS;
-        var s_be: [32]u8 = @splat(0);
-        @memcpy(s_be[32 - s_bytes.len ..], s_bytes);
-        if (std.mem.order(u8, &s_be, &secp256k1_half_order_be) == .gt) return error.HighS;
+/// CPubKey::CheckLowS: the lax parse, then S compared with n/2. A signature
+/// the parser replaces with zeros (R or S too wide or not below n) is low.
+fn checkLowS(der: []const u8) bool {
+    const parsed = crypto.parseDerLax(der) catch return false;
+    return std.mem.order(u8, &parsed.s, &secp256k1_half_order_be) != .gt;
+}
+
+const ScriptCode = struct {
+    bytes: []const u8,
+    owned: bool,
+
+    fn deinit(self: *ScriptCode, allocator: std.mem.Allocator) void {
+        if (self.owned) allocator.free(self.bytes);
+        self.* = undefined;
     }
-}
+};
 
-fn trimLeadingZeroes(bytes: []const u8) []const u8 {
-    var index: usize = 0;
-    while (index < bytes.len and bytes[index] == 0) : (index += 1) {}
-    return bytes[index..];
-}
-
+/// The scriptCode a signature check hashes: the current script from the last
+/// executed OP_CODESEPARATOR, followed by the locking script when the check
+/// runs in the unlocking script under Chronicle rules (the node's
+/// checksigData); then the node's CleanupScriptCode for each signature:
+/// FindAndDelete of its push unless the spend enables SIGHASH_FORKID and the
+/// signature uses it. An empty signature has hash type 0.
 fn buildScriptCode(
-    allocator: std.mem.Allocator,
+    ctx: ExecutionContext,
+    active_script: ActiveScript,
     current_script: Script,
     last_code_separator: usize,
-    signatures_to_remove: []const []const u8,
-    strip_remaining_code_separators: bool,
-) Error!Script {
-    if (last_code_separator > current_script.bytes.len) return error.InvalidPushData;
+    signatures: []const []const u8,
+) Error!ScriptCode {
+    const own_part = current_script.bytes[last_code_separator..];
+    const checksig_data: []const u8 = if (active_script == .unlocking and ctx.flags.chronicle)
+        if (ctx.previous_locking_script) |locking| locking.bytes else ""
+    else
+        "";
 
-    const sliced = current_script.bytes[last_code_separator..];
-    const state_separator_offset = try script_helpers.findStateSeparatorOpReturnOffset(sliced);
-    const executable_end = state_separator_offset orelse sliced.len;
-    const executable_prefix = sliced[0..executable_end];
-    const raw_state_suffix = if (state_separator_offset) |offset| sliced[offset..] else "";
+    var needs_cleanup = false;
+    for (signatures) |sig| needs_cleanup = needs_cleanup or cleansScriptCode(ctx, sig);
+    if (checksig_data.len == 0 and !needs_cleanup) return .{ .bytes = own_part, .owned = false };
 
-    var normalized_prefix = try allocator.dupe(u8, executable_prefix);
-    errdefer allocator.free(normalized_prefix);
+    var code = try ctx.allocator.alloc(u8, own_part.len + checksig_data.len);
+    errdefer ctx.allocator.free(code);
+    @memcpy(code[0..own_part.len], own_part);
+    @memcpy(code[own_part.len..], checksig_data);
 
-    for (signatures_to_remove) |signature_bytes| {
-        const target_push = try encodePushDataElement(allocator, signature_bytes);
-        defer allocator.free(target_push);
-
-        const next_prefix = try findAndDeletePushData(allocator, normalized_prefix, target_push);
-        allocator.free(normalized_prefix);
-        normalized_prefix = next_prefix;
+    for (signatures) |sig| {
+        if (!cleansScriptCode(ctx, sig)) continue;
+        const pattern = try encodePushDataElement(ctx.allocator, sig);
+        defer ctx.allocator.free(pattern);
+        const cleaned = try findAndDelete(ctx.allocator, code, pattern);
+        ctx.allocator.free(code);
+        code = cleaned;
     }
-
-    if (strip_remaining_code_separators) {
-        const stripped_prefix = try stripCodeSeparatorsAlloc(allocator, normalized_prefix);
-        allocator.free(normalized_prefix);
-        normalized_prefix = stripped_prefix;
-    }
-
-    if (raw_state_suffix.len == 0) {
-        return Script.init(normalized_prefix);
-    }
-
-    const out = try allocator.alloc(u8, normalized_prefix.len + raw_state_suffix.len);
-    @memcpy(out[0..normalized_prefix.len], normalized_prefix);
-    @memcpy(out[normalized_prefix.len..], raw_state_suffix);
-    allocator.free(normalized_prefix);
-    return Script.init(out);
+    return .{ .bytes = code, .owned = true };
 }
 
-fn stripCodeSeparatorsAlloc(allocator: std.mem.Allocator, script_bytes: []const u8) Error![]u8 {
+fn cleansScriptCode(ctx: ExecutionContext, sig: []const u8) bool {
+    const hash_type: u32 = if (sig.len == 0) 0 else sig[sig.len - 1];
+    return !ctx.flags.enable_sighash_forkid or !sighash.SigHashType.hasForkId(hash_type);
+}
+
+/// The node's CScript::FindAndDelete: at each instruction boundary, drop every
+/// run of `pattern`; decoding stops at an instruction it cannot read and the
+/// rest is kept as it is.
+fn findAndDelete(allocator: std.mem.Allocator, script_bytes: []const u8, pattern: []const u8) Error![]u8 {
     var out: std.ArrayList(u8) = .empty;
     defer out.deinit(allocator);
 
-    var cursor: usize = 0;
-    while (cursor < script_bytes.len) {
-        const byte = script_bytes[cursor];
-        cursor += 1;
-
-        if (byte >= 0x01 and byte <= 0x4b) {
-            if (script_bytes.len < cursor + byte) return error.InvalidPushData;
-            try out.append(allocator, byte);
-            try out.appendSlice(allocator, script_bytes[cursor .. cursor + byte]);
-            cursor += byte;
-            continue;
+    var pc: usize = 0;
+    var kept_from: usize = 0;
+    while (true) {
+        try out.appendSlice(allocator, script_bytes[kept_from..pc]);
+        while (script_bytes.len - pc >= pattern.len and std.mem.eql(u8, script_bytes[pc..][0..pattern.len], pattern)) {
+            pc += pattern.len;
         }
-
-        if (byte == @intFromEnum(opcode.Opcode.OP_PUSHDATA1)) {
-            if (script_bytes.len < cursor + 1) return error.InvalidPushData;
-            const len = script_bytes[cursor];
-            if (script_bytes.len < cursor + 1 + len) return error.InvalidPushData;
-            try out.append(allocator, byte);
-            try out.append(allocator, script_bytes[cursor]);
-            try out.appendSlice(allocator, script_bytes[cursor + 1 .. cursor + 1 + len]);
-            cursor += 1 + len;
-            continue;
-        }
-
-        if (byte == @intFromEnum(opcode.Opcode.OP_PUSHDATA2)) {
-            if (script_bytes.len < cursor + 2) return error.InvalidPushData;
-            const len = std.mem.readInt(u16, script_bytes[cursor..][0..2], .little);
-            if (script_bytes.len < cursor + 2 + len) return error.InvalidPushData;
-            try out.append(allocator, byte);
-            try out.appendSlice(allocator, script_bytes[cursor..][0..2]);
-            try out.appendSlice(allocator, script_bytes[cursor + 2 .. cursor + 2 + len]);
-            cursor += 2 + len;
-            continue;
-        }
-
-        if (byte == @intFromEnum(opcode.Opcode.OP_PUSHDATA4)) {
-            if (script_bytes.len < cursor + 4) return error.InvalidPushData;
-            const len = std.mem.readInt(u32, script_bytes[cursor..][0..4], .little);
-            if (script_bytes.len < cursor + 4 + len) return error.InvalidPushData;
-            try out.append(allocator, byte);
-            try out.appendSlice(allocator, script_bytes[cursor..][0..4]);
-            try out.appendSlice(allocator, script_bytes[cursor + 4 .. cursor + 4 + len]);
-            cursor += 4 + len;
-            continue;
-        }
-
-        if (byte != @intFromEnum(opcode.Opcode.OP_CODESEPARATOR)) {
-            try out.append(allocator, byte);
-        }
+        kept_from = pc;
+        pc = nextInstruction(script_bytes, pc) orelse break;
     }
-
+    try out.appendSlice(allocator, script_bytes[kept_from..]);
     return out.toOwnedSlice(allocator);
+}
+
+/// The position after the instruction at `pc`, or null at the end of the
+/// script or at an instruction that cannot be read (GetScriptOp).
+fn nextInstruction(script_bytes: []const u8, start: usize) ?usize {
+    if (start >= script_bytes.len) return null;
+    var pc = start;
+    const op = script_bytes[pc];
+    pc += 1;
+    if (op > @intFromEnum(opcode.Opcode.OP_PUSHDATA4)) return pc;
+
+    var size: usize = op;
+    const size_len: usize = switch (op) {
+        @intFromEnum(opcode.Opcode.OP_PUSHDATA1) => 1,
+        @intFromEnum(opcode.Opcode.OP_PUSHDATA2) => 2,
+        @intFromEnum(opcode.Opcode.OP_PUSHDATA4) => 4,
+        else => 0,
+    };
+    if (size_len > 0) {
+        if (script_bytes.len - pc < size_len) return null;
+        size = switch (size_len) {
+            1 => script_bytes[pc],
+            2 => std.mem.readInt(u16, script_bytes[pc..][0..2], .little),
+            else => std.mem.readInt(u32, script_bytes[pc..][0..4], .little),
+        };
+        pc += size_len;
+    }
+    if (script_bytes.len - pc < size) return null;
+    return pc + size;
 }
 
 fn encodePushDataElement(allocator: std.mem.Allocator, data: []const u8) Error![]u8 {
@@ -1565,46 +1495,6 @@ fn encodePushDataElement(allocator: std.mem.Allocator, data: []const u8) Error![
 
     try bytes.appendSlice(allocator, data);
     return bytes.toOwnedSlice(allocator);
-}
-
-fn findAndDeletePushData(
-    allocator: std.mem.Allocator,
-    script_bytes: []const u8,
-    target_push: []const u8,
-) Error![]u8 {
-    var out: std.ArrayList(u8) = .empty;
-    defer out.deinit(allocator);
-
-    var cursor: usize = 0;
-    while (cursor < script_bytes.len) {
-        const start = cursor;
-        const byte = script_bytes[cursor];
-        cursor += 1;
-
-        if (byte >= 0x01 and byte <= 0x4b) {
-            if (script_bytes.len < cursor + byte) return error.InvalidPushData;
-            cursor += byte;
-        } else if (byte == @intFromEnum(opcode.Opcode.OP_PUSHDATA1)) {
-            const len = try readPushLength(u8, script_bytes, &cursor);
-            if (script_bytes.len < cursor + len) return error.InvalidPushData;
-            cursor += len;
-        } else if (byte == @intFromEnum(opcode.Opcode.OP_PUSHDATA2)) {
-            const len = try readPushLength(u16, script_bytes, &cursor);
-            if (script_bytes.len < cursor + len) return error.InvalidPushData;
-            cursor += len;
-        } else if (byte == @intFromEnum(opcode.Opcode.OP_PUSHDATA4)) {
-            const len = try readPushLength(u32, script_bytes, &cursor);
-            if (script_bytes.len < cursor + len) return error.InvalidPushData;
-            cursor += len;
-        }
-
-        const segment = script_bytes[start..cursor];
-        if (!std.mem.eql(u8, segment, target_push)) {
-            try out.appendSlice(allocator, segment);
-        }
-    }
-
-    return out.toOwnedSlice(allocator);
 }
 
 fn buildTwoOfTwoLockingScript(pubkey_a: crypto.PublicKey, pubkey_b: crypto.PublicKey) [71]u8 {
@@ -3416,7 +3306,7 @@ test "engine legacy checksig removes pushed signature copies from script code wh
     };
 
     const scope = sighash.SigHashType.all;
-    const digest = try sighash.digest(allocator, &tx, 0, script_code, 1_000, scope);
+    const digest = try sighash.digest(allocator, &tx, 0, script_code, 1_000, scope, true);
 
     const tx_signature = crypto.TxSignature{
         .der = try private_key.signDigest256(digest.bytes),
@@ -3769,7 +3659,9 @@ test "engine multisig nullfail ignores a nonzero dummy when nulldummy is disable
     }, unlocking_script, locking_script));
 }
 
-test "engine multisig nulldummy takes precedence over nullfail" {
+test "engine multisig checks nullfail before nulldummy" {
+    // The node raises NULLFAIL while it cleans up the arguments and checks the
+    // dummy after (script_interpreter.cpp:1626-1648).
     const allocator = std.testing.allocator;
 
     var key_bytes = @as([32]u8, @splat(0));
@@ -3830,7 +3722,7 @@ test "engine multisig nulldummy takes precedence over nullfail" {
     const unlocking_script = Script.init(try unlocking_bytes.toOwnedSlice(allocator));
     defer allocator.free(unlocking_script.bytes);
 
-    try std.testing.expectError(error.NullDummy, verifyScripts(.{
+    try std.testing.expectError(error.NullFail, verifyScripts(.{
         .allocator = allocator,
         .tx = &tx,
         .input_index = 0,
@@ -3909,7 +3801,8 @@ test "engine checkmultisig not ignores nonzero dummy under nullfail when nulldum
     }, unlocking_script, locking_script));
 }
 
-test "engine checkmultisig not reports nullfail before false but after nulldummy precedence" {
+test "engine checkmultisig not reports nullfail before false, and before nulldummy" {
+    // node vector sig/multisig-nullfail-before-nulldummy-v1
     const allocator = std.testing.allocator;
 
     var key_bytes = @as([32]u8, @splat(0));
@@ -3977,7 +3870,7 @@ test "engine checkmultisig not reports nullfail before false but after nulldummy
     }, unlocking_script, locking_script));
 
     flags.null_dummy = true;
-    try std.testing.expectError(error.NullDummy, verifyScripts(.{
+    try std.testing.expectError(error.NullFail, verifyScripts(.{
         .allocator = allocator,
         .tx = &tx,
         .input_index = 0,
@@ -4713,7 +4606,9 @@ test "engine checksig accepts a multi-byte sighash encoding when dersig is disab
         previous_locking_script,
         1_000,
         private_key,
-        @import("../transaction/templates/p2pkh_spend.zig").default_scope,
+        // Without the FORKID flag the node hashes even 0x41 with the original
+        // digest; sign with ALL so the signature is over that digest.
+        sighash.SigHashType.all,
     );
     const checksig_bytes = try tx_signature.toChecksigFormat(allocator);
     defer allocator.free(checksig_bytes);
@@ -4798,7 +4693,9 @@ test "engine checksig accepts a valid hybrid pubkey when strict encoding is disa
         previous_locking_script,
         1_000,
         private_key,
-        @import("../transaction/templates/p2pkh_spend.zig").default_scope,
+        // Without the FORKID flag the node hashes even 0x41 with the original
+        // digest; sign with ALL so the signature is over that digest.
+        sighash.SigHashType.all,
     );
     const checksig_bytes = try tx_signature.toChecksigFormat(allocator);
     defer allocator.free(checksig_bytes);
@@ -4827,7 +4724,7 @@ test "engine checksig accepts a valid hybrid pubkey when strict encoding is disa
         .input_index = 0,
         .previous_locking_script = previous_locking_script,
         .previous_satoshis = 1_000,
-        .flags = .{ .strict_encoding = true, .der_signatures = false, .low_s = false, .null_fail = false, .sig_push_only = false, .chronicle = false },
+        .flags = .{ .strict_encoding = true, .enable_sighash_forkid = false, .der_signatures = false, .low_s = false, .null_fail = false, .sig_push_only = false, .chronicle = false },
     }, Script.init(unlocking), previous_locking_script));
 }
 
@@ -4913,11 +4810,11 @@ test "engine checksig not treats an invalid hybrid pubkey as false unless strict
 test "engine rejects missing forkid when forkid mode is enabled" {
     const allocator = std.testing.allocator;
 
-    try std.testing.expectError(error.IllegalForkId, checkHashTypeEncoding(.{
+    try std.testing.expectError(error.IllegalForkId, checkHashTypeOf(.{
         .allocator = allocator,
     }, @intCast(sighash.SigHashType.all)));
 
-    try checkHashTypeEncoding(.{
+    try checkHashTypeOf(.{
         .allocator = allocator,
     }, @intCast(sighash.SigHashType.all | sighash.SigHashType.forkid));
 }
@@ -5302,22 +5199,35 @@ test "engine checksig not matches go invalid sighash-type row in legacy mode" {
     }, unlocking_script, previous_locking_script));
 }
 
-test "engine rejects reserved sighash bits under strict encoding" {
-    const allocator = std.testing.allocator;
+/// checkSignatureEncoding for a minimal strict-DER signature with `hash_type`.
+fn checkHashTypeOf(ctx: ExecutionContext, hash_type: u8) Error!void {
+    return checkSignatureEncoding(ctx, &[_]u8{ 0x30, 0x06, 0x02, 0x01, 0x01, 0x02, 0x01, 0x01, hash_type });
+}
 
-    try std.testing.expectError(error.InvalidSigHashType, checkHashTypeEncoding(.{
-        .allocator = allocator,
-        .flags = .{
-            .enable_sighash_forkid = false,
-            .strict_encoding = true,
-        },
-    }, 0x21));
+test "engine checks the hash type as the node's CheckSignatureEncoding does" {
+    const allocator = std.testing.allocator;
+    const legacy: ExecutionFlags = .{ .enable_sighash_forkid = false, .strict_encoding = true, .chronicle = false };
+
+    // isDefined masks CHRONICLE: 0x21 is defined; 0x24 and 0x20 are not.
+    try std.testing.expectError(error.InvalidSigHashType, checkHashTypeOf(.{ .allocator = allocator, .flags = legacy }, 0x24));
+    try std.testing.expectError(error.InvalidSigHashType, checkHashTypeOf(.{ .allocator = allocator, .flags = legacy }, 0x20));
+    // SIGHASH_CHRONICLE without the CHRONICLE flag, then allowed with it.
+    try std.testing.expectError(error.IllegalChronicle, checkHashTypeOf(.{ .allocator = allocator, .flags = legacy }, 0x21));
+    try checkHashTypeOf(.{ .allocator = allocator, .flags = .{ .enable_sighash_forkid = false, .strict_encoding = true, .chronicle = true } }, 0x21);
+    // ILLEGAL_FORKID comes before ILLEGAL_CHRONICLE.
+    try std.testing.expectError(error.IllegalForkId, checkHashTypeOf(.{ .allocator = allocator, .flags = legacy }, 0x61));
+    // Under FORKID: ILLEGAL_CHRONICLE before MUST_USE_FORKID; 0x61 is allowed after Chronicle.
+    try std.testing.expectError(error.IllegalChronicle, checkHashTypeOf(.{ .allocator = allocator, .flags = .{ .chronicle = false } }, 0x21));
+    try std.testing.expectError(error.IllegalForkId, checkHashTypeOf(.{ .allocator = allocator, .flags = .{ .chronicle = true } }, 0x21));
+    try checkHashTypeOf(.{ .allocator = allocator, .flags = .{ .chronicle = true } }, 0x61);
+    // Without STRICTENC or FORKID the hash type is not checked.
+    try checkHashTypeOf(.{ .allocator = allocator, .flags = .{ .strict_encoding = false, .enable_sighash_forkid = false } }, 0x24);
 }
 
 test "engine can disable forkid mode explicitly for legacy sighash policy" {
     const allocator = std.testing.allocator;
 
-    try checkHashTypeEncoding(.{
+    try checkHashTypeOf(.{
         .allocator = allocator,
         .flags = .{
             .enable_sighash_forkid = false,
@@ -5325,7 +5235,7 @@ test "engine can disable forkid mode explicitly for legacy sighash policy" {
         },
     }, @intCast(sighash.SigHashType.all));
 
-    try std.testing.expectError(error.IllegalForkId, checkHashTypeEncoding(.{
+    try std.testing.expectError(error.IllegalForkId, checkHashTypeOf(.{
         .allocator = allocator,
         .flags = .{
             .enable_sighash_forkid = false,
@@ -5362,11 +5272,11 @@ test "engine can enforce low-S policy on DER signatures" {
     try checkSignatureEncoding(.{
         .allocator = allocator,
         .flags = .{ .strict_encoding = false, .low_s = false },
-    }, &high_s_der);
+    }, &(high_s_der ++ [_]u8{0x41}));
     try std.testing.expectError(error.HighS, checkSignatureEncoding(.{
         .allocator = allocator,
         .flags = .{ .strict_encoding = false, .low_s = true },
-    }, &high_s_der));
+    }, &(high_s_der ++ [_]u8{0x41})));
 }
 
 test "engine checkmultisig not enforces low-S policy" {
@@ -6378,22 +6288,29 @@ test "engine codeseparator wrong first signature fails at the first checksigveri
     }, unlocking_script, locking_script));
 }
 
-test "legacy scriptCode strips remaining op_codeseparators after the active boundary" {
+test "scriptCode keeps later op_codeseparators and drops a non-FORKID signature's push" {
+    // The node's CleanupScriptCode deletes the signature push; only the legacy
+    // digest's serializer leaves out OP_CODESEPARATORs (see sighash.zig).
     const allocator = std.testing.allocator;
+    const sig = [_]u8{ 0x30, 0x01 };
     const script = Script.init(&[_]u8{
         @intFromEnum(opcode.Opcode.OP_1),
         @intFromEnum(opcode.Opcode.OP_CODESEPARATOR),
         @intFromEnum(opcode.Opcode.OP_2),
+        0x02,
+        0x30,
+        0x01,
         @intFromEnum(opcode.Opcode.OP_CODESEPARATOR),
         @intFromEnum(opcode.Opcode.OP_3),
         @intFromEnum(opcode.Opcode.OP_CHECKSIG),
     });
 
-    const script_code = try buildScriptCode(allocator, script, 2, &.{}, true);
-    defer allocator.free(script_code.bytes);
+    var script_code = try buildScriptCode(.{ .allocator = allocator }, .locking, script, 2, &.{&sig});
+    defer script_code.deinit(allocator);
 
     try std.testing.expectEqualSlices(u8, &[_]u8{
         @intFromEnum(opcode.Opcode.OP_2),
+        @intFromEnum(opcode.Opcode.OP_CODESEPARATOR),
         @intFromEnum(opcode.Opcode.OP_3),
         @intFromEnum(opcode.Opcode.OP_CHECKSIG),
     }, script_code.bytes);
@@ -6401,86 +6318,100 @@ test "legacy scriptCode strips remaining op_codeseparators after the active boun
 
 test "forkid scriptCode preserves later op_codeseparators after the active boundary" {
     const allocator = std.testing.allocator;
+    const sig = [_]u8{ 0x30, 0x41 };
     const script = Script.init(&[_]u8{
         @intFromEnum(opcode.Opcode.OP_1),
         @intFromEnum(opcode.Opcode.OP_CODESEPARATOR),
         @intFromEnum(opcode.Opcode.OP_2),
+        0x02,
+        0x30,
+        0x41,
         @intFromEnum(opcode.Opcode.OP_CODESEPARATOR),
         @intFromEnum(opcode.Opcode.OP_3),
         @intFromEnum(opcode.Opcode.OP_CHECKSIG),
     });
 
-    const script_code = try buildScriptCode(allocator, script, 2, &.{}, false);
-    defer allocator.free(script_code.bytes);
+    var script_code = try buildScriptCode(.{ .allocator = allocator }, .locking, script, 2, &.{&sig});
+    defer script_code.deinit(allocator);
 
     try std.testing.expectEqualSlices(u8, &[_]u8{
         @intFromEnum(opcode.Opcode.OP_2),
+        0x02,
+        0x30,
+        0x41,
         @intFromEnum(opcode.Opcode.OP_CODESEPARATOR),
         @intFromEnum(opcode.Opcode.OP_3),
         @intFromEnum(opcode.Opcode.OP_CHECKSIG),
     }, script_code.bytes);
 }
 
-test "engine multisig uses per-signature scriptCode normalization" {
+test "scriptCode in the unlocking script appends the locking script only under Chronicle" {
     const allocator = std.testing.allocator;
-    const script = Script.init(&[_]u8{
-        @intFromEnum(opcode.Opcode.OP_1),
-        @intFromEnum(opcode.Opcode.OP_CODESEPARATOR),
+    const unlocking = Script.init(&[_]u8{ @intFromEnum(opcode.Opcode.OP_1), @intFromEnum(opcode.Opcode.OP_CODESEPARATOR), @intFromEnum(opcode.Opcode.OP_2) });
+    const locking = Script.init(&[_]u8{ @intFromEnum(opcode.Opcode.OP_3), @intFromEnum(opcode.Opcode.OP_CHECKSIG) });
+    const sig = [_]u8{ 0x30, 0x41 };
+
+    var chronicle = try buildScriptCode(.{
+        .allocator = allocator,
+        .previous_locking_script = locking,
+        .flags = .{ .chronicle = true },
+    }, .unlocking, unlocking, 2, &.{&sig});
+    defer chronicle.deinit(allocator);
+    try std.testing.expectEqualSlices(u8, &[_]u8{
         @intFromEnum(opcode.Opcode.OP_2),
-        @intFromEnum(opcode.Opcode.OP_CODESEPARATOR),
         @intFromEnum(opcode.Opcode.OP_3),
-        @intFromEnum(opcode.Opcode.OP_CHECKMULTISIG),
-    });
+        @intFromEnum(opcode.Opcode.OP_CHECKSIG),
+    }, chronicle.bytes);
+
+    var before = try buildScriptCode(.{
+        .allocator = allocator,
+        .previous_locking_script = locking,
+        .flags = .{ .chronicle = false },
+    }, .unlocking, unlocking, 2, &.{&sig});
+    defer before.deinit(allocator);
+    try std.testing.expectEqualSlices(u8, &[_]u8{@intFromEnum(opcode.Opcode.OP_2)}, before.bytes);
+
+    var in_lock = try buildScriptCode(.{
+        .allocator = allocator,
+        .previous_locking_script = locking,
+        .flags = .{ .chronicle = true },
+    }, .locking, locking, 0, &.{&sig});
+    defer in_lock.deinit(allocator);
+    try std.testing.expectEqualSlices(u8, locking.bytes, in_lock.bytes);
+}
+
+test "FindAndDelete removes runs of the push at instruction boundaries and keeps an unreadable tail" {
+    const allocator = std.testing.allocator;
+    // OP_0 OP_0 OP_1 <0x00 pushed as data: 01 00> OP_0 then a truncated PUSHDATA1 holding 00.
+    const script = [_]u8{ 0x00, 0x00, 0x51, 0x01, 0x00, 0x00, 0x4c, 0x05, 0x00 };
+    const cleaned = try findAndDelete(allocator, &script, &[_]u8{0x00});
+    defer allocator.free(cleaned);
+    try std.testing.expectEqualSlices(u8, &[_]u8{ 0x51, 0x01, 0x00, 0x4c, 0x05, 0x00 }, cleaned);
+}
+
+test "engine multisig hashes one scriptCode cleaned of every non-FORKID signature" {
+    // The node builds one scriptCode for all pairs and runs CleanupScriptCode
+    // for every declared signature, empty ones included (hash type 0).
+    const allocator = std.testing.allocator;
     const legacy_sig = [_]u8{ 0x30, 0x06, 0x02, 0x01, 0x01, 0x02, 0x01, 0x01, @intCast(sighash.SigHashType.all) };
     const forkid_sig = [_]u8{ 0x30, 0x06, 0x02, 0x01, 0x01, 0x02, 0x01, 0x01, @intCast(sighash.SigHashType.all | sighash.SigHashType.forkid) };
-    const signatures = [_][]const u8{ &legacy_sig, &forkid_sig };
-
-    var legacy_script_code: ?Script = null;
-    var legacy_script_code_bytes: ?[]const u8 = null;
-    defer if (legacy_script_code_bytes) |owned| allocator.free(owned);
-
-    var forkid_script_code: ?Script = null;
-    var forkid_script_code_bytes: ?[]const u8 = null;
-    defer if (forkid_script_code_bytes) |owned| allocator.free(owned);
-
-    const ctx: ExecutionContext = .{
-        .allocator = allocator,
-    };
-
-    const legacy_code = try multisigScriptCodeForSignature(
-        ctx,
-        script,
-        2,
-        &signatures,
-        &legacy_sig,
-        &legacy_script_code,
-        &legacy_script_code_bytes,
-        &forkid_script_code,
-        &forkid_script_code_bytes,
-    );
-    try std.testing.expectEqualSlices(u8, &[_]u8{
-        @intFromEnum(opcode.Opcode.OP_2),
-        @intFromEnum(opcode.Opcode.OP_3),
-        @intFromEnum(opcode.Opcode.OP_CHECKMULTISIG),
-    }, legacy_code.bytes);
-
-    const forkid_code = try multisigScriptCodeForSignature(
-        ctx,
-        script,
-        2,
-        &signatures,
-        &forkid_sig,
-        &legacy_script_code,
-        &legacy_script_code_bytes,
-        &forkid_script_code,
-        &forkid_script_code_bytes,
-    );
-    try std.testing.expectEqualSlices(u8, &[_]u8{
-        @intFromEnum(opcode.Opcode.OP_2),
+    const empty_sig = [_]u8{};
+    const script = Script.init(&([_]u8{
+        @intFromEnum(opcode.Opcode.OP_1),
         @intFromEnum(opcode.Opcode.OP_CODESEPARATOR),
-        @intFromEnum(opcode.Opcode.OP_3),
+        @intFromEnum(opcode.Opcode.OP_0),
+        legacy_sig.len,
+    } ++ legacy_sig ++ [_]u8{forkid_sig.len} ++ forkid_sig ++ [_]u8{
+        @intFromEnum(opcode.Opcode.OP_CODESEPARATOR),
         @intFromEnum(opcode.Opcode.OP_CHECKMULTISIG),
-    }, forkid_code.bytes);
+    }));
+
+    var script_code = try buildScriptCode(.{ .allocator = allocator }, .locking, script, 2, &.{ &legacy_sig, &forkid_sig, &empty_sig });
+    defer script_code.deinit(allocator);
+    try std.testing.expectEqualSlices(u8, &([_]u8{forkid_sig.len} ++ forkid_sig ++ [_]u8{
+        @intFromEnum(opcode.Opcode.OP_CODESEPARATOR),
+        @intFromEnum(opcode.Opcode.OP_CHECKMULTISIG),
+    }), script_code.bytes);
 }
 
 test "engine verifies checkmultisig through an active codeseparator in legacy and forkid modes" {
@@ -7059,14 +6990,36 @@ test "engine applies minimal-data rules to active checklocktimeverify operands" 
 }
 
 test "low-S compares S with n/2 as a number, whatever its DER length" {
+    const ctx: ExecutionContext = .{ .allocator = std.testing.allocator, .flags = .{ .low_s = true } };
     // DER S of 32 bytes: 0x00 then a 31-byte value with its top bit set.
     const ones: [30]u8 = @splat(0xff);
     const sig = [_]u8{ 0x30, 0x25, 0x02, 0x01, 0x01, 0x02, 0x20, 0x00 } ++ [_]u8{0x80} ++ ones;
-    try checkSignatureEncoding(.{ .allocator = std.testing.allocator, .flags = .{ .low_s = true } }, &sig);
+    try checkSignatureEncoding(ctx, &(sig ++ [_]u8{0x41}));
     // DER S of 32 bytes: n/2 + 1 is high, n/2 is not.
     var high = [_]u8{ 0x30, 0x25, 0x02, 0x01, 0x01, 0x02, 0x20 } ++ secp256k1_half_order_be;
     high[high.len - 1] += 1;
-    try std.testing.expectError(error.HighS, checkSignatureEncoding(.{ .allocator = std.testing.allocator, .flags = .{ .low_s = true } }, &high));
+    try std.testing.expectError(error.HighS, checkSignatureEncoding(ctx, &(high ++ [_]u8{0x41})));
     high[high.len - 1] -= 1;
-    try checkSignatureEncoding(.{ .allocator = std.testing.allocator, .flags = .{ .low_s = true } }, &high);
+    try checkSignatureEncoding(ctx, &(high ++ [_]u8{0x41}));
+}
+
+test "low-S follows CPubKey::CheckLowS: a signature the lax parser zeroes is low" {
+    // R or S not below n (or wider than 32 bytes) makes the node's parser substitute the
+    // all-zero signature, whose S is not high; the check then fails as a signature.
+    const ctx: ExecutionContext = .{ .allocator = std.testing.allocator, .flags = .{ .low_s = true } };
+    const order = [32]u8{
+        0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xfe,
+        0xba, 0xae, 0xdc, 0xe6, 0xaf, 0x48, 0xa0, 0x3b, 0xbf, 0xd2, 0x5e, 0x8c, 0xd0, 0x36, 0x41, 0x41,
+    };
+    var high_s = secp256k1_half_order_be;
+    high_s[31] += 1;
+    // S = n.
+    const s_is_order = [_]u8{ 0x30, 0x26, 0x02, 0x01, 0x01, 0x02, 0x21, 0x00 } ++ order ++ [_]u8{0x41};
+    try checkSignatureEncoding(ctx, &s_is_order);
+    // R = n with a high S.
+    const r_is_order = [_]u8{ 0x30, 0x45, 0x02, 0x21, 0x00 } ++ order ++ [_]u8{ 0x02, 0x20 } ++ high_s ++ [_]u8{0x41};
+    try checkSignatureEncoding(ctx, &r_is_order);
+    // R below n with the same high S is high.
+    const r_low = [_]u8{ 0x30, 0x25, 0x02, 0x01, 0x01, 0x02, 0x20 } ++ high_s ++ [_]u8{0x41};
+    try std.testing.expectError(error.HighS, checkSignatureEncoding(ctx, &r_low));
 }

@@ -58,7 +58,7 @@ pub fn verify(ctx: P2pkhSpendContext) Error!bool {
 }
 
 pub fn verifyOutcome(ctx: P2pkhSpendContext) VerificationOutcome {
-    return thread.verifyExecutableScriptsOutcome(
+    return thread.verifyScriptsOutcome(
         ctx.executionContext(),
         ctx.unlocking_script,
         ctx.locking_script,
@@ -66,7 +66,7 @@ pub fn verifyOutcome(ctx: P2pkhSpendContext) VerificationOutcome {
 }
 
 pub fn verifyDetailed(ctx: P2pkhSpendContext) VerificationResult {
-    return thread.verifyExecutableScriptsDetailed(
+    return thread.verifyScriptsDetailed(
         ctx.executionContext(),
         ctx.unlocking_script,
         ctx.locking_script,
@@ -74,7 +74,7 @@ pub fn verifyDetailed(ctx: P2pkhSpendContext) VerificationResult {
 }
 
 pub fn verifyTraced(ctx: P2pkhSpendContext) TracedVerificationResult {
-    return thread.verifyExecutableScriptsTraced(
+    return thread.verifyScriptsTraced(
         ctx.executionContext(),
         ctx.unlocking_script,
         ctx.locking_script,
@@ -82,7 +82,7 @@ pub fn verifyTraced(ctx: P2pkhSpendContext) TracedVerificationResult {
 }
 
 pub fn verifyPrevout(ctx: PrevoutSpendContext) Error!bool {
-    return thread.verifyExecutableScripts(
+    return thread.verifyScripts(
         ctx.executionContext(),
         ctx.unlocking_script,
         ctx.previous_output.locking_script,
@@ -90,7 +90,7 @@ pub fn verifyPrevout(ctx: PrevoutSpendContext) Error!bool {
 }
 
 pub fn verifyPrevoutOutcome(ctx: PrevoutSpendContext) VerificationOutcome {
-    return thread.verifyExecutableScriptsOutcome(
+    return thread.verifyScriptsOutcome(
         ctx.executionContext(),
         ctx.unlocking_script,
         ctx.previous_output.locking_script,
@@ -98,7 +98,7 @@ pub fn verifyPrevoutOutcome(ctx: PrevoutSpendContext) VerificationOutcome {
 }
 
 pub fn verifyPrevoutDetailed(ctx: PrevoutSpendContext) VerificationResult {
-    return thread.verifyExecutableScriptsDetailed(
+    return thread.verifyScriptsDetailed(
         ctx.executionContext(),
         ctx.unlocking_script,
         ctx.previous_output.locking_script,
@@ -106,7 +106,7 @@ pub fn verifyPrevoutDetailed(ctx: PrevoutSpendContext) VerificationResult {
 }
 
 pub fn verifyPrevoutTraced(ctx: PrevoutSpendContext) TracedVerificationResult {
-    return thread.verifyExecutableScriptsTraced(
+    return thread.verifyScriptsTraced(
         ctx.executionContext(),
         ctx.unlocking_script,
         ctx.previous_output.locking_script,

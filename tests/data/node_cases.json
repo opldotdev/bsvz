@@ -5432,6 +5432,66 @@
     "0x3d462f",
     "0x1d462f"
    ]
+  },
+  {
+   "id": "sig/low-s-r-at-order-high-s-v1",
+   "name": "v1 P2PK whose R is the group order and S is high: CheckLowS reads the lax-zeroed signature as low, so NULLFAIL",
+   "source": "node-rules build",
+   "tx": "01000000012122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f400000000049483045022100fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd036414102207fffffffffffffffffffffffffffffff5d576e7357a4501ddfe92f46681b20a141ffffffff01e703000000000000015100000000",
+   "locks": [
+    "2102dbdd033292ce723e771a13389e1a8b56cd469b36aa7769f2aa69d9e634de4e05ac"
+   ],
+   "sats": [
+    1000
+   ],
+   "coinHeights": [
+    943816
+   ],
+   "spend": 967896,
+   "words": [
+    "0x3d462f",
+    "0x3d47ff"
+   ]
+  },
+  {
+   "id": "sig/low-s-s-at-order-v1",
+   "name": "v1 P2PK whose S is the group order: not HIGH_S, the check fails, NULLFAIL",
+   "source": "node-rules build",
+   "tx": "01000000012122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f40000000002a293026020101022100fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd036414141ffffffff01e703000000000000015100000000",
+   "locks": [
+    "2102dbdd033292ce723e771a13389e1a8b56cd469b36aa7769f2aa69d9e634de4e05ac"
+   ],
+   "sats": [
+    1000
+   ],
+   "coinHeights": [
+    943816
+   ],
+   "spend": 967896,
+   "words": [
+    "0x3d462f",
+    "0x3d47ff"
+   ]
+  },
+  {
+   "id": "sig/multisig-nullfail-before-nulldummy-v1",
+   "name": "v1 1-of-1 CHECKMULTISIG, dummy OP_1, a failing non-empty signature: NULLFAIL is checked before NULLDUMMY",
+   "source": "node-rules build",
+   "tx": "01000000012122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f40000000004a51483045022100b43c46f840dc04f8b02ec7bda4417b4f20c854706d8331e231443ddbf537b12602207a892a4c3f7a3c3c846a1105001f14fb534beff6933f07ebdbc1a7655039edbe41ffffffff01e703000000000000015100000000",
+   "locks": [
+    "512102dbdd033292ce723e771a13389e1a8b56cd469b36aa7769f2aa69d9e634de4e0551ae"
+   ],
+   "sats": [
+    1000
+   ],
+   "coinHeights": [
+    943816
+   ],
+   "spend": 967896,
+   "words": [
+    "0x3d462f",
+    "0x3d47ff"
+   ]
   }
  ]
 }
