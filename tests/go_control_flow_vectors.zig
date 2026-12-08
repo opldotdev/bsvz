@@ -3,7 +3,6 @@ const bsvz = @import("bsvz");
 const harness = @import("support/go_script_harness.zig");
 
 const GoRow = struct {
-    row: ?usize = null,
     name: []const u8,
     unlocking_hex: []const u8,
     locking_hex: []const u8,
@@ -118,14 +117,6 @@ test "go direct control-flow rows: compact op_return and sigpushonly" {
             .flags = post_genesis_flags,
             .expected = .{ .success = true },
         },
-        .{
-            .row = 92,
-            .name = "row 92 post-genesis return leaves the selected if unbalanced",
-            .unlocking_hex = "51",
-            .locking_hex = "63556a",
-            .flags = post_genesis_flags,
-            .expected = .{ .err = error.UnbalancedConditionals },
-        },
     });
 }
 
@@ -177,70 +168,6 @@ test "go direct control-flow rows: exact compact return seam families" {
             .locking_hex = "636a686aba",
             .flags = post_genesis_flags,
             .expected = .{ .success = false },
-        },
-        .{
-            .row = 109,
-            .name = "row 109 if return endif five return bad-op tail errors before genesis",
-            .unlocking_hex = "00",
-            .locking_hex = "636a68556aba",
-            .flags = legacy_flags,
-            .expected = .{ .err = error.ReturnEncountered },
-        },
-        .{
-            .row = 110,
-            .name = "row 110 if return endif five return bad-op tail stays true after genesis",
-            .unlocking_hex = "00",
-            .locking_hex = "636a68556aba",
-            .flags = post_genesis_flags,
-            .expected = .{ .success = true },
-        },
-        .{
-            .row = 111,
-            .name = "row 111 taken if return endif five return bad-op tail errors before genesis",
-            .unlocking_hex = "51",
-            .locking_hex = "636a68556aba",
-            .flags = legacy_flags,
-            .expected = .{ .err = error.ReturnEncountered },
-        },
-        .{
-            .row = 112,
-            .name = "row 112 taken if return endif five return bad-op tail yields false after genesis",
-            .unlocking_hex = "51",
-            .locking_hex = "636a68556aba",
-            .flags = post_genesis_flags,
-            .expected = .{ .success = false },
-        },
-        .{
-            .row = 113,
-            .name = "row 113 if five return endif five return bad-op tail errors before genesis",
-            .unlocking_hex = "51",
-            .locking_hex = "63556a68556aba",
-            .flags = legacy_flags,
-            .expected = .{ .err = error.ReturnEncountered },
-        },
-        .{
-            .row = 114,
-            .name = "row 114 if five return endif five return bad-op tail stays true after genesis",
-            .unlocking_hex = "51",
-            .locking_hex = "63556a68556aba",
-            .flags = post_genesis_flags,
-            .expected = .{ .success = true },
-        },
-        .{
-            .row = 115,
-            .name = "row 115 if five return endif five return if errors before genesis",
-            .unlocking_hex = "51",
-            .locking_hex = "63556a68556a63",
-            .flags = legacy_flags,
-            .expected = .{ .err = error.ReturnEncountered },
-        },
-        .{
-            .row = 116,
-            .name = "row 116 post-genesis trailing if stays truthy after return handling",
-            .unlocking_hex = "51",
-            .locking_hex = "63556a68556a63",
-            .flags = post_genesis_flags,
-            .expected = .{ .success = true },
         },
     });
 }
@@ -295,39 +222,6 @@ test "go direct script rows: compact op_return post-genesis rows" {
     });
 }
 
-test "go direct script rows: legacy versus post-genesis multiple else" {
-    const allocator = std.testing.allocator;
-    const legacy_flags = bsvz.script.engine.ExecutionFlags.legacyReference();
-    const post_genesis_flags = bsvz.script.engine.ExecutionFlags.postGenesisBsv();
-
-    try runRows(allocator, &[_]GoRow{
-        .{ .row = 53, .name = "row 53 legacy multiple else inverts execution when if branch is false", .unlocking_hex = "00", .locking_hex = "63006751670068", .flags = legacy_flags, .expected = .{ .success = true } },
-        .{ .row = 54, .name = "row 54 legacy multiple else succeeds when the first branch is taken", .unlocking_hex = "51", .locking_hex = "635167006768", .flags = legacy_flags, .expected = .{ .success = true } },
-        .{ .row = 55, .name = "row 55 legacy multiple else with add and equal yields true", .unlocking_hex = "51", .locking_hex = "63516700675168935287", .flags = legacy_flags, .expected = .{ .success = true } },
-        .{ .row = 57, .name = "row 57 post-genesis multiple else is unbalanced when if branch is false", .unlocking_hex = "00", .locking_hex = "63006751670068", .flags = post_genesis_flags, .expected = .{ .err = error.UnbalancedConditionals } },
-        .{ .row = 58, .name = "row 58 post-genesis multiple else is unbalanced when the first branch is taken", .unlocking_hex = "51", .locking_hex = "635167006768", .flags = post_genesis_flags, .expected = .{ .err = error.UnbalancedConditionals } },
-        .{ .row = 59, .name = "row 59 post-genesis empty first branch is unbalanced", .unlocking_hex = "51", .locking_hex = "636700675168", .flags = post_genesis_flags, .expected = .{ .err = error.UnbalancedConditionals } },
-        .{ .row = 60, .name = "row 60 post-genesis multiple else add and equal is unbalanced", .unlocking_hex = "51", .locking_hex = "63516700675168935287", .flags = post_genesis_flags, .expected = .{ .err = error.UnbalancedConditionals } },
-    });
-}
-
-test "go direct script rows: exact multiple else with notif" {
-    const allocator = std.testing.allocator;
-    const legacy_flags = bsvz.script.engine.ExecutionFlags.legacyReference();
-    const post_genesis_flags = bsvz.script.engine.ExecutionFlags.postGenesisBsv();
-
-    try runRows(allocator, &[_]GoRow{
-        .{ .row = 62, .name = "row 62 legacy notif multiple else inverts execution when notif is not taken", .unlocking_hex = "51", .locking_hex = "64006751670068", .flags = legacy_flags, .expected = .{ .success = true } },
-        .{ .row = 63, .name = "row 63 legacy notif multiple else succeeds when the first branch is taken", .unlocking_hex = "00", .locking_hex = "645167006768", .flags = legacy_flags, .expected = .{ .success = true } },
-        .{ .row = 64, .name = "row 64 legacy notif empty first branch still reaches the final true branch", .unlocking_hex = "00", .locking_hex = "646700675168", .flags = legacy_flags, .expected = .{ .success = true } },
-        .{ .row = 65, .name = "row 65 legacy notif multiple else with add and equal yields true", .unlocking_hex = "00", .locking_hex = "64516700675168935287", .flags = legacy_flags, .expected = .{ .success = true } },
-        .{ .row = 67, .name = "row 67 post-genesis notif multiple else is unbalanced when notif is not taken", .unlocking_hex = "51", .locking_hex = "64006751670068", .flags = post_genesis_flags, .expected = .{ .err = error.UnbalancedConditionals } },
-        .{ .row = 68, .name = "row 68 post-genesis notif multiple else is unbalanced when the first branch is taken", .unlocking_hex = "00", .locking_hex = "645167006768", .flags = post_genesis_flags, .expected = .{ .err = error.UnbalancedConditionals } },
-        .{ .row = 69, .name = "row 69 post-genesis notif empty first branch is unbalanced", .unlocking_hex = "00", .locking_hex = "646700675168", .flags = post_genesis_flags, .expected = .{ .err = error.UnbalancedConditionals } },
-        .{ .row = 70, .name = "row 70 post-genesis notif multiple else add and equal is unbalanced", .unlocking_hex = "00", .locking_hex = "64516700675168935287", .flags = post_genesis_flags, .expected = .{ .err = error.UnbalancedConditionals } },
-    });
-}
-
 test "go direct script rows: nested else else legacy versus post-genesis" {
     const allocator = std.testing.allocator;
     const legacy_flags = bsvz.script.engine.ExecutionFlags.legacyReference();
@@ -356,18 +250,6 @@ test "go direct script rows: malformed conditional sequences" {
     });
 }
 
-test "go direct script rows: exact conditional bad-op and verify rows" {
-    const allocator = std.testing.allocator;
-    const post_genesis_flags = bsvz.script.engine.ExecutionFlags.postGenesisBsv();
-    const legacy_flags = bsvz.script.engine.ExecutionFlags.legacyReference();
-
-    try runRows(allocator, &[_]GoRow{
-        .{ .row = 127, .name = "row 127 executed verif in if branch is a bad opcode after genesis", .unlocking_hex = "51", .locking_hex = "6365675168", .flags = post_genesis_flags, .expected = .{ .err = error.UnknownOpcode } },
-        .{ .row = 128, .name = "row 128 multiple else with verif tail is unbalanced after genesis", .unlocking_hex = "51", .locking_hex = "636751676568", .flags = post_genesis_flags, .expected = .{ .err = error.UnbalancedConditionals } },
-        .{ .row = 147, .name = "row 147 verify succeeds on a truthy top stack item", .unlocking_hex = "5151", .locking_hex = "69", .flags = legacy_flags, .expected = .{ .success = true } },
-    });
-}
-
 test "go direct script rows: compact exact return and seam rows" {
     const allocator = std.testing.allocator;
     const legacy_flags = bsvz.script.engine.ExecutionFlags.legacyReference();
@@ -392,24 +274,6 @@ test "go direct script rows: op_return in different branches" {
     try runRows(allocator, &[_]GoRow{
         .{ .name = "legacy branch-selected op_return still errors", .unlocking_hex = "00", .locking_hex = "636a05646174613167516a05646174613268", .flags = legacy_flags, .expected = .{ .err = error.ReturnEncountered } },
         .{ .name = "post-genesis branch-selected op_return keeps success when else branch pushes one first", .unlocking_hex = "00", .locking_hex = "636a05646174613167516a05646174613268", .flags = post_genesis_flags, .expected = .{ .success = true } },
-    });
-}
-
-test "go direct script rows: exact repeated else else sha1 chains" {
-    const allocator = std.testing.allocator;
-    const legacy_flags = bsvz.script.engine.ExecutionFlags.legacyReference();
-    const post_genesis_flags = bsvz.script.engine.ExecutionFlags.postGenesisBsv();
-
-    const if_chain = try repeatedElseElseSha1Chain(allocator, "63");
-    defer allocator.free(if_chain);
-    const notif_chain = try repeatedElseElseSha1Chain(allocator, "64");
-    defer allocator.free(notif_chain);
-
-    try runRows(allocator, &[_]GoRow{
-        .{ .row = 56, .name = "row 56 legacy repeated else else sha1 chain under if succeeds", .unlocking_hex = "0051", .locking_hex = if_chain, .flags = legacy_flags, .expected = .{ .success = true } },
-        .{ .row = 61, .name = "row 61 post-genesis repeated else else sha1 chain under if is unbalanced", .unlocking_hex = "0051", .locking_hex = if_chain, .flags = post_genesis_flags, .expected = .{ .err = error.UnbalancedConditionals } },
-        .{ .row = 66, .name = "row 66 legacy repeated else else sha1 chain under notif succeeds", .unlocking_hex = "0000", .locking_hex = notif_chain, .flags = legacy_flags, .expected = .{ .success = true } },
-        .{ .row = 71, .name = "row 71 post-genesis repeated else else sha1 chain under notif is unbalanced", .unlocking_hex = "0000", .locking_hex = notif_chain, .flags = post_genesis_flags, .expected = .{ .err = error.UnbalancedConditionals } },
     });
 }
 

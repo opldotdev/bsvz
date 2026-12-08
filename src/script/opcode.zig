@@ -116,25 +116,17 @@ pub const Opcode = enum(u8) {
     OP_NOP1 = 0xb0,
     OP_CHECKLOCKTIMEVERIFY = 0xb1,
     OP_CHECKSEQUENCEVERIFY = 0xb2,
-    OP_NOP4 = 0xb3,
-    OP_NOP5 = 0xb4,
-    OP_NOP6 = 0xb5,
-    OP_NOP7 = 0xb6,
-    OP_NOP8 = 0xb7,
+    // 0xb3..0xb7 were OP_NOP4..OP_NOP8 before Chronicle; the node names them
+    // OP_SUBSTR .. OP_RSHIFTNUM (they act as NOPs on a pre-Chronicle coin).
+    OP_SUBSTR = 0xb3,
+    OP_LEFT = 0xb4,
+    OP_RIGHT = 0xb5,
+    OP_LSHIFTNUM = 0xb6,
+    OP_RSHIFTNUM = 0xb7,
     OP_NOP9 = 0xb8,
     OP_NOP10 = 0xb9,
 
     _,
-
-    // Chronicle (SV Node v1.2.0) repurposes OP_NOP4..OP_NOP8. The enum keeps
-    // the NOP names (the ASM names are unchanged); these are the Chronicle
-    // names for the same bytes. Source: go-sdk script/opcodes.go (OpSUBSTR
-    // 0xb3 .. OpRSHIFTNUM 0xb7, "was NOP4" .. "was NOP8").
-    pub const OP_SUBSTR: Opcode = .OP_NOP4;
-    pub const OP_LEFT: Opcode = .OP_NOP5;
-    pub const OP_RIGHT: Opcode = .OP_NOP6;
-    pub const OP_LSHIFTNUM: Opcode = .OP_NOP7;
-    pub const OP_RSHIFTNUM: Opcode = .OP_NOP8;
 
     pub fn fromByte(byte: u8) Opcode {
         return @enumFromInt(byte);
@@ -263,11 +255,11 @@ pub const Opcode = enum(u8) {
             .OP_NOP1 => "OP_NOP1",
             .OP_CHECKLOCKTIMEVERIFY => "OP_CHECKLOCKTIMEVERIFY",
             .OP_CHECKSEQUENCEVERIFY => "OP_CHECKSEQUENCEVERIFY",
-            .OP_NOP4 => "OP_NOP4",
-            .OP_NOP5 => "OP_NOP5",
-            .OP_NOP6 => "OP_NOP6",
-            .OP_NOP7 => "OP_NOP7",
-            .OP_NOP8 => "OP_NOP8",
+            .OP_SUBSTR => "OP_SUBSTR",
+            .OP_LEFT => "OP_LEFT",
+            .OP_RIGHT => "OP_RIGHT",
+            .OP_LSHIFTNUM => "OP_LSHIFTNUM",
+            .OP_RSHIFTNUM => "OP_RSHIFTNUM",
             .OP_NOP9 => "OP_NOP9",
             .OP_NOP10 => "OP_NOP10",
             _ => "OP_UNKNOWN",

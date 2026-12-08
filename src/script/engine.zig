@@ -315,11 +315,11 @@ fn executeIntoState(
         switch (op) {
             .OP_0, .OP_PUSHDATA1, .OP_PUSHDATA2, .OP_PUSHDATA4, .OP_1NEGATE, .OP_1, .OP_2, .OP_3, .OP_4, .OP_5, .OP_6, .OP_7, .OP_8, .OP_9, .OP_10, .OP_11, .OP_12, .OP_13, .OP_14, .OP_15, .OP_16, .OP_IF, .OP_NOTIF, .OP_ELSE, .OP_ENDIF => unreachable,
             .OP_NOP => try countOp(ctx, state),
-            .OP_NOP4,
-            .OP_NOP5,
-            .OP_NOP6,
-            .OP_NOP7,
-            .OP_NOP8,
+            .OP_SUBSTR,
+            .OP_LEFT,
+            .OP_RIGHT,
+            .OP_LSHIFTNUM,
+            .OP_RSHIFTNUM,
             => {
                 try countOp(ctx, state);
                 if (after_chronicle) {

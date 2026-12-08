@@ -4,7 +4,6 @@ const harness = @import("support/go_script_harness.zig");
 const builders = @import("support/go_vector_builders.zig");
 
 const GoRow = struct {
-    row: ?usize = null,
     name: []const u8,
     unlocking_hex: []const u8,
     locking_hex: []const u8,
