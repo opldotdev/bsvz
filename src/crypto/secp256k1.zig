@@ -183,30 +183,101 @@ pub const PrivateKey = struct {
         return PublicKey{ .bytes = key_pair.public_key.toCompressedSec1() };
     }
 
+    /// `signDigest256` over SHA-256(`message`).
     pub fn signSha256(self: PrivateKey, message: []const u8) !signature.DerSignature {
-        const key_pair = try EcdsaSha256.KeyPair.fromSecretKey(try self.stdSecretKeySha256());
-        const sig = try key_pair.sign(message, null);
-        return signature.DerSignature.fromStdSignature(EcdsaSha256, sig);
+        var digest: [32]u8 = undefined;
+        std.crypto.hash.sha2.Sha256.hash(message, &digest, .{});
+        return self.signDigest256(digest);
     }
 
+    /// `signDigest256` over SHA-256(SHA-256(`message`)).
     pub fn signHash256(self: PrivateKey, message: []const u8) !signature.DerSignature {
-        const key_pair = try EcdsaSha256d.KeyPair.fromSecretKey(try self.stdSecretKeySha256d());
-        const sig = try key_pair.sign(message, null);
-        return signature.DerSignature.fromStdSignature(EcdsaSha256d, sig);
+        var digest: [32]u8 = undefined;
+        std.crypto.hash.sha2.Sha256.hash(message, &digest, .{});
+        std.crypto.hash.sha2.Sha256.hash(&digest, &digest, .{});
+        return self.signDigest256(digest);
     }
 
+    /// bsvz's one ECDSA signer: the nonce by RFC 6979 (HMAC-SHA256, the key and the digest reduced
+    /// mod n), s made low (BIP 62). go-sdk `PrivateKey.Sign` → `signRFC6979`/`nonceRFC6979`
+    /// (primitives/ec/signature.go); ts-sdk `ECDSA.sign(…, forceLowS = true)` with its `DRBG`
+    /// (primitives/ECDSA.ts, DRBG.ts). A candidate nonce out of [1, n-1], or one giving r or s of
+    /// zero, is followed by the next one (RFC 6979 3.2 step h3; ts-sdk does the same, go-sdk
+    /// refuses the zero r or s instead).
     pub fn signDigest256(self: PrivateKey, digest: [32]u8) !signature.DerSignature {
-        const key_pair = try EcdsaSha256d.KeyPair.fromSecretKey(try self.stdSecretKeySha256d());
-        const sig = try key_pair.signPrehashed(digest, null);
-        return signature.DerSignature.fromStdSignature(EcdsaSha256d, sig);
+        const x = try Scalar.fromBytes(self.bytes, .big);
+        const e = reduceToScalar(digest);
+        var nonces = Rfc6979.init(self.bytes, e.toBytes(.big));
+        while (true) {
+            const k_bytes = nonces.next();
+            const k = Scalar.fromBytes(k_bytes, .big) catch continue;
+            if (k.isZero()) continue;
+            const big_r = StdPoint.basePoint.mul(k_bytes, .big) catch continue;
+            const r = reduceToScalar(big_r.affineCoordinates().x.toBytes(.big));
+            if (r.isZero()) continue;
+            var s = k.invert().mul(e.add(r.mul(x)));
+            if (s.isZero()) continue;
+            if (std.mem.order(u8, &s.toBytes(.big), &half_order) == .gt) s = s.neg();
+            const sig = EcdsaSha256d.Signature{ .r = r.toBytes(.big), .s = s.toBytes(.big) };
+            return signature.DerSignature.fromStdSignature(EcdsaSha256d, sig);
+        }
     }
 
     fn stdSecretKeySha256(self: PrivateKey) !EcdsaSha256.SecretKey {
         return EcdsaSha256.SecretKey.fromBytes(self.bytes);
     }
+};
 
-    fn stdSecretKeySha256d(self: PrivateKey) !EcdsaSha256d.SecretKey {
-        return EcdsaSha256d.SecretKey.fromBytes(self.bytes);
+const Scalar = StdPoint.scalar.Scalar;
+
+/// (n - 1) / 2, big-endian: an s above it is made n - s.
+const half_order = [32]u8{
+    0x7f, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0x5d, 0x57, 0x6e, 0x73, 0x57, 0xa4, 0x50, 0x1d, 0xdf, 0xe9, 0x2f, 0x46, 0x68, 0x1b, 0x20, 0xa0,
+};
+
+/// A 32-byte big-endian integer mod n (RFC 6979 bits2int then mod n, for a 256-bit input).
+fn reduceToScalar(be: [32]u8) Scalar {
+    var wide: [48]u8 = @splat(0);
+    @memcpy(wide[16..], &be);
+    return Scalar.fromBytes48(wide, .big);
+}
+
+/// RFC 6979 3.2's HMAC-SHA256 generator for secp256k1 (qlen = hlen = 256): seeded with
+/// int2octets(x) ‖ bits2octets(h1); `next` gives each candidate k in turn (step h, and the
+/// K/V update between candidates). go-sdk `nonceRFC6979`; ts-sdk `DRBG`.
+const Rfc6979 = struct {
+    const Hmac = std.crypto.auth.hmac.sha2.HmacSha256;
+
+    k: [32]u8,
+    v: [32]u8,
+    started: bool = false,
+
+    fn init(x: [32]u8, h1: [32]u8) Rfc6979 {
+        var g: Rfc6979 = .{ .k = @splat(0x00), .v = @splat(0x01) };
+        inline for (.{ 0x00, 0x01 }) |sep| { // steps d-g
+            var m = Hmac.init(&g.k);
+            m.update(&g.v);
+            m.update(&.{sep});
+            m.update(&x);
+            m.update(&h1);
+            m.final(&g.k);
+            Hmac.create(&g.v, &g.v, &g.k);
+        }
+        return g;
+    }
+
+    fn next(g: *Rfc6979) [32]u8 {
+        if (g.started) { // step h3: K = HMAC_K(V ‖ 0x00), V = HMAC_K(V)
+            var m = Hmac.init(&g.k);
+            m.update(&g.v);
+            m.update(&.{0x00});
+            m.final(&g.k);
+            Hmac.create(&g.v, &g.v, &g.k);
+        }
+        g.started = true;
+        Hmac.create(&g.v, &g.v, &g.k); // step h2
+        return g.v;
     }
 };
 
@@ -391,17 +462,43 @@ test "public key derivation and sha256 sign/verify roundtrip" {
     const sig = try private_key.signSha256("bsvz");
     const std_secret_key = try EcdsaSha256.SecretKey.fromBytes(key_bytes);
     const std_key_pair = try EcdsaSha256.KeyPair.fromSecretKey(std_secret_key);
-    const raw_std_sig = try std_key_pair.sign("bsvz", null);
     const std_sig = try sig.toStdSignature(EcdsaSha256);
-    var der_buf: [EcdsaSha256.Signature.der_encoded_length_max]u8 = undefined;
-    const expected_der = raw_std_sig.toDer(&der_buf);
 
     try std.testing.expectEqualSlices(u8, &std_key_pair.public_key.toCompressedSec1(), &public_key.bytes);
-    try std.testing.expectEqualSlices(u8, expected_der, sig.asSlice());
     try std_sig.verify("bsvz", std_key_pair.public_key);
 
     try std.testing.expect(try public_key.verifySha256("bsvz", sig));
     try std.testing.expect(!(try public_key.verifySha256("wrong", sig)));
+}
+
+test "RFC 6979 low-S signatures match go-sdk TestRFC6979 (Trezor and CoreBitcoin vectors)" {
+    // go-sdk primitives/ec/signature_test.go TestRFC6979: key, message (signed as SHA-256), the
+    // RFC 6979 nonce, the DER signature. The second row's raw s is above n/2.
+    const rows = [_]struct { key: []const u8, msg: []const u8, nonce: []const u8, sig: []const u8 }{
+        .{ .key = "cca9fbcc1b41e5a95d369eaa6ddcff73b61a4efaa279cfc6567e8daa39cbaf50", .msg = "sample", .nonce = "2df40ca70e639d89528a6b670d9d48d9165fdc0febc0974056bdce192b8e16a3", .sig = "3045022100af340daf02cc15c8d5d08d7735dfe6b98a474ed373bdb5fbecf7571be52b384202205009fb27f37034a9b24b707b7c6b79ca23ddef9e25f7282e8a797efe53a8f124" },
+        .{ .key = "0000000000000000000000000000000000000000000000000000000000000001", .msg = "Satoshi Nakamoto", .nonce = "8f8a276c19f4149656b280621e358cce24f5f52542772691ee69063b74f15d15", .sig = "3045022100934b1ea10a4b3c1757e2b0c017d0b6143ce3c9a7e6a4a49860d7a6ab210ee3d802202442ce9d2b916064108014783e923ec36b49743e2ffa1c4496f01a512aafd9e5" },
+        .{ .key = "fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364140", .msg = "Satoshi Nakamoto", .nonce = "33a19b60e25fb6f4435af53a3d42d493644827367e6453928554f43e49aa6f90", .sig = "3045022100fd567d121db66e382991534ada77a6bd3106f0a1098c231e47993447cd6af2d002206b39cd0eb1bc8603e159ef5c20a5c8ad685a45b06ce9bebed3f153d10d93bed5" },
+        .{ .key = "f8b8af8ce3c7cca5e300d33939540c10d45ce001b8f252bfbc57ba0342904181", .msg = "Alan Turing", .nonce = "525a82b70e67874398067543fd84c83d30c175fdc45fdeee082fe13b1d7cfdf1", .sig = "304402207063ae83e7f62bbb171798131b4a0564b956930092b33b07b395615d9ec7e15c022058dfcc1e00a35e1572f366ffe34ba0fc47db1e7189759b9fb233c5b05ab388ea" },
+        .{ .key = "0000000000000000000000000000000000000000000000000000000000000001", .msg = "All those moments will be lost in time, like tears in rain. Time to die...", .nonce = "38aa22d72376b4dbc472e06c3ba403ee0a394da63fc58d88686c611aba98d6b3", .sig = "30450221008600dbd41e348fe5c9465ab92d23e3db8b98b873beecd930736488696438cb6b0220547fe64427496db33bf66019dacbf0039c04199abb0122918601db38a72cfc21" },
+        .{ .key = "e91671c46231f833a6406ccbea0e3e392c76c167bac1cb013f6f1013980455c2", .msg = "There is a computer disease that anybody who works with computers knows about. It's a very serious disease and it interferes completely with the work. The trouble with computers is that you 'play' with them!", .nonce = "1f4b84c23a86a221d233f2521be018d9318639d5b8bbd6374a8a59232d16ad3d", .sig = "3045022100b552edd27580141f3b2a5463048cb7cd3e047b97c9f98076c32dbdf85a68718b0220279fa72dd19bfae05577e06c7c0c1900c371fcd5893f7e1d56a37d30174671f6" },
+    };
+    for (rows) |row| {
+        var key: [32]u8 = undefined;
+        _ = try std.fmt.hexToBytes(&key, row.key);
+        var digest: [32]u8 = undefined;
+        std.crypto.hash.sha2.Sha256.hash(row.msg, &digest, .{});
+        var want_nonce: [32]u8 = undefined;
+        _ = try std.fmt.hexToBytes(&want_nonce, row.nonce);
+        var nonces = Rfc6979.init(key, reduceToScalar(digest).toBytes(.big));
+        try std.testing.expectEqualSlices(u8, &want_nonce, &nonces.next());
+
+        var want_sig: [72]u8 = undefined;
+        const want = try std.fmt.hexToBytes(&want_sig, row.sig);
+        const private_key = try PrivateKey.fromBytes(key);
+        try std.testing.expectEqualSlices(u8, want, (try private_key.signDigest256(digest)).asSlice());
+        try std.testing.expectEqualSlices(u8, want, (try private_key.signSha256(row.msg)).asSlice());
+        try std.testing.expect(try (try private_key.publicKey()).verifySha256(row.msg, try private_key.signSha256(row.msg)));
+    }
 }
 
 test "relaxed der parser accepts padded integers that strict der rejects" {
