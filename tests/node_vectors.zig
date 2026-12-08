@@ -50,9 +50,6 @@ const VectorFile = struct {
 /// as "id word". Each later change of the node-rules work removes its own;
 /// the list is empty when bsvz gives the node's verdict everywhere.
 const known_differences = [_][]const u8{
-    // S compared as a number
-    "sig/low-s-31-byte-s-top-bit-set 0x3d462f",
-    "sig/low-s-31-byte-s-top-bit-set 0x1d462f",
     // A1 version gate
     "advisory/1a-crypto-00012 0x3d462f",
     "advisory/1a-crypto-00012 0x3d47ff",

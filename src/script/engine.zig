@@ -1448,10 +1448,13 @@ fn checkSignatureEncoding(ctx: ExecutionContext, sig: []const u8) Error!void {
     if (s_len > 1 and sig[s_offset] == 0x00 and (sig[s_offset + 1] & 0x80) == 0) return error.InvalidSignatureEncoding;
 
     if (ctx.flags.low_s) {
-        const s_bytes = sig[s_offset .. s_offset + s_len];
-        if (std.mem.order(u8, trimLeadingZeroes(s_bytes), trimLeadingZeroes(&secp256k1_half_order_be)) == .gt) {
-            return error.HighS;
-        }
+        // CPubKey::CheckLowS: S compared with n/2 as a number. An S of more
+        // than 32 significant bytes does not parse there and is high.
+        const s_bytes = trimLeadingZeroes(sig[s_offset .. s_offset + s_len]);
+        if (s_bytes.len > 32) return error.HighS;
+        var s_be: [32]u8 = @splat(0);
+        @memcpy(s_be[32 - s_bytes.len ..], s_bytes);
+        if (std.mem.order(u8, &s_be, &secp256k1_half_order_be) == .gt) return error.HighS;
     }
 }
 
@@ -7168,4 +7171,17 @@ test "engine applies minimal-data rules to active checklocktimeverify operands" 
         .input_index = 0,
         .flags = flags,
     }, script));
+}
+
+test "low-S compares S with n/2 as a number, whatever its DER length" {
+    // DER S of 32 bytes: 0x00 then a 31-byte value with its top bit set.
+    const ones: [30]u8 = @splat(0xff);
+    const sig = [_]u8{ 0x30, 0x25, 0x02, 0x01, 0x01, 0x02, 0x20, 0x00 } ++ [_]u8{0x80} ++ ones;
+    try checkSignatureEncoding(.{ .allocator = std.testing.allocator, .flags = .{ .low_s = true } }, &sig);
+    // DER S of 32 bytes: n/2 + 1 is high, n/2 is not.
+    var high = [_]u8{ 0x30, 0x25, 0x02, 0x01, 0x01, 0x02, 0x20 } ++ secp256k1_half_order_be;
+    high[high.len - 1] += 1;
+    try std.testing.expectError(error.HighS, checkSignatureEncoding(.{ .allocator = std.testing.allocator, .flags = .{ .low_s = true } }, &high));
+    high[high.len - 1] -= 1;
+    try checkSignatureEncoding(.{ .allocator = std.testing.allocator, .flags = .{ .low_s = true } }, &high);
 }
