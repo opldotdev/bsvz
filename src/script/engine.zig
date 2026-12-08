@@ -651,6 +651,11 @@ fn executeIntoState(
                 var left = try popNum(ctx, state);
                 defer left.deinit();
                 if (right.isZero() and (op == .OP_DIV or op == .OP_MOD)) return error.DivisionByZero;
+                // The node's OP_MUL fails in OpenSSL's BN_mul before any size check
+                // for some operands above 8 MiB (SCRIPT_ERR_BIG_INT).
+                if (op == .OP_MUL and ctx.flags.utxo_after_genesis and num.ScriptNum.bnMulFails(&left, &right)) {
+                    return error.NumberTooBig;
+                }
                 var out = switch (op) {
                     .OP_ADD => try left.add(&right, ctx.allocator),
                     .OP_SUB => try left.sub(&right, ctx.allocator),

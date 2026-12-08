@@ -120,6 +120,36 @@ pub const ScriptNum = union(enum) {
         };
     }
 
+    /// The magnitude's length in 64-bit words, as OpenSSL counts a BIGNUM.
+    fn wordLength(self: *const ScriptNum) usize {
+        const bits: usize = switch (self.*) {
+            .small => |value| 64 - @clz(@abs(value)),
+            .big => |value| value.toConst().bitCountAbs(),
+        };
+        return (bits + 63) / 64;
+    }
+
+    /// Whether OpenSSL's BN_mul, which the node's OP_MUL uses (big_int.cpp:226-236),
+    /// fails (SCRIPT_ERR_BIG_INT) for these operands. OpenSSL 3.x bn_mul_fixed_top
+    /// takes its Karatsuba path when both operands have at least
+    /// BN_MULL_SIZE_NORMAL (16) words and their word counts differ by at most one;
+    /// it then sizes its work at 8*j words (4*j when neither exceeds j), j the
+    /// largest power of two <= the longer count, and bn_expand_internal refuses
+    /// more than INT_MAX/(4*64) words. go-sdk models it the same way (number.go
+    /// bnMulFails).
+    pub fn bnMulFails(lhs: *const ScriptNum, rhs: *const ScriptNum) bool {
+        const bn_mull_size_normal = 16;
+        const bn_max_words = std.math.maxInt(i32) / (4 * 64);
+        const al = lhs.wordLength();
+        const bl = rhs.wordLength();
+        if (al < bn_mull_size_normal or bl < bn_mull_size_normal) return false;
+        if (al > bl + 1 or bl > al + 1) return false;
+        const longer = @max(al, bl);
+        const j = std.math.floorPowerOfTwo(usize, longer);
+        const need = if (al > j or bl > j) 8 * j else 4 * j;
+        return need > bn_max_words;
+    }
+
     pub fn isNegative(self: *const ScriptNum) bool {
         return switch (self.*) {
             .small => |value| value < 0,
@@ -801,4 +831,30 @@ test "script num shiftLeft is exact and sign-preserving for negative values" {
         defer out.deinit();
         try std.testing.expect(out.eql(&ScriptNum.fromInt(case.expected)));
     }
+}
+
+test "bnMulFails matches OpenSSL BN_mul's working-size limit" {
+    const allocator = std.testing.allocator;
+    const words = 1_048_577; // 8 MiB + one word: j = 1,048,576, need = 8 * j.
+    var big_a = try big.Managed.init(allocator);
+    defer big_a.deinit();
+    try big_a.set(1);
+    try big_a.shiftLeft(&big_a, (words - 1) * 64);
+    var a: ScriptNum = .{ .big = big_a };
+    var big_b = try big.Managed.init(allocator);
+    defer big_b.deinit();
+    try big_b.set(1);
+    try big_b.shiftLeft(&big_b, (words - 2) * 64);
+    var b: ScriptNum = .{ .big = big_b };
+    try std.testing.expect(ScriptNum.bnMulFails(&a, &a));
+    try std.testing.expect(ScriptNum.bnMulFails(&a, &b));
+    const small = ScriptNum.fromInt(3);
+    try std.testing.expect(!ScriptNum.bnMulFails(&a, &small));
+
+    var big_c = try big.Managed.init(allocator);
+    defer big_c.deinit();
+    try big_c.set(1);
+    try big_c.shiftLeft(&big_c, (1_048_576 - 1) * 64); // exactly 2^20 words: need = 4 * j.
+    var c: ScriptNum = .{ .big = big_c };
+    try std.testing.expect(!ScriptNum.bnMulFails(&c, &c));
 }
