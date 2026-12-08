@@ -26,7 +26,7 @@ Crypto, keys, script, transactions, SPV, BEEF, and broadcast. 28 BRC standards c
 
 **Implemented:**
 
-- `primitives`: hex, varint, base58, base58check, network/version-byte helpers, chainhash (display-order hash type), EC curve wrapper with ECDH and Type-42 key derivation, ECDSA signatures with low-S normalization, Schnorr proofs, AES-CBC, AES-GCM, symmetric key encryption, Shamir secret sharing (key shares, backup format), HMAC-DRBG, BIP32 HD keys (xpriv/xpub, child derivation), BIP39 mnemonics (English wordlist, PBKDF2 seed), BRC-43 invoice strings, BRC-42/43 key deriver
+- `primitives`: hex, varint, base58, base58check, network/version-byte helpers, chainhash (display-order hash type), EC curve wrapper with ECDH and Type-42 key derivation, ECDSA signatures (RFC 6979 nonce, low S), Schnorr proofs, AES-CBC, AES-GCM, symmetric key encryption, Shamir secret sharing (key shares, backup format), HMAC-DRBG, BIP32 HD keys (xpriv/xpub, child derivation), BIP39 mnemonics (English wordlist, PBKDF2 seed), BRC-43 invoice strings, BRC-42/43 key deriver
 - `crypto`: sha256, sha512, hash256, ripemd160, hash160, hmacSha256, hmacSha512, secp256k1 private/public keys, secp256k1 point API, DER signatures, compact signatures with recovery, ECIES (Electrum + Bitcore), tx-signature helpers
 - `compat`: P2PKH address, WIF encode/decode, Bitcoin Signed Message (sign/verify/recover), ECIES
 - `transaction`: parse/serialize (standard + extended format), txid, sighash/preimage, P2PKH spend helpers, BEEF V1/V2/Atomic, transaction builder (addInput/addOutput/payToAddress/sign), fee calculation with pluggable models, change distribution
@@ -34,7 +34,7 @@ Crypto, keys, script, transactions, SPV, BEEF, and broadcast. 28 BRC standards c
 - `spv`: MerklePath parse/serialize/computeRoot/combine/verify, MerkleTreeParent, ancestor traversal, BEEF verification, pluggable chain tracker interface
 - `message`: BRC-77 signed messages (sign/verify) and BRC-78 encrypted messages (encrypt/decrypt)
 - `auth`: BRC-52 certificates (the signed serialization, verification against the certifier, field encryption)
-- `wallet`: BRC-100 ProtoWallet: `getPublicKey` and `verifySignature`
+- `wallet`: BRC-100 ProtoWallet, its nine methods written once over the key operations (`ProtoWalletWith`), with a local backend over the key deriver
 - `broadcast`: WhatsOnChain, TAAL, and Arc HTTP broadcast clients
 
 **Script interpreter test corpus:**
@@ -79,7 +79,7 @@ exe.root_module.addImport("bsvz", bsvz.module("bsvz"));
 | `bsvz.primitives.bip32` | HD key derivation: ExtendedKey, xpriv/xpub, child paths, mainnet/testnet, `masterFromMnemonic` |
 | `bsvz.primitives.bip39` | Mnemonic generation, English wordlist, entropy, PBKDF2 seed derivation |
 | `bsvz.primitives.brc43` | BRC-43 protocol ID normalization and `<level>-<protocol>-<key>` invoice strings |
-| `bsvz.primitives.key_deriver` | BRC-42/43 key deriver: root key, counterparty (self, anyone, a key), derived public and private keys |
+| `bsvz.primitives.key_deriver` | BRC-42/43 key deriver: root key, counterparty (self, anyone, a key), derived public, private and symmetric keys, counterparty and specific linkage |
 | `bsvz.crypto` | SHA256, SHA512, RIPEMD160, HASH160, HASH256, HMAC-SHA256, HMAC-SHA512, secp256k1 keys and point API, DER and compact signatures, ECIES |
 | `bsvz.script` | Script parser, opcode set, execution engine, policy flags, ASM encode/decode, script builder, type detection |
 | `bsvz.transaction` | Parse, serialize (standard + extended format), sighash, P2PKH spend helpers |
@@ -89,7 +89,7 @@ exe.root_module.addImport("bsvz", bsvz.module("bsvz"));
 | `bsvz.transaction.fee_model` | Pluggable fee models (satoshis-per-kilobyte) |
 | `bsvz.message` | BRC-77 portable signed messages (`signed`); BRC-78 portable encrypted messages (`encrypted`) |
 | `bsvz.auth` | BRC-52 identity certificates (`certificates`): serialization, verification, field cipher |
-| `bsvz.wallet` | BRC-100 ProtoWallet (`proto_wallet`): `getPublicKey`, `verifySignature`; the anyone wallet |
+| `bsvz.wallet` | BRC-100 ProtoWallet (`proto_wallet`): getPublicKey, createSignature, verifySignature, encrypt, decrypt, createHmac, verifyHmac, revealCounterpartyKeyLinkage, revealSpecificKeyLinkage; `ProtoWalletWith(KeyOps)` for keys held elsewhere, `ProtoWallet` over `LocalKeyOps`; the anyone wallet |
 | `bsvz.compat` | P2PKH address, WIF encode/decode, Bitcoin Signed Message, ECIES |
 | `bsvz.spv` | MerklePath, MerkleTreeParent, BlockHeader, SPV and BEEF verification |
 | `bsvz.broadcast` | WhatsOnChain, TAAL, Arc HTTP broadcast clients |
@@ -136,7 +136,7 @@ exe.root_module.addImport("bsvz", bsvz.module("bsvz"));
 | BRC&#8209;94 | [Schnorr Shared Secret Revelation](https://bsv.brc.dev/key-derivation/0094) | `primitives.schnorr` |
 | BRC&#8209;95 | [Atomic BEEF Transactions](https://bsv.brc.dev/transactions/0095) | `transaction.beef` |
 | BRC&#8209;96 | [BEEF V2 Txid Only Extension](https://bsv.brc.dev/transactions/0096) | `transaction.beef` |
-| BRC&#8209;100 | [Unified, Vendor-Neutral, Unchanging, and Open BSV Blockchain Standard Wallet-to-Application Interface](https://bsv.brc.dev/wallet/0100) | `wallet.proto_wallet` (ProtoWallet `getPublicKey`, `verifySignature` only) |
+| BRC&#8209;100 | [Unified, Vendor-Neutral, Unchanging, and Open BSV Blockchain Standard Wallet-to-Application Interface](https://bsv.brc.dev/wallet/0100) | `wallet.proto_wallet` (ProtoWallet: the nine key-only methods) |
 
 </details>
 

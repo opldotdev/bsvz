@@ -16,6 +16,13 @@ pub fn randomBytes(buf: []u8) void {
     io.randomSecure(buf) catch |err| std.debug.panic("bsvz: OS entropy unavailable: {s}", .{@errorName(err)});
 }
 
+/// Milliseconds since 1970-01-01T00:00:00Z from the OS real-time clock (`std.Io.Clock.real` of
+/// the same global single-threaded instance as `randomBytes`).
+pub fn unixMilliseconds() i64 {
+    const io = std.Io.Threaded.global_single_threaded.io();
+    return std.Io.Clock.real.now(io).toMilliseconds();
+}
+
 test "randomBytes fills the buffer" {
     var a: [64]u8 = @splat(0);
     var b: [64]u8 = @splat(0);
