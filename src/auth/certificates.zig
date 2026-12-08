@@ -10,7 +10,7 @@ const aesgcm = @import("../primitives/aesgcm.zig");
 const symmetric = @import("../primitives/symmetric.zig");
 const VarInt = @import("../primitives/varint.zig").VarInt;
 const key_deriver = @import("../primitives/key_deriver.zig");
-const DerSignature = @import("../crypto/signature.zig").DerSignature;
+const ProtoWallet = @import("../wallet/proto_wallet.zig").ProtoWallet;
 
 /// The certifier signs with this protocol, key ID `signatureKeyId`, counterparty anyone.
 pub const signature_protocol = key_deriver.Protocol{ .security_level = 2, .name = "certificate signature" };
@@ -105,26 +105,28 @@ pub const Certificate = struct {
         return out;
     }
 
-    /// go-sdk `Certificate.Verify`: the signature is the certifier's, derived for anyone with
-    /// `signature_protocol` and `signatureKeyId`, over `toBinaryAlloc(false)`. False when it is not;
-    /// an error when there is no signature or a key does not parse.
+    /// BRC-52 / go-sdk `Certificate.Verify`: the anyone ProtoWallet's `verifySignature` with
+    /// `signature_protocol`, `signatureKeyId`, counterparty the certifier, over
+    /// `toBinaryAlloc(false)`. False when the signature does not verify or the DER reader refuses it;
+    /// `error.NoSignature` when there is none; other errors (the certifier's key does not parse, a
+    /// repeated field name) are returned.
     pub fn verify(self: Certificate, allocator: std.mem.Allocator) !bool {
         const signature = self.signature orelse return error.NoSignature;
-        const der = DerSignature.fromDer(signature) catch return false;
         const certifier = try ec.PublicKey.fromSec1(&self.certifier);
-
-        var key_id: [signature_key_id_len]u8 = undefined;
-        const anyone = key_deriver.KeyDeriver.init(null);
-        const key = try anyone.derivePublicKey(allocator, signature_protocol, self.signatureKeyId(&key_id), .{
-            .type_ = .other,
-            .public_key = certifier,
-        }, false);
-
         const data = try self.toBinaryAlloc(allocator, false);
         defer allocator.free(data);
-        var digest: [32]u8 = undefined;
-        std.crypto.hash.sha2.Sha256.hash(data, &digest, .{});
-        return key.verifyDigest(digest, der) catch false;
+        var key_id: [signature_key_id_len]u8 = undefined;
+        ProtoWallet.anyone().verifySignature(allocator, .{
+            .protocol = signature_protocol,
+            .key_id = self.signatureKeyId(&key_id),
+            .counterparty = .{ .type_ = .other, .public_key = certifier },
+            .data = data,
+            .signature = signature,
+        }) catch |err| switch (err) {
+            error.InvalidSignature, error.InvalidEncoding => return false,
+            else => |e| return e,
+        };
+        return true;
     }
 };
 
@@ -148,6 +150,11 @@ pub fn fieldEncryptionKeyIdAlloc(allocator: std.mem.Allocator, field_name: []con
 /// A field value encrypted with its field key: AES-256-GCM, `iv ‖ ciphertext ‖ tag` (go-sdk
 /// `SymmetricKey.Encrypt` with the IV given rather than drawn). The certificate holds it base64.
 /// Caller frees.
+///
+/// The IV is the caller's: both references draw it at random inside `SymmetricKey.encrypt`. It is
+/// taken here so that a ciphertext can be reproduced: the go-sdk fixture check in `vectors.zig`
+/// re-encrypts with go-sdk's IV, and an issuer may draw its IVs from its own deterministic source.
+/// Otherwise give a fresh random IV for every encryption.
 pub fn encryptField(allocator: std.mem.Allocator, field_key: [32]u8, iv: [32]u8, plaintext: []const u8) ![]u8 {
     const enc = try aesgcm.aesGcmEncrypt(allocator, plaintext, &field_key, &iv, "");
     defer allocator.free(enc.ciphertext);

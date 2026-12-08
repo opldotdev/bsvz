@@ -401,15 +401,45 @@ fn randomFieldNonZero() u256 {
     }
 }
 
-test "BRC-42 private vector 0 matches go-sdk" {
-    const sender_pub = try PublicKey.fromHex("033f9160df035156f1c48e75eae99914fa1a1546bec19781e8eddb900200bff9d1");
-    const recipient = try PrivateKey.fromHex("6a1751169c111b4667a6539ee1be6b7cd9f6e9c8fe011a5f2fe31e03a15e0ede");
-    const derived = try recipient.deriveChild(sender_pub, "f3WCaUmnN9U=");
-    var hx: [64]u8 = undefined;
-    try std.testing.expectEqualStrings(
-        "761656715bbfa172f8f9f58f5af95d9d0dfd69014cfdcacc9a245a10ff8893ef",
-        derived.toHex(&hx),
-    );
+/// go-sdk `primitives/ec/testdata/BRC42.private.vectors.json` and `BRC42.public.vectors.json` as they
+/// are (the same values as ts-sdk `primitives/__tests/BRC42.{private,public}.vectors.ts`).
+const BRC42PrivateVector = struct {
+    invoiceNumber: []const u8,
+    privateKey: []const u8,
+    recipientPrivateKey: []const u8,
+    senderPublicKey: []const u8,
+};
+const BRC42PublicVector = struct {
+    invoiceNumber: []const u8,
+    publicKey: []const u8,
+    recipientPublicKey: []const u8,
+    senderPrivateKey: []const u8,
+};
+
+test "BRC-42 private and public vectors match go-sdk" {
+    const a = std.testing.allocator;
+
+    const private_vectors = try std.json.parseFromSlice([]BRC42PrivateVector, a, @embedFile("fixtures/BRC42.private.vectors.json"), .{});
+    defer private_vectors.deinit();
+    try std.testing.expectEqual(@as(usize, 5), private_vectors.value.len);
+    for (private_vectors.value) |v| {
+        const sender_pub = try PublicKey.fromHex(v.senderPublicKey);
+        const recipient = try PrivateKey.fromHex(v.recipientPrivateKey);
+        const derived = try recipient.deriveChild(sender_pub, v.invoiceNumber);
+        var hx: [64]u8 = undefined;
+        try std.testing.expectEqualStrings(v.privateKey, derived.toHex(&hx));
+    }
+
+    const public_vectors = try std.json.parseFromSlice([]BRC42PublicVector, a, @embedFile("fixtures/BRC42.public.vectors.json"), .{});
+    defer public_vectors.deinit();
+    try std.testing.expectEqual(@as(usize, 5), public_vectors.value.len);
+    for (public_vectors.value) |v| {
+        const sender = try PrivateKey.fromHex(v.senderPrivateKey);
+        const recipient_pub = try PublicKey.fromHex(v.recipientPublicKey);
+        const derived = try recipient_pub.deriveChild(sender, v.invoiceNumber);
+        var hx: [66]u8 = undefined;
+        try std.testing.expectEqualStrings(v.publicKey, derived.toDerHex(&hx));
+    }
 }
 
 test "BRC-42 private and public paths agree (recipient priv + sender pub vs recipient pub + sender priv)" {
@@ -421,17 +451,6 @@ test "BRC-42 private and public paths agree (recipient priv + sender pub vs reci
     const priv_path = try recipient_priv.deriveChild(sender_pub, invoice);
     const pub_path = try recipient_pub.deriveChild(sender_priv, invoice);
     try std.testing.expect((try priv_path.publicKey()).eql(pub_path));
-}
-
-test "BRC-42 public vector 0 matches go-sdk" {
-    const sender_priv = try PrivateKey.fromHex("583755110a8c059de5cd81b8a04e1be884c46083ade3f779c1e022f6f89da94c");
-    const recipient_pub = try PublicKey.fromHex("02c0c1e1a1f7d247827d1bcf399f0ef2deef7695c322fd91a01a91378f101b6ffc");
-    const derived = try recipient_pub.deriveChild(sender_priv, "IBioA4D/OaE=");
-    var hx: [66]u8 = undefined;
-    try std.testing.expectEqualStrings(
-        "03c1bf5baadee39721ae8c9882b3cf324f0bf3b9eb3fc1b8af8089ca7a7c2e669f",
-        derived.toDerHex(&hx),
-    );
 }
 
 test "deriveSharedSecret is symmetric" {
