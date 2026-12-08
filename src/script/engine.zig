@@ -1212,11 +1212,16 @@ fn verifyCheckmultisig(
     active_script: ActiveScript,
     current_script: Script,
 ) Error!bool {
+    // The node's order: the key count, its range, the op count, then the
+    // stack must hold the keys and the signature count; the signature count,
+    // its range, then the stack must hold the signatures and the dummy. Only
+    // then is anything sized by a count.
     const key_count = try popMultisigCount(ctx, state, error.InvalidMultisigKeyCount);
     if (key_count > ctx.flags.maxPubKeysPerMultisig()) return error.InvalidMultisigKeyCount;
     // The node adds the key count to the op count.
     state.ops_executed += key_count;
     if (state.ops_executed > ctx.flags.maxOps()) return error.OpCountLimitExceeded;
+    if (state.stack.items.len < key_count or state.stack.items.len - key_count < 1) return error.StackUnderflow;
 
     const pubkeys = try ctx.allocator.alloc([]u8, key_count);
     defer ctx.allocator.free(pubkeys);
@@ -1229,6 +1234,7 @@ fn verifyCheckmultisig(
 
     const signature_count = try popMultisigCount(ctx, state, error.InvalidMultisigSignatureCount);
     if (signature_count > key_count) return error.InvalidMultisigSignatureCount;
+    if (state.stack.items.len < signature_count or state.stack.items.len - signature_count < 1) return error.StackUnderflow;
 
     const signatures = try ctx.allocator.alloc([]u8, signature_count);
     defer ctx.allocator.free(signatures);

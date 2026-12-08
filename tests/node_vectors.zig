@@ -5,11 +5,20 @@ const std = @import("std");
 const bsvz = @import("bsvz");
 const corpus = @import("support/node_corpus.zig");
 const node_word = @import("support/node_word.zig");
+const capped_allocator = @import("support/capped_allocator.zig");
+const CappedAllocator = capped_allocator.CappedAllocator;
 
 const Script = bsvz.script.Script;
 
 const cases_path = "tests/data/node_cases.json";
 const vectors_path = "tests/data/node_vectors.json";
+
+/// Every case runs with at most this many live bytes, on any machine, so an
+/// allocation sized by a script number before the node's checks bound it
+/// fails here. The largest case is mem/num2bin-int32-max: under consensus
+/// rules the node itself builds its 2,147,483,647-byte element (verdict OK),
+/// so bsvz must too; every other case stays under 300 MB.
+const memory_cap: usize = 2304 << 20;
 
 const Case = struct {
     id: []const u8,
@@ -142,6 +151,8 @@ test "every node vector gives the node's verdict and error class" {
 
     var checked: usize = 0;
     var differences: usize = 0;
+    var peak: usize = 0;
+    var peak_case: []const u8 = "";
 
     for (cases.value.cases, vectors.value.vectors) |case, vector| {
         try std.testing.expectEqualStrings(case.id, vector.id);
@@ -150,10 +161,15 @@ test "every node vector gives the node's verdict and error class" {
             try std.testing.expectEqualStrings(word_text, result.word);
             checked += 1;
             const word = try std.fmt.parseInt(u32, word_text, 0);
-            const outcome = runCase(allocator, case, word) catch |err| {
+            var capped: CappedAllocator = .{ .child = allocator, .cap = memory_cap };
+            const outcome = runCase(capped.allocator(), case, word) catch |err| {
                 std.debug.print("node vector {s} {s}: cannot run: {s}\n", .{ case.id, word_text, @errorName(err) });
                 return err;
             };
+            if (capped.peak > peak) {
+                peak = capped.peak;
+                peak_case = case.id;
+            }
             const class = try nodeClass(result);
             const matches = corpus.outcomeMatches(class, outcome) catch |err| {
                 std.debug.print("node vector {s} {s}: no bsvz outcomes listed for node class {s}\n", .{ case.id, word_text, class });
@@ -170,8 +186,12 @@ test "every node vector gives the node's verdict and error class" {
     }
 
     std.debug.print(
-        "node vectors ({s}): {} cases, {} results checked, {} differ\n",
-        .{ vectors.value.node, cases.value.cases.len, checked, differences },
+        "node vectors ({s}): {} cases, {} results checked, {} differ; peak {} bytes live ({s}), cap {}\n",
+        .{ vectors.value.node, cases.value.cases.len, checked, differences, peak, peak_case, memory_cap },
     );
     try std.testing.expectEqual(@as(usize, 0), differences);
+}
+
+test {
+    _ = capped_allocator;
 }
