@@ -466,10 +466,14 @@ pub const ScriptNum = union(enum) {
             },
             .div_trunc => blk: {
                 if (right == 0) return null;
+                // minInt / -1 overflows i64; fall back to the big-int path.
+                if (left == std.math.minInt(i64) and right == -1) return null;
                 break :blk .{ .small = @divTrunc(left, right) };
             },
             .mod_trunc => blk: {
                 if (right == 0) return null;
+                // minInt % -1 overflows i64; fall back to the big-int path.
+                if (left == std.math.minInt(i64) and right == -1) return null;
                 break :blk .{ .small = @rem(left, right) };
             },
         };
@@ -776,4 +780,23 @@ test "script num mod matches representative go-sdk negative remainder vectors" {
         defer out.deinit();
         try std.testing.expect(out.eql(&ScriptNum.fromInt(case.expected)));
     }
+}
+
+test "script num div and mod of minInt by -1 fall back to big-int path" {
+    const allocator = std.testing.allocator;
+
+    var min = ScriptNum.fromInt(std.math.minInt(i64));
+    defer min.deinit();
+    var minus_one = ScriptNum.fromInt(-1);
+    defer minus_one.deinit();
+
+    var quotient = try min.divTrunc(&minus_one, allocator);
+    defer quotient.deinit();
+    var expected_quotient = try ScriptNum.fromValue(allocator, @as(u64, 1) << 63);
+    defer expected_quotient.deinit();
+    try std.testing.expect(quotient.eql(&expected_quotient));
+
+    var remainder = try min.mod(&minus_one, allocator);
+    defer remainder.deinit();
+    try std.testing.expect(remainder.isZero());
 }

@@ -96,7 +96,7 @@ pub const Transaction = struct {
         bytes: []const u8,
         cursor: *usize,
     ) !Transaction {
-        if (bytes.len < cursor.* + 4) return error.EndOfStream;
+        try requireRemaining(bytes, cursor.*, 4);
         const version = try readIntLE(i32, bytes, cursor);
 
         var extended = false;
@@ -132,13 +132,17 @@ pub const Transaction = struct {
             }
         }
 
+        // Every input occupies at least 41 bytes (outpoint + empty script
+        // varint + sequence); reject counts that cannot fit in the remaining
+        // bytes before allocating.
+        if (cursor.* > bytes.len or input_count > (bytes.len - cursor.*) / 41) return error.EndOfStream;
         const inputs = try allocator.alloc(Input, input_count);
         errdefer allocator.free(inputs);
         for (inputs) |*input| input.* = Input.empty();
         errdefer for (inputs) |*input| input.deinit(allocator);
 
         for (inputs) |*input| {
-            if (bytes.len < cursor.* + 36) return error.EndOfStream;
+            try requireRemaining(bytes, cursor.*, 36);
             var txid_bytes: [32]u8 = undefined;
             @memcpy(&txid_bytes, bytes[cursor.* .. cursor.* + 32]);
             const previous_txid = crypto.Hash256{ .bytes = txid_bytes };
@@ -148,7 +152,8 @@ pub const Transaction = struct {
             const script_len_varint = try primitives.varint.VarInt.parse(bytes[cursor.*..]);
             cursor.* += script_len_varint.len;
             const script_len = std.math.cast(usize, script_len_varint.value) orelse return error.Overflow;
-            if (bytes.len < cursor.* + script_len + 4) return error.EndOfStream;
+            try requireRemaining(bytes, cursor.*, script_len);
+            try requireRemaining(bytes, cursor.* + script_len, 4);
 
             const unlocking_script = try cloneScriptSlice(
                 allocator,
@@ -164,7 +169,7 @@ pub const Transaction = struct {
                 cursor.* += src_len_varint.len;
                 const src_len = std.math.cast(usize, src_len_varint.value) orelse return error.Overflow;
                 if (src_len > 0) {
-                    if (bytes.len < cursor.* + src_len) return error.EndOfStream;
+                    try requireRemaining(bytes, cursor.*, src_len);
                     source_output = .{
                         .satoshis = satoshis,
                         .locking_script = try cloneScriptSlice(
@@ -189,18 +194,20 @@ pub const Transaction = struct {
             cursor.* += output_count_varint.len;
             break :blk std.math.cast(usize, output_count_varint.value) orelse return error.Overflow;
         };
+        // Every output occupies at least 9 bytes (satoshis + empty script varint).
+        if (cursor.* > bytes.len or output_count > (bytes.len - cursor.*) / 9) return error.EndOfStream;
         const outputs = try allocator.alloc(Output, output_count);
         errdefer allocator.free(outputs);
         for (outputs) |*output| output.* = Output.empty();
         errdefer for (outputs) |*output| output.deinit(allocator);
 
         for (outputs) |*output| {
-            if (bytes.len < cursor.* + 8) return error.EndOfStream;
+            try requireRemaining(bytes, cursor.*, 8);
             const satoshis = try readIntLE(i64, bytes, cursor);
             const script_len_varint = try primitives.varint.VarInt.parse(bytes[cursor.*..]);
             cursor.* += script_len_varint.len;
             const script_len = std.math.cast(usize, script_len_varint.value) orelse return error.Overflow;
-            if (bytes.len < cursor.* + script_len) return error.EndOfStream;
+            try requireRemaining(bytes, cursor.*, script_len);
             output.* = .{
                 .satoshis = satoshis,
                 .locking_script = try cloneScriptSlice(
@@ -419,9 +426,13 @@ fn cloneOutputs(allocator: std.mem.Allocator, outputs: []const Output) ![]Output
     return cloned;
 }
 
+fn requireRemaining(bytes: []const u8, cursor: usize, count: usize) !void {
+    if (cursor > bytes.len or count > bytes.len - cursor) return error.EndOfStream;
+}
+
 fn readIntLE(comptime T: type, bytes: []const u8, cursor: *usize) !T {
     const size = @sizeOf(T);
-    if (bytes.len < cursor.* + size) return error.EndOfStream;
+    try requireRemaining(bytes, cursor.*, size);
     const ptr = @as(*const [size]u8, @ptrCast(bytes[cursor.* .. cursor.* + size].ptr));
     const val = std.mem.readInt(T, ptr, .little);
     cursor.* += size;
@@ -430,7 +441,7 @@ fn readIntLE(comptime T: type, bytes: []const u8, cursor: *usize) !T {
 
 fn readIntBE(comptime T: type, bytes: []const u8, cursor: *usize) !T {
     const size = @sizeOf(T);
-    if (bytes.len < cursor.* + size) return error.EndOfStream;
+    try requireRemaining(bytes, cursor.*, size);
     const ptr = @as(*const [size]u8, @ptrCast(bytes[cursor.* .. cursor.* + size].ptr));
     const val = std.mem.readInt(T, ptr, .big);
     cursor.* += size;
@@ -545,6 +556,20 @@ test "transaction parse rejects segwit framing" {
     defer allocator.free(witness_tx);
 
     try std.testing.expectError(error.InvalidEncoding, Transaction.parse(allocator, witness_tx));
+}
+
+test "transaction parse rejects script length varint larger than remaining bytes" {
+    const allocator = std.testing.allocator;
+
+    var raw: [4 + 1 + 36 + 9]u8 = undefined;
+    std.mem.writeInt(i32, raw[0..4], 1, .little);
+    raw[4] = 1; // one input
+    @memset(raw[5..37], 0); // previous txid
+    std.mem.writeInt(u32, raw[37..41], 0, .little); // previous index
+    raw[41] = 0xff; // varint: u64 follows
+    @memset(raw[42..50], 0xff); // script_len = maxInt(u64)
+
+    try std.testing.expectError(error.EndOfStream, Transaction.parse(allocator, &raw));
 }
 
 test "transaction parse rejects truncated and trailing legacy bytes" {

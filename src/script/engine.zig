@@ -843,7 +843,7 @@ fn executeIntoState(
 }
 
 fn readPushLength(comptime Int: type, bytes: []const u8, cursor: *usize) Error!usize {
-    if (bytes.len < cursor.* + @sizeOf(Int)) return error.InvalidPushData;
+    if (@sizeOf(Int) > bytes.len - cursor.*) return error.InvalidPushData;
     const value = std.mem.readInt(Int, bytes[cursor.*..][0..@sizeOf(Int)], .little);
     cursor.* += @sizeOf(Int);
     return std.math.cast(usize, value) orelse error.Overflow;
@@ -865,7 +865,7 @@ fn handlePushData(
     push_opcode: u8,
 ) Error!void {
     if (len > ctx.flags.max_script_element_size) return error.ElementTooBig;
-    if (script.bytes.len < cursor.* + len) return error.InvalidPushData;
+    if (len > script.bytes.len - cursor.*) return error.InvalidPushData;
 
     if (shouldExecute(state)) {
         const data = script.bytes[cursor.* .. cursor.* + len];
@@ -1227,11 +1227,13 @@ fn verifyCheckmultisig(
 
     const pubkeys = try ctx.allocator.alloc([]u8, key_count);
     defer ctx.allocator.free(pubkeys);
+    var pubkeys_loaded: usize = 0;
+    defer {
+        for (pubkeys[0..pubkeys_loaded]) |item| ctx.allocator.free(item);
+    }
     for (pubkeys) |*slot| {
         slot.* = try popOwned(state);
-    }
-    defer {
-        for (pubkeys) |item| ctx.allocator.free(item);
+        pubkeys_loaded += 1;
     }
 
     const signature_count = try popIndex(ctx, state);
@@ -1239,11 +1241,13 @@ fn verifyCheckmultisig(
 
     const signatures = try ctx.allocator.alloc([]u8, signature_count);
     defer ctx.allocator.free(signatures);
+    var signatures_loaded: usize = 0;
+    defer {
+        for (signatures[0..signatures_loaded]) |item| ctx.allocator.free(item);
+    }
     for (signatures) |*slot| {
         slot.* = try popOwned(state);
-    }
-    defer {
-        for (signatures) |item| ctx.allocator.free(item);
+        signatures_loaded += 1;
     }
 
     const dummy = try popOwned(state);
@@ -1518,7 +1522,7 @@ fn stripCodeSeparatorsAlloc(allocator: std.mem.Allocator, script_bytes: []const 
         cursor += 1;
 
         if (byte >= 0x01 and byte <= 0x4b) {
-            if (script_bytes.len < cursor + byte) return error.InvalidPushData;
+            if (byte > script_bytes.len - cursor) return error.InvalidPushData;
             try out.append(allocator, byte);
             try out.appendSlice(allocator, script_bytes[cursor .. cursor + byte]);
             cursor += byte;
@@ -1611,7 +1615,7 @@ fn findAndDeletePushData(
         cursor += 1;
 
         if (byte >= 0x01 and byte <= 0x4b) {
-            if (script_bytes.len < cursor + byte) return error.InvalidPushData;
+            if (byte > script_bytes.len - cursor) return error.InvalidPushData;
             cursor += byte;
         } else if (byte == @intFromEnum(opcode.Opcode.OP_PUSHDATA1)) {
             const len = try readPushLength(u8, script_bytes, &cursor);
@@ -2416,6 +2420,8 @@ test "engine stack opcodes fail at the exact underflow boundary" {
         .{ .name = "rot requires three items", .initial = &.{ a, b }, .ops = &.{.OP_ROT}, .expected_err = error.StackUnderflow },
         .{ .name = "swap requires two items", .initial = &.{a}, .ops = &.{.OP_SWAP}, .expected_err = error.StackUnderflow },
         .{ .name = "tuck requires two items", .initial = &.{a}, .ops = &.{.OP_TUCK}, .expected_err = error.StackUnderflow },
+        .{ .name = "checkmultisig underflows loading pubkeys", .initial = &.{}, .ops = &.{ .OP_1, .OP_2, .OP_CHECKMULTISIG }, .expected_err = error.StackUnderflow },
+        .{ .name = "checkmultisig underflows loading signatures", .initial = &.{}, .ops = &.{ .OP_1, .OP_2, .OP_1, .OP_1, .OP_2, .OP_CHECKMULTISIG }, .expected_err = error.StackUnderflow },
     };
 
     for (cases) |case| {

@@ -10,7 +10,7 @@ pub fn cat(allocator: std.mem.Allocator, left: []const u8, right: []const u8) ![
 
 pub fn substr(allocator: std.mem.Allocator, bytes: []const u8, start: usize, len: usize) ![]u8 {
     if (start >= bytes.len) return allocator.alloc(u8, 0);
-    const end = @min(start + len, bytes.len);
+    const end = start + @min(len, bytes.len - start);
     return allocator.dupe(u8, bytes[start..end]);
 }
 
@@ -23,7 +23,7 @@ pub fn findStateSeparatorOpReturnOffset(script: []const u8) error{InvalidPushDat
         if (opcode == 0x6a) return cursor - 1;
 
         if (opcode >= 0x01 and opcode <= 0x4b) {
-            if (script.len < cursor + opcode) return error.InvalidPushData;
+            if (opcode > script.len - cursor) return error.InvalidPushData;
             cursor += opcode;
             continue;
         }
@@ -32,25 +32,25 @@ pub fn findStateSeparatorOpReturnOffset(script: []const u8) error{InvalidPushDat
             if (cursor >= script.len) return error.InvalidPushData;
             const len = script[cursor];
             cursor += 1;
-            if (script.len < cursor + len) return error.InvalidPushData;
+            if (len > script.len - cursor) return error.InvalidPushData;
             cursor += len;
             continue;
         }
 
         if (opcode == 0x4d) {
-            if (script.len < cursor + 2) return error.InvalidPushData;
+            if (2 > script.len - cursor) return error.InvalidPushData;
             const len = std.mem.readInt(u16, script[cursor..][0..2], .little);
             cursor += 2;
-            if (script.len < cursor + len) return error.InvalidPushData;
+            if (len > script.len - cursor) return error.InvalidPushData;
             cursor += len;
             continue;
         }
 
         if (opcode == 0x4e) {
-            if (script.len < cursor + 4) return error.InvalidPushData;
+            if (4 > script.len - cursor) return error.InvalidPushData;
             const len = std.mem.readInt(u32, script[cursor..][0..4], .little);
             cursor += 4;
-            if (script.len < cursor + len) return error.InvalidPushData;
+            if (len > script.len - cursor) return error.InvalidPushData;
             cursor += len;
             continue;
         }

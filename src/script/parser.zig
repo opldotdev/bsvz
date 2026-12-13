@@ -43,7 +43,7 @@ pub const ScriptIterator = struct {
 
         if (opcode_byte >= 0x01 and opcode_byte <= 0x4b) {
             const len: usize = opcode_byte;
-            if (self.bytes.len < self.cursor + len) return error.InvalidPushData;
+            if (len > self.bytes.len - self.cursor) return error.InvalidPushData;
             const data = self.bytes[self.cursor .. self.cursor + len];
             self.cursor += len;
             return .{ .push_data = .{ .data = data, .encoding = .direct } };
@@ -53,28 +53,28 @@ pub const ScriptIterator = struct {
             if (self.cursor >= self.bytes.len) return error.InvalidPushData;
             const len = self.bytes[self.cursor];
             self.cursor += 1;
-            if (self.bytes.len < self.cursor + len) return error.InvalidPushData;
+            if (len > self.bytes.len - self.cursor) return error.InvalidPushData;
             const data = self.bytes[self.cursor .. self.cursor + len];
             self.cursor += len;
             return .{ .push_data = .{ .data = data, .encoding = .OP_PUSHDATA1 } };
         }
 
         if (opcode_byte == @intFromEnum(Opcode.OP_PUSHDATA2)) {
-            if (self.bytes.len < self.cursor + 2) return error.InvalidPushData;
+            if (2 > self.bytes.len - self.cursor) return error.InvalidPushData;
             const len = std.mem.readInt(u16, self.bytes[self.cursor..][0..2], .little);
             self.cursor += 2;
-            if (self.bytes.len < self.cursor + len) return error.InvalidPushData;
+            if (len > self.bytes.len - self.cursor) return error.InvalidPushData;
             const data = self.bytes[self.cursor .. self.cursor + len];
             self.cursor += len;
             return .{ .push_data = .{ .data = data, .encoding = .OP_PUSHDATA2 } };
         }
 
         if (opcode_byte == @intFromEnum(Opcode.OP_PUSHDATA4)) {
-            if (self.bytes.len < self.cursor + 4) return error.InvalidPushData;
+            if (4 > self.bytes.len - self.cursor) return error.InvalidPushData;
             const len32 = std.mem.readInt(u32, self.bytes[self.cursor..][0..4], .little);
             const len = std.math.cast(usize, len32) orelse return error.Overflow;
             self.cursor += 4;
-            if (self.bytes.len < self.cursor + len) return error.InvalidPushData;
+            if (len > self.bytes.len - self.cursor) return error.InvalidPushData;
             const data = self.bytes[self.cursor .. self.cursor + len];
             self.cursor += len;
             return .{ .push_data = .{ .data = data, .encoding = .OP_PUSHDATA4 } };

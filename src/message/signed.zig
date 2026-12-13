@@ -106,6 +106,7 @@ pub fn verify(message: []const u8, sig: []const u8, recipient: ?ec.PrivateKey) V
         const rec = recipient orelse return error.RecipientRequired;
         const verifier_first = sig[counter];
         counter += 1;
+        if (sig.len - counter < 32) return error.InvalidEncoding;
         const verifier_rest = sig[counter .. counter + 32];
         counter += 32;
         var verifier_comp: [33]u8 = undefined;
@@ -118,6 +119,7 @@ pub fn verify(message: []const u8, sig: []const u8, recipient: ?ec.PrivateKey) V
         break :blk rec;
     };
 
+    if (sig.len - counter < 32) return error.InvalidEncoding;
     const key_id = sig[counter .. counter + 32];
     counter += 32;
     const der_slice = sig[counter..];
@@ -163,6 +165,22 @@ test "BRC-77 sign/verify anyone" {
     defer allocator.free(sig);
 
     try std.testing.expect(try verify(&msg, sig, null));
+}
+
+test "BRC-77 verify rejects truncated recipient signatures" {
+    const allocator = std.testing.allocator;
+    const sender = try ec.PrivateKey.fromBytes(@as([32]u8, @splat(15)));
+    const recipient = try ec.PrivateKey.fromBytes(@as([32]u8, @splat(21)));
+    const recipient_pub = try recipient.publicKey();
+    const msg = [_]u8{ 1, 2, 4, 8, 16, 32 };
+
+    const sig = try signAlloc(allocator, &msg, sender, recipient_pub);
+    defer allocator.free(sig);
+
+    // Cut inside the verifier pubkey / key id region: must be a clean error.
+    for ([_]usize{ 78, 90, 101 }) |cut| {
+        try std.testing.expectError(error.InvalidEncoding, verify(&msg, sig[0..cut], recipient));
+    }
 }
 
 test "BRC-77 version mismatch" {

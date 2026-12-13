@@ -70,7 +70,7 @@ pub const Output = struct {
         const script_len_varint = try primitives.varint.VarInt.parse(bytes_[cursor..]);
         cursor += script_len_varint.len;
         const script_len = std.math.cast(usize, script_len_varint.value) orelse return error.Overflow;
-        if (bytes_.len < cursor + script_len) return error.EndOfStream;
+        if (cursor > bytes_.len or script_len > bytes_.len - cursor) return error.EndOfStream;
 
         return .{
             .output = .{

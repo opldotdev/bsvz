@@ -24,22 +24,29 @@ pub const MerklePath = struct {
         data: []const u8,
         cursor: *usize,
     ) !MerklePath {
+        if (cursor.* > data.len) return error.EndOfStream;
         const index = try primitives.varint.VarInt.parse(data[cursor.*..]);
         cursor.* += index.len;
         const block_height = std.math.cast(u32, index.value) orelse return error.Overflow;
 
-        if (data.len < cursor.* + 1) return error.EndOfStream;
+        if (1 > data.len - cursor.*) return error.EndOfStream;
         const tree_height = data[cursor.*];
         cursor.* += 1;
 
         var levels = try allocator.alloc([]PathElement, tree_height);
-        errdefer allocator.free(levels);
+        var levels_parsed: usize = 0;
+        errdefer {
+            for (levels[0..levels_parsed]) |parsed_level| allocator.free(parsed_level);
+            allocator.free(levels);
+        }
 
         var level: usize = 0;
         while (level < tree_height) : (level += 1) {
             const count = try primitives.varint.VarInt.parse(data[cursor.*..]);
             cursor.* += count.len;
             const leaf_count = std.math.cast(usize, count.value) orelse return error.Overflow;
+            // Each leaf consumes at least one offset varint byte plus one flags byte.
+            if (leaf_count > (data.len - cursor.*) / 2) return error.EndOfStream;
             var leaves = try allocator.alloc(PathElement, leaf_count);
             errdefer allocator.free(leaves);
 
@@ -48,7 +55,7 @@ pub const MerklePath = struct {
                 const offset_var = try primitives.varint.VarInt.parse(data[cursor.*..]);
                 cursor.* += offset_var.len;
                 const offset = offset_var.value;
-                if (data.len < cursor.* + 1) return error.EndOfStream;
+                if (1 > data.len - cursor.*) return error.EndOfStream;
                 const flags = data[cursor.*];
                 cursor.* += 1;
 
@@ -56,7 +63,7 @@ pub const MerklePath = struct {
                 const txid_flag = (flags & 2) != 0;
                 var hash: ?crypto.Hash256 = null;
                 if (!dup) {
-                    if (data.len < cursor.* + 32) return error.EndOfStream;
+                    if (32 > data.len - cursor.*) return error.EndOfStream;
                     var h: [32]u8 = undefined;
                     @memcpy(&h, data[cursor.* .. cursor.* + 32]);
                     hash = .{ .bytes = h };
@@ -78,6 +85,7 @@ pub const MerklePath = struct {
             }.lessThan);
 
             levels[level] = leaves;
+            levels_parsed += 1;
         }
 
         return .{
@@ -87,6 +95,7 @@ pub const MerklePath = struct {
     }
 
     pub fn bytes(self: *const MerklePath, allocator: std.mem.Allocator) ![]u8 {
+        if (self.path.len > std.math.maxInt(u8)) return error.InvalidEncoding;
         var out = std.ArrayList(u8).initCapacity(allocator, 64) catch return error.OutOfMemory;
         defer out.deinit(allocator);
 
@@ -146,6 +155,9 @@ pub const MerklePath = struct {
 
     pub fn computeRoot(self: *const MerklePath, allocator: std.mem.Allocator, txid: ?crypto.Hash256) !crypto.Hash256 {
         if (self.path.len == 0) return error.InvalidEncoding;
+        // A BUMP deeper than 64 levels cannot describe a valid 32-bit block
+        // height tree, and the `index >> height` shift requires height < 64.
+        if (self.path.len > max_path_height) return error.InvalidEncoding;
         var target = txid;
         if (target == null) {
             for (self.path[0]) |leaf| {
@@ -184,10 +196,14 @@ pub const MerklePath = struct {
         var working = leaf.hash orelse return error.InvalidEncoding;
         const index = leaf.offset;
 
+        var memo = std.AutoHashMap(u128, ?PathElement).init(allocator);
+        defer memo.deinit();
+        var budget: usize = max_offset_lookups;
+
         var height: usize = 0;
         while (height < self.path.len) : (height += 1) {
             const offset = (index >> @intCast(height)) ^ 1;
-            const sibling = getOffsetLeaf(indexed.items, height, offset) orelse return error.InvalidEncoding;
+            const sibling = getOffsetLeaf(indexed.items, height, offset, &memo, &budget) orelse return error.InvalidEncoding;
             if (sibling.duplicate) |dup| {
                 if (dup) {
                     working = MerkleTreeParent(working, working);
@@ -335,24 +351,44 @@ fn getOffsetLeaf(
     levels: []std.AutoHashMap(u64, PathElement),
     layer: usize,
     offset: u64,
+    memo: *std.AutoHashMap(u128, ?PathElement),
+    budget: *usize,
 ) ?PathElement {
-    if (levels[layer].get(offset)) |leaf| return leaf;
-    if (layer == 0) return null;
-    const left = getOffsetLeaf(levels, layer - 1, offset * 2);
-    const right = getOffsetLeaf(levels, layer - 1, offset * 2 + 1);
-    if (left == null or right == null) return null;
-    const l = left.?;
-    const r = right.?;
-    var out = PathElement{ .offset = offset };
-    if (r.duplicate) |dup| {
-        if (dup) {
-            out.hash = MerkleTreeParent(l.hash.?, l.hash.?);
-            return out;
+    if (budget.* == 0) return null;
+    budget.* -= 1;
+
+    const key = (@as(u128, layer) << 64) | @as(u128, offset);
+    if (memo.get(key)) |cached| return cached;
+
+    const result: ?PathElement = blk: {
+        if (levels[layer].get(offset)) |leaf| break :blk leaf;
+        if (layer == 0) break :blk null;
+        const child_base = std.math.mul(u64, offset, 2) catch break :blk null;
+        const left = getOffsetLeaf(levels, layer - 1, child_base, memo, budget);
+        const right = getOffsetLeaf(levels, layer - 1, child_base + 1, memo, budget);
+        if (left == null or right == null) break :blk null;
+        const l = left.?;
+        const r = right.?;
+        var out = PathElement{ .offset = offset };
+        if (r.duplicate) |dup| {
+            if (dup) {
+                const l_hash = l.hash orelse break :blk null;
+                out.hash = MerkleTreeParent(l_hash, l_hash);
+                break :blk out;
+            }
         }
-    }
-    out.hash = MerkleTreeParent(l.hash.?, r.hash.?);
-    return out;
+        const l_hash = l.hash orelse break :blk null;
+        const r_hash = r.hash orelse break :blk null;
+        out.hash = MerkleTreeParent(l_hash, r_hash);
+        break :blk out;
+    };
+
+    memo.put(key, result) catch return null;
+    return result;
 }
+
+const max_path_height: usize = 64;
+const max_offset_lookups: usize = 100_000;
 
 const go_brc74_hex =
     "fe8a6a0c000c04fde80b0011774f01d26412f0d16ea3f0447be0b5ebec67b0782e321a7a01cbdf7f734e30fde90b02004e53753e3fe4667073063a17987292cfdea278824e9888e52180581d7188d8fdea0b025e441996fc53f0191d649e68a200e752fb5f39e0d5617083408fa179ddc5c998fdeb0b0102fdf405000671394f72237d08a4277f4435e5b6edf7adc272f25effef27cdfe805ce71a81fdf50500262bccabec6c4af3ed00cc7a7414edea9c5efa92fb8623dd6160a001450a528201fdfb020101fd7c010093b3efca9b77ddec914f8effac691ecb54e2c81d0ab81cbc4c4b93befe418e8501bf01015e005881826eb6973c54003a02118fe270f03d46d02681c8bc71cd44c613e86302f8012e00e07a2bb8bb75e5accff266022e1e5e6e7b4d6d943a04faadcf2ab4a22f796ff30116008120cafa17309c0bb0e0ffce835286b3a2dcae48e4497ae2d2b7ced4f051507d010a00502e59ac92f46543c23006bff855d96f5e648043f0fb87a7a5949e6a9bebae430104001ccd9f8f64f4d0489b30cc815351cf425e0e78ad79a589350e4341ac165dbe45010301010000af8764ce7e1cc132ab5ed2229a005c87201c9a5ee15c0f91dd53eff31ab30cd4";
@@ -437,4 +473,35 @@ test "merkle path matches go-sdk BRC74 vector" {
         .expected_root = expected_root,
         .expected_height = 813706,
     }));
+}
+
+test "merkle path computeRoot bounds work on adversarial sparse BUMP" {
+    const allocator = std.testing.allocator;
+    const txid = crypto.Hash256{ .bytes = @as([32]u8, @splat(0x11)) };
+    const sibling = crypto.Hash256{ .bytes = @as([32]u8, @splat(0x33)) };
+
+    const depth: usize = 30;
+    const levels = try allocator.alloc([]PathElement, depth + 1);
+    defer {
+        for (levels) |level| allocator.free(level);
+        allocator.free(levels);
+    }
+    for (levels, 0..) |*level, i| {
+        if (i == depth) {
+            // The sibling needed at the top level is absent; deriving it
+            // would expand exponentially if unbounded.
+            level.* = try allocator.alloc(PathElement, 1);
+            level.*[0] = .{ .offset = 1 << 40, .hash = .{ .bytes = @as([32]u8, @splat(0x22)) } };
+        } else if (i == 0) {
+            level.* = try allocator.alloc(PathElement, 2);
+            level.*[0] = .{ .offset = 0, .hash = txid, .txid = true };
+            level.*[1] = .{ .offset = 1, .hash = sibling };
+        } else {
+            level.* = try allocator.alloc(PathElement, 1);
+            level.*[0] = .{ .offset = 1, .hash = sibling };
+        }
+    }
+
+    var path = MerklePath{ .block_height = 1, .path = levels };
+    try std.testing.expectError(error.InvalidEncoding, path.computeRoot(allocator, txid));
 }

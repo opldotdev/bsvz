@@ -36,10 +36,13 @@ pub const Preimage = struct {
 
         const script_len = try primitives.varint.VarInt.parse(raw[cursor..]);
         cursor += script_len.len;
-        if (raw.len < cursor + script_len.value + 8 + 4 + 32 + 4 + 4) return error.EndOfStream;
+        const script_len_usize = std.math.cast(usize, script_len.value) orelse return error.EndOfStream;
+        const fixed_tail: usize = 8 + 4 + 32 + 4 + 4;
+        if (cursor > raw.len or script_len_usize > raw.len - cursor or
+            fixed_tail > raw.len - cursor - script_len_usize) return error.EndOfStream;
 
-        const script_code = Script.init(raw[cursor .. cursor + script_len.value]);
-        cursor += script_len.value;
+        const script_code = Script.init(raw[cursor .. cursor + script_len_usize]);
+        cursor += script_len_usize;
 
         const satoshis = std.mem.readInt(i64, raw[cursor..][0..8], .little);
         cursor += 8;

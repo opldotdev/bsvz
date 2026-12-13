@@ -42,29 +42,29 @@ fn readOp(script: []const u8, pos: *usize) ?struct { op: u8, data: []const u8 } 
     if (pos.* >= script.len) return null;
     switch (script[pos.*]) {
         @intFromEnum(Opcode.OP_PUSHDATA1) => {
-            if (script.len < pos.* + 2) return null;
+            if (2 > script.len - pos.*) return null;
             const l: usize = script[pos.* + 1];
             pos.* += 2;
-            if (script.len < pos.* + l) return null;
+            if (l > script.len - pos.*) return null;
             const data = script[pos.*..][0..l];
             pos.* += l;
             return .{ .op = @intFromEnum(Opcode.OP_PUSHDATA1), .data = data };
         },
         @intFromEnum(Opcode.OP_PUSHDATA2) => {
-            if (script.len < pos.* + 3) return null;
+            if (3 > script.len - pos.*) return null;
             const l = std.mem.readInt(u16, script[pos.* + 1 ..][0..2], .little);
             pos.* += 3;
-            if (script.len < pos.* + l) return null;
+            if (l > script.len - pos.*) return null;
             const data = script[pos.*..][0..l];
             pos.* += l;
             return .{ .op = @intFromEnum(Opcode.OP_PUSHDATA2), .data = data };
         },
         @intFromEnum(Opcode.OP_PUSHDATA4) => {
-            if (script.len < pos.* + 5) return null;
+            if (5 > script.len - pos.*) return null;
             const l32 = std.mem.readInt(u32, script[pos.* + 1 ..][0..4], .little);
             const l: usize = std.math.cast(usize, l32) orelse return null;
             pos.* += 5;
-            if (script.len < pos.* + l) return null;
+            if (l > script.len - pos.*) return null;
             const data = script[pos.*..][0..l];
             pos.* += l;
             return .{ .op = @intFromEnum(Opcode.OP_PUSHDATA4), .data = data };
@@ -73,7 +73,7 @@ fn readOp(script: []const u8, pos: *usize) ?struct { op: u8, data: []const u8 } 
             if (script[pos.*] >= 0x01 and script[pos.*] < @intFromEnum(Opcode.OP_PUSHDATA1)) {
                 const l: usize = script[pos.*];
                 pos.* += 1;
-                if (script.len < pos.* + l) return null;
+                if (l > script.len - pos.*) return null;
                 const data = script[pos.*..][0..l];
                 pos.* += l;
                 return .{ .op = @intCast(l), .data = data };

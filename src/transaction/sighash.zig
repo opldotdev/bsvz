@@ -285,6 +285,9 @@ fn digestLegacy(
     scope: u32,
 ) !crypto.Hash256 {
     const base_type = SigHashType.baseType(scope);
+    if (base_type == SigHashType.single and input_index >= tx.outputs.len) {
+        return .{ .bytes = legacySingleBugBytes() };
+    }
     var state = std.crypto.hash.sha2.Sha256.init(.{});
     var int_buf_4: [4]u8 = undefined;
     var varint_buf: [9]u8 = undefined;
@@ -427,7 +430,7 @@ fn stripCodeSeparators(allocator: std.mem.Allocator, script_bytes: []const u8) !
         cursor += 1;
 
         if (byte >= 0x01 and byte <= 0x4b) {
-            if (script_bytes.len < cursor + byte) return error.EndOfStream;
+            if (byte > script_bytes.len - cursor) return error.EndOfStream;
             try out.append(allocator, byte);
             try out.appendSlice(allocator, script_bytes[cursor .. cursor + byte]);
             cursor += byte;
@@ -435,9 +438,9 @@ fn stripCodeSeparators(allocator: std.mem.Allocator, script_bytes: []const u8) !
         }
 
         if (byte == @intFromEnum(@import("../script/opcode.zig").Opcode.OP_PUSHDATA1)) {
-            if (script_bytes.len < cursor + 1) return error.EndOfStream;
+            if (1 > script_bytes.len - cursor) return error.EndOfStream;
             const len = script_bytes[cursor];
-            if (script_bytes.len < cursor + 1 + len) return error.EndOfStream;
+            if (len > script_bytes.len - cursor - 1) return error.EndOfStream;
             try out.append(allocator, byte);
             try out.append(allocator, script_bytes[cursor]);
             try out.appendSlice(allocator, script_bytes[cursor + 1 .. cursor + 1 + len]);
@@ -446,9 +449,9 @@ fn stripCodeSeparators(allocator: std.mem.Allocator, script_bytes: []const u8) !
         }
 
         if (byte == @intFromEnum(@import("../script/opcode.zig").Opcode.OP_PUSHDATA2)) {
-            if (script_bytes.len < cursor + 2) return error.EndOfStream;
+            if (2 > script_bytes.len - cursor) return error.EndOfStream;
             const len = std.mem.readInt(u16, script_bytes[cursor..][0..2], .little);
-            if (script_bytes.len < cursor + 2 + len) return error.EndOfStream;
+            if (len > script_bytes.len - cursor - 2) return error.EndOfStream;
             try out.append(allocator, byte);
             try out.appendSlice(allocator, script_bytes[cursor..][0..2]);
             try out.appendSlice(allocator, script_bytes[cursor + 2 .. cursor + 2 + len]);
@@ -457,9 +460,9 @@ fn stripCodeSeparators(allocator: std.mem.Allocator, script_bytes: []const u8) !
         }
 
         if (byte == @intFromEnum(@import("../script/opcode.zig").Opcode.OP_PUSHDATA4)) {
-            if (script_bytes.len < cursor + 4) return error.EndOfStream;
+            if (4 > script_bytes.len - cursor) return error.EndOfStream;
             const len = std.mem.readInt(u32, script_bytes[cursor..][0..4], .little);
-            if (script_bytes.len < cursor + 4 + len) return error.EndOfStream;
+            if (len > script_bytes.len - cursor - 4) return error.EndOfStream;
             try out.append(allocator, byte);
             try out.appendSlice(allocator, script_bytes[cursor..][0..4]);
             try out.appendSlice(allocator, script_bytes[cursor + 4 .. cursor + 4 + len]);
@@ -692,6 +695,13 @@ test "legacy sighash returns the consensus single out-of-range sentinel" {
 
     try std.testing.expectEqualSlices(u8, &expected, preimage);
     try std.testing.expectEqualSlices(u8, &expected, &actual.bytes);
+
+    // FORKID | CHRONICLE also uses the legacy preimage format, so the
+    // out-of-range SINGLE sentinel must apply there too instead of indexing
+    // tx.outputs out of bounds.
+    const chronicle_scope = SigHashType.forkid | SigHashType.chronicle | SigHashType.single;
+    const chronicle_digest = try digest(allocator, &tx, 1, subscript, 0, chronicle_scope);
+    try std.testing.expectEqualSlices(u8, &expected, &chronicle_digest.bytes);
 }
 
 test "legacy sighash strips OP_CODESEPARATOR from the subscript" {

@@ -109,10 +109,17 @@ pub const Beef = struct {
         var cloned = Beef.init(allocator);
         errdefer cloned.deinit();
 
-        cloned.bumps = try allocator.alloc(MerklePath, self.bumps.len);
-        for (self.bumps, 0..) |bump, idx| {
-            cloned.bumps[idx] = try bump.clone(allocator);
+        const bumps = try allocator.alloc(MerklePath, self.bumps.len);
+        var cloned_bumps: usize = 0;
+        errdefer {
+            for (bumps[0..cloned_bumps]) |*bump| bump.deinit(allocator);
+            allocator.free(bumps);
         }
+        for (self.bumps, 0..) |bump, idx| {
+            bumps[idx] = try bump.clone(allocator);
+            cloned_bumps += 1;
+        }
+        cloned.bumps = bumps;
 
         var it = self.transactions.iterator();
         while (it.next()) |entry| {
@@ -451,10 +458,18 @@ pub fn newBeefFromHex(allocator: std.mem.Allocator, hex_text: []const u8) !Beef 
 }
 
 pub fn newBeefFromBytes(allocator: std.mem.Allocator, bytes: []const u8) !Beef {
+    return newBeefFromBytesDepth(allocator, bytes, 0);
+}
+
+/// Maximum nesting of atomic BEEF prefixes; each prefix wraps another BEEF.
+const max_atomic_nesting: usize = 32;
+
+fn newBeefFromBytesDepth(allocator: std.mem.Allocator, bytes: []const u8, depth: usize) !Beef {
+    if (depth > max_atomic_nesting) return error.InvalidEncoding;
     if (bytes.len < 4) return error.InvalidEncoding;
     if (try readU32LE(bytes, 0) == ATOMIC_BEEF) {
         if (bytes.len < 36) return error.InvalidEncoding;
-        return newBeefFromBytes(allocator, bytes[36..]);
+        return newBeefFromBytesDepth(allocator, bytes[36..], depth + 1);
     }
 
     var cursor: usize = 0;
@@ -505,7 +520,8 @@ pub fn newTransactionFromBeef(allocator: std.mem.Allocator, bytes: []const u8) !
     var i: usize = 0;
     while (i < count) : (i += 1) {
         var tx = try txmod.Transaction.parseFromCursor(allocator, bytes, &cursor);
-        if (bytes.len < cursor + 1) return error.EndOfStream;
+        errdefer tx.deinit(allocator);
+        if (cursor >= bytes.len) return error.EndOfStream;
 
         const has_bump = bytes[cursor];
         cursor += 1;
@@ -520,7 +536,6 @@ pub fn newTransactionFromBeef(allocator: std.mem.Allocator, bytes: []const u8) !
         last_tx = tx;
     }
     if (cursor != bytes.len) {
-        if (last_tx) |tx| tx.deinit(allocator);
         return error.InvalidEncoding;
     }
 
@@ -672,10 +687,17 @@ fn readVersion(bytes: []const u8, cursor: *usize) !u32 {
 
 fn readBUMPs(allocator: std.mem.Allocator, bytes: []const u8, cursor: *usize) ![]MerklePath {
     const count = try readVarInt(bytes, cursor);
+    // Each BUMP needs at least a block-height varint and a tree-height byte.
+    if (cursor.* > bytes.len or count > (bytes.len - cursor.*) / 2) return error.EndOfStream;
     const bumps = try allocator.alloc(MerklePath, count);
-    errdefer allocator.free(bumps);
+    var parsed: usize = 0;
+    errdefer {
+        for (bumps[0..parsed]) |*bump| bump.deinit(allocator);
+        allocator.free(bumps);
+    }
     for (0..count) |i| {
         bumps[i] = try MerklePath.parseFromCursor(allocator, bytes, cursor);
+        parsed += 1;
     }
     return bumps;
 }
@@ -875,7 +897,7 @@ fn txAppearsInBump(bump: *const MerklePath, txid: primitives.chainhash.Hash) boo
 }
 
 fn readU32LE(bytes: []const u8, offset: usize) !u32 {
-    if (bytes.len < offset + 4) return error.EndOfStream;
+    if (offset > bytes.len or 4 > bytes.len - offset) return error.EndOfStream;
     const ptr = @as(*const [4]u8, @ptrCast(bytes[offset .. offset + 4].ptr));
     return std.mem.readInt(u32, ptr, .little);
 }
@@ -1452,6 +1474,26 @@ test "parseBeef returns the last transaction for legacy BEEF v1" {
     const parsed_tx = parsed.tx.?;
     try std.testing.expectEqual(child_txid, try txidFor(allocator, &parsed_tx));
     try std.testing.expect(parsed.beef.findTransaction(child_txid) != null);
+
+    // Trailing bytes after a valid V1 list must be rejected without double
+    // freeing the last transaction on the error path.
+    try bytes.append(allocator, 0xaa);
+    try std.testing.expectError(error.InvalidEncoding, newTransactionFromBeef(allocator, bytes.items));
+}
+
+test "newBeefFromBytes rejects deeply nested atomic prefixes" {
+    const allocator = std.testing.allocator;
+
+    var bytes: std.ArrayList(u8) = .empty;
+    defer bytes.deinit(allocator);
+    var buf4: [4]u8 = undefined;
+    std.mem.writeInt(u32, &buf4, ATOMIC_BEEF, .little);
+    for (0..max_atomic_nesting + 2) |_| {
+        try bytes.appendSlice(allocator, &buf4);
+        try bytes.appendSlice(allocator, &(@as([32]u8, @splat(0))));
+    }
+
+    try std.testing.expectError(error.InvalidEncoding, newBeefFromBytes(allocator, bytes.items));
 }
 
 test "newBeefFromBytes rejects duplicate transaction entries" {
