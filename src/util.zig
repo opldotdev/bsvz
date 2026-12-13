@@ -3,17 +3,32 @@
 const std = @import("std");
 const builtin = @import("builtin");
 
+pub const RandomError = error{RandomFailed};
+
 /// Fill `buf` with cryptographically secure random bytes.
-pub fn randomBytes(buf: []u8) void {
+///
+/// Returns `error.RandomFailed` when the OS CSPRNG cannot be read; callers
+/// must not continue with a partially filled buffer.
+pub fn randomBytes(buf: []u8) RandomError!void {
+    if (buf.len == 0) return;
     if (builtin.os.tag == .linux) {
         var filled: usize = 0;
         while (filled < buf.len) {
-            filled += std.os.linux.getrandom(buf[filled..].ptr, buf.len - filled, 0);
+            const rc = std.os.linux.getrandom(buf[filled..].ptr, buf.len - filled, 0);
+            switch (std.os.linux.errno(rc)) {
+                .SUCCESS => filled += rc,
+                .INTR => continue,
+                else => return error.RandomFailed,
+            }
         }
+    } else if (builtin.os.tag == .windows) {
+        if (ProcessPrng(buf.ptr, buf.len) == 0) return error.RandomFailed;
     } else {
         arc4random_buf(buf.ptr, buf.len);
     }
 }
+
+extern "bcryptprimitives" fn ProcessPrng(pbData: [*]u8, cbData: usize) callconv(.winapi) std.os.windows.BOOL;
 
 extern "c" fn arc4random_buf(buf: [*]u8, nbytes: usize) void;
 
@@ -41,6 +56,12 @@ pub fn nowSecs() u64 {
 
 test "nowSecs is plausible" {
     try std.testing.expect(nowSecs() > 1_700_000_000);
+}
+
+test "randomBytes fills the buffer" {
+    var buf: [64]u8 = @splat(0);
+    try randomBytes(&buf);
+    try std.testing.expect(!std.mem.eql(u8, &buf, &(@as([64]u8, @splat(0)))));
 }
 
 /// Replacement for `std.testing.refAllDeclsRecursive`, removed in Zig 0.16.

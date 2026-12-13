@@ -22,11 +22,21 @@ pub const DRBG = struct {
             .reseed_counter = 1,
         };
         var seed_buf = try std.ArrayList(u8).initCapacity(allocator, entropy.len + nonce.len);
-        defer seed_buf.deinit(allocator);
+        defer {
+            std.crypto.secureZero(u8, seed_buf.items);
+            seed_buf.deinit(allocator);
+        }
         try seed_buf.appendSlice(allocator, entropy);
         try seed_buf.appendSlice(allocator, nonce);
         try drbg.update(seed_buf.items);
         return drbg;
+    }
+
+    /// Wipe the secret state. The value must not be used afterwards.
+    pub fn deinit(self: *DRBG) void {
+        std.crypto.secureZero(u8, &self.k);
+        std.crypto.secureZero(u8, &self.v);
+        self.reseed_counter = 0;
     }
 
     pub fn generate(self: *DRBG, allocator: std.mem.Allocator, length: usize) Error![]u8 {
@@ -58,7 +68,10 @@ pub const DRBG = struct {
         const a = self.allocator;
         const seed_len = if (seed) |s| s.len else 0;
         var buf = try std.ArrayList(u8).initCapacity(a, self.v.len + 1 + seed_len);
-        defer buf.deinit(a);
+        defer {
+            std.crypto.secureZero(u8, buf.items);
+            buf.deinit(a);
+        }
         try buf.appendSlice(a, self.v[0..]);
         try buf.append(a, 0x00);
         if (seed) |s| try buf.appendSlice(a, s);

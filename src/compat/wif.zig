@@ -15,6 +15,7 @@ pub const Wif = struct {
     pub fn encode(self: Wif, allocator: std.mem.Allocator) ![]u8 {
         const payload_len: usize = if (self.compressed) 34 else 33;
         var payload: [34]u8 = undefined;
+        defer std.crypto.secureZero(u8, &payload);
         payload[0] = self.network.wifPrefix();
         payload[1..33].* = self.private_key.toBytes();
         if (self.compressed) payload[33] = 0x01;

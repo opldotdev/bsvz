@@ -60,7 +60,7 @@ pub fn encryptAlloc(
     recipient: ec.PublicKey,
 ) ![]u8 {
     var key_id: [32]u8 = undefined;
-    util.randomBytes(&key_id);
+    try util.randomBytes(&key_id);
     return encryptAllocWithKeyId(allocator, message, sender, recipient, key_id);
 }
 

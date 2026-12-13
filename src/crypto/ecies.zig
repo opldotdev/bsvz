@@ -10,6 +10,7 @@ pub const Error = error{
     MacMismatch,
     InvalidKey,
     KeyGenFailed,
+    RandomFailed,
 } || secp.Error || aescbc.Error || std.mem.Allocator.Error;
 
 const magic = "BIE1";
@@ -24,7 +25,7 @@ fn hmacEqual32(a: []const u8, b: *const [32]u8) bool {
 fn randomPrivateKey() Error!secp.PrivateKey {
     var buf: [32]u8 = undefined;
     for (0..256) |_| {
-        util.randomBytes(&buf);
+        try util.randomBytes(&buf);
         if (secp.PrivateKey.fromBytes(buf)) |k| return k else |_| {}
     }
     return error.KeyGenFailed;
@@ -61,8 +62,10 @@ pub fn electrumEncryptAlloc(
     no_key: bool,
 ) Error![]u8 {
     const ephemeral = from_priv orelse try randomPrivateKey();
-    const ecdh = try electrumSharedCompressed(to_pub, ephemeral);
-    const key_mat = hash.sha512(&ecdh);
+    var ecdh = try electrumSharedCompressed(to_pub, ephemeral);
+    defer std.crypto.secureZero(u8, &ecdh);
+    var key_mat = hash.sha512(&ecdh);
+    defer std.crypto.secureZero(u8, &key_mat);
     const iv = key_mat[0..16];
     const key_e = key_mat[16..32];
     const key_m = key_mat[32..64];
@@ -96,7 +99,7 @@ pub fn electrumDecryptAlloc(
     if (encrypted.len < 4 + 16 + 32) return error.InvalidCipher;
     if (!std.mem.eql(u8, encrypted[0..4], magic)) return error.InvalidCipher;
 
-    const shared: [33]u8 = blk: {
+    var shared: [33]u8 = blk: {
         if (from_pub) |fp| {
             break :blk try electrumSharedCompressed(fp, to_priv);
         }
@@ -104,18 +107,10 @@ pub fn electrumDecryptAlloc(
         const epk = try secp.PublicKey.fromSec1(encrypted[4..37]);
         break :blk try electrumSharedCompressed(epk, to_priv);
     };
+    defer std.crypto.secureZero(u8, &shared);
 
-    const cipher: []const u8 = blk: {
-        if (from_pub) |_| {
-            if (encrypted.len > 69) {
-                break :blk encrypted[37 .. encrypted.len - 32];
-            }
-            break :blk encrypted[4 .. encrypted.len - 32];
-        }
-        break :blk encrypted[37 .. encrypted.len - 32];
-    };
-
-    const key_mat = hash.sha512(&shared);
+    var key_mat = hash.sha512(&shared);
+    defer std.crypto.secureZero(u8, &key_mat);
     const iv = key_mat[0..16];
     const key_e = key_mat[16..32];
     const key_m = key_mat[32..64];
@@ -123,9 +118,26 @@ pub fn electrumDecryptAlloc(
     const body = encrypted[0 .. encrypted.len - 32];
     const mac = encrypted[encrypted.len - 32 ..];
     const expect = hash.hmacSha256(body, key_m);
-    if (!std.mem.eql(u8, &expect, mac)) return error.MacMismatch;
+    if (!hmacEqual32(mac, &expect)) return error.MacMismatch;
 
-    return try aescbc.aesCbcDecrypt(allocator, cipher, key_e, iv);
+    // The Electrum wire format does not flag whether the 33-byte ephemeral
+    // public key is present. When the caller supplies the shared secret we
+    // try the layout suggested by the length first and fall back to the
+    // other one, so `no_key` payloads of any size decrypt correctly.
+    if (from_pub != null) {
+        const offsets: [2]usize = if (encrypted.len > 69) .{ 37, 4 } else .{ 4, 37 };
+        for (offsets) |offset| {
+            if (encrypted.len < offset + 16 + 32) continue;
+            const plain = aescbc.aesCbcDecrypt(allocator, encrypted[offset .. encrypted.len - 32], key_e, iv) catch |err| switch (err) {
+                error.InvalidPadding => continue,
+                else => return err,
+            };
+            return plain;
+        }
+        return error.InvalidCipher;
+    }
+
+    return try aescbc.aesCbcDecrypt(allocator, encrypted[37 .. encrypted.len - 32], key_e, iv);
 }
 
 /// Bitcore ECIES. `iv` null → zero IV. `from_priv` null → random ephemeral.
@@ -143,7 +155,8 @@ pub fn bitcoreEncryptAlloc(
     const p = try to_pub.toPoint().mul(sender.bytes);
     if (p.isIdentity()) return error.InvalidKey;
     const px = p.xBytes32();
-    const k_ek_m = bitcoreSha512KdfFromX(&px);
+    var k_ek_m = bitcoreSha512KdfFromX(&px);
+    defer std.crypto.secureZero(u8, &k_ek_m);
     const k_e = k_ek_m[0..32];
     const k_m = k_ek_m[32..64];
 
@@ -170,7 +183,8 @@ pub fn bitcoreDecryptAlloc(
     if (p.isIdentity()) return error.InvalidKey;
 
     const px = p.xBytes32();
-    const k_ek_m = bitcoreSha512KdfFromX(&px);
+    var k_ek_m = bitcoreSha512KdfFromX(&px);
+    defer std.crypto.secureZero(u8, &k_ek_m);
     const k_e = k_ek_m[0..32];
     const k_m = k_ek_m[32..64];
 
@@ -243,6 +257,15 @@ test "electrum shared encrypt/decrypt with counterparty pubkey" {
     const plain_nk = try electrumDecryptAlloc(allocator, enc_nk, pk1, counter);
     defer allocator.free(plain_nk);
     try std.testing.expectEqualSlices(u8, "hello world", plain_nk);
+
+    // no_key payload longer than 69 bytes: the ephemeral key is absent even
+    // though the length heuristic would suggest otherwise.
+    const long_msg = "0123456789abcdef0123456789abcdef-long";
+    const enc_nk_long = try electrumEncryptAlloc(allocator, long_msg, counter, pk1, true);
+    defer allocator.free(enc_nk_long);
+    const plain_nk_long = try electrumDecryptAlloc(allocator, enc_nk_long, pk1, counter);
+    defer allocator.free(plain_nk_long);
+    try std.testing.expectEqualSlices(u8, long_msg, plain_nk_long);
 }
 
 test "bitcore self roundtrip (fixed sender key)" {

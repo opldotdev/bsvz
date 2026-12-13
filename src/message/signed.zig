@@ -74,7 +74,7 @@ pub fn signAlloc(
     recipient: ?ec.PublicKey,
 ) ![]u8 {
     var key_id: [32]u8 = undefined;
-    util.randomBytes(&key_id);
+    try util.randomBytes(&key_id);
     return signAllocWithKeyId(allocator, message, signer, recipient, key_id);
 }
 

@@ -12,6 +12,7 @@ pub const Error = error{
     EntropyLengthInvalid,
     InvalidMnemonic,
     ChecksumIncorrect,
+    RandomFailed,
 } || std.mem.Allocator.Error || std_crypto_errors.WeakParametersError || std_crypto_errors.OutputTooLongError;
 
 /// English BIP39 words in index order (comptime).
@@ -53,7 +54,7 @@ pub fn newEntropy(allocator: std.mem.Allocator, bit_size: usize) Error![]u8 {
     try validateEntropyBits(bit_size);
     const n = bit_size / 8;
     const buf = try allocator.alloc(u8, n);
-    util.randomBytes(buf);
+    try util.randomBytes(buf);
     return buf;
 }
 

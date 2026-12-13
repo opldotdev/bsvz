@@ -172,6 +172,7 @@ pub const ExtendedKey = struct {
 
     pub fn toStringAlloc(self: ExtendedKey, allocator: std.mem.Allocator) Error![]u8 {
         var payload: [serialized_payload_len]u8 = undefined;
+        defer std.crypto.secureZero(u8, &payload);
         try self.serializeInto(&payload);
         return base58.encodeCheck(allocator, &payload);
     }

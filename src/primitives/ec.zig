@@ -58,7 +58,7 @@ pub const PrivateKey = struct {
     pub fn generate() !PrivateKey {
         var bytes: [32]u8 = undefined;
         while (true) {
-            util.randomBytes(&bytes);
+            try util.randomBytes(&bytes);
             if (secp256k1.PrivateKey.fromBytes(bytes)) |key| {
                 return .{ .inner = key };
             } else |_| {
@@ -89,7 +89,8 @@ pub const PrivateKey = struct {
     }
 
     pub fn toHex(self: PrivateKey, out: *[64]u8) []const u8 {
-        const bytes = self.inner.toBytes();
+        var bytes = self.inner.toBytes();
+        defer std.crypto.secureZero(u8, &bytes);
         return hex.encodeLower(&bytes, out) catch out[0..0];
     }
 
@@ -140,8 +141,8 @@ pub const PrivateKey = struct {
         points[0] = keyshares.Point.new(0, bytesToU256(self.inner.toBytes()[0..]));
         var i: usize = 1;
         while (i < threshold) : (i += 1) {
-            const x = randomFieldNonZero();
-            const y = randomFieldNonZero();
+            const x = try randomFieldNonZero();
+            const y = try randomFieldNonZero();
             points[i] = keyshares.Point.new(x, y);
         }
         return .{ .points = points, .threshold = threshold };
@@ -158,13 +159,13 @@ pub const PrivateKey = struct {
         }
 
         const poly = try self.toPolynomial(allocator, threshold);
-        errdefer allocator.free(poly.points);
+        defer allocator.free(poly.points);
 
         var points = try allocator.alloc(keyshares.Point, total_shares);
         errdefer allocator.free(points);
 
         var seed: [64]u8 = undefined;
-        util.randomBytes(&seed);
+        try util.randomBytes(&seed);
 
         var used = std.AutoHashMap(u256, void).init(allocator);
         defer used.deinit();
@@ -173,19 +174,21 @@ pub const PrivateKey = struct {
         while (i < total_shares) : (i += 1) {
             var attempt: u32 = 0;
             var x: u256 = 0;
+            var found = false;
             while (attempt < 5) : (attempt += 1) {
                 var counter: [40]u8 = undefined;
                 std.mem.writeInt(u32, counter[0..4], @intCast(i), .big);
                 std.mem.writeInt(u32, counter[4..8], attempt, .big);
-                util.randomBytes(counter[8..40]);
+                try util.randomBytes(counter[8..40]);
                 const h = crypto_hash.hmacSha512(counter[0..], &seed);
                 x = bytesToU256(h[0..32]) % keyshares.Curve.p;
                 if (x == 0) continue;
                 if (used.contains(x)) continue;
                 try used.put(x, {});
+                found = true;
                 break;
             }
-            if (x == 0) return error.InvalidEncoding;
+            if (!found) return error.InvalidEncoding;
             const y = poly.valueAt(x);
             points[i] = keyshares.Point.new(x, y);
         }
@@ -201,6 +204,7 @@ pub const PrivateKey = struct {
         total_shares: usize,
     ) ![][]u8 {
         const shares = try self.toKeyShares(allocator, threshold, total_shares);
+        defer allocator.free(shares.points);
         return shares.toBackupFormat(allocator);
     }
 };
@@ -368,6 +372,7 @@ pub fn privateKeyFromBackupShares(
     shares: []const []const u8,
 ) !PrivateKey {
     const ks = try keyshares.KeyShares.fromBackupFormat(allocator, shares);
+    defer allocator.free(ks.points);
     return privateKeyFromKeyShares(ks);
 }
 
@@ -392,10 +397,10 @@ fn bytesToU256(bytes: []const u8) u256 {
     return std.mem.readInt(u256, &buf, .big);
 }
 
-fn randomFieldNonZero() u256 {
+fn randomFieldNonZero() util.RandomError!u256 {
     var out: [32]u8 = undefined;
     while (true) {
-        util.randomBytes(&out);
+        try util.randomBytes(&out);
         const v = std.mem.readInt(u256, &out, .big) % keyshares.Curve.p;
         if (v != 0) return v;
     }
@@ -451,4 +456,31 @@ test "secp256k1 params match base point" {
     const base = try Secp256k1.scalarBaseMult(scalar_one);
     try std.testing.expectEqualSlices(u8, &params.gx, &base.x);
     try std.testing.expectEqualSlices(u8, &params.gy, &base.y);
+}
+
+test "key shares split and recover roundtrip" {
+    const allocator = std.testing.allocator;
+    const key = try PrivateKey.fromBytes(@as([32]u8, @splat(0x42)));
+    const expected = key.toBytes();
+
+    const shares = try key.toKeyShares(allocator, 2, 3);
+    defer allocator.free(shares.points);
+
+    const recovered = try privateKeyFromKeyShares(shares);
+    try std.testing.expectEqualSlices(u8, &expected, &recovered.toBytes());
+}
+
+test "key shares backup format roundtrip" {
+    const allocator = std.testing.allocator;
+    const key = try PrivateKey.fromBytes(@as([32]u8, @splat(0x24)));
+    const expected = key.toBytes();
+
+    const lines = try key.toBackupShares(allocator, 2, 3);
+    defer {
+        for (lines) |line| allocator.free(line);
+        allocator.free(lines);
+    }
+
+    const recovered = try privateKeyFromBackupShares(allocator, lines);
+    try std.testing.expectEqualSlices(u8, &expected, &recovered.toBytes());
 }

@@ -153,9 +153,9 @@ fn modReduce(a: u256) u256 {
 }
 
 fn modAdd(a: u256, b: u256) u256 {
-    const sum = a + b;
-    if (sum < a or sum >= Curve.p) return sum - Curve.p;
-    return sum;
+    const sum = @addWithOverflow(a, b);
+    if (sum[1] != 0 or sum[0] >= Curve.p) return sum[0] -% Curve.p;
+    return sum[0];
 }
 
 fn modSub(a: u256, b: u256) u256 {
@@ -217,4 +217,11 @@ test "keyshare backup format roundtrips coordinates" {
         try std.testing.expectEqual(p.x, back.points[i].x);
         try std.testing.expectEqual(p.y, back.points[i].y);
     }
+}
+
+test "field addition wraps instead of overflowing u256" {
+    const p = Curve.p;
+    try std.testing.expectEqual(@as(u256, 0), modAdd(p - 1, 1));
+    try std.testing.expectEqual(p - 2, modAdd(p - 1, p - 1));
+    try std.testing.expectEqual(@as(u256, 5), modAdd(2, 3));
 }

@@ -170,7 +170,10 @@ pub const PrivateKey = struct {
     bytes: [32]u8,
 
     pub fn fromBytes(bytes: [32]u8) !PrivateKey {
-        _ = try EcdsaSha256.SecretKey.fromBytes(bytes);
+        // The stdlib secret key type does not validate the scalar: reject
+        // zero and values >= the curve order so every PrivateKey is usable.
+        const scalar = StdPoint.scalar.Scalar.fromBytes(bytes, .big) catch return error.InvalidEncoding;
+        if (scalar.isZero()) return error.InvalidEncoding;
         return .{ .bytes = bytes };
     }
 
@@ -214,7 +217,10 @@ pub const PublicKey = struct {
     bytes: [33]u8,
 
     pub fn fromSec1(sec1: []const u8) !PublicKey {
-        const parsed = EcdsaSha256.PublicKey.fromSec1(sec1) catch return error.InvalidEncoding;
+        // SEC1 0x00 encodes the point at infinity, which has no valid
+        // compressed encoding; reject it instead of wrapping 02||0...0.
+        if (sec1.len == 1 and sec1[0] == 0x00) return error.InvalidEncoding;
+        const parsed = StdPoint.fromSec1(sec1) catch return error.InvalidEncoding;
         return .{ .bytes = parsed.toCompressedSec1() };
     }
 
@@ -516,4 +522,22 @@ test "point identity encodings roundtrip across public helpers" {
     try std.testing.expectError(error.InvalidEncoding, Point.fromAffineBytes32(affine.x, affine.y));
     try std.testing.expectError(error.InvalidEncoding, Point.fromRaw64(&raw));
     try std.testing.expectError(error.InvalidEncoding, PublicKey.fromPoint(identity));
+}
+
+test "private key rejects zero and out-of-range scalars" {
+    try std.testing.expectError(error.InvalidEncoding, PrivateKey.fromBytes(@as([32]u8, @splat(0))));
+    try std.testing.expectError(error.InvalidEncoding, PrivateKey.fromBytes(@as([32]u8, @splat(0xff))));
+
+    // The curve order n itself is not a valid scalar, but n - 1 is.
+    var n: [32]u8 = undefined;
+    _ = try std.fmt.hexToBytes(&n, "fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141");
+    try std.testing.expectError(error.InvalidEncoding, PrivateKey.fromBytes(n));
+
+    var n_minus_1 = n;
+    n_minus_1[31] -= 1;
+    _ = try PrivateKey.fromBytes(n_minus_1);
+}
+
+test "public key rejects the SEC1 identity encoding" {
+    try std.testing.expectError(error.InvalidEncoding, PublicKey.fromSec1(&[_]u8{0x00}));
 }

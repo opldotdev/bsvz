@@ -19,9 +19,9 @@ pub const SymmetricKey = struct {
         return .{ .key = out };
     }
 
-    pub fn newFromRandom() SymmetricKey {
+    pub fn newFromRandom() util.RandomError!SymmetricKey {
         var out = @as([32]u8, @splat(0));
-        util.randomBytes(&out);
+        try util.randomBytes(&out);
         return .{ .key = out };
     }
 
@@ -44,7 +44,7 @@ pub const SymmetricKey = struct {
         plaintext: []const u8,
     ) ![]u8 {
         var iv: [32]u8 = undefined;
-        util.randomBytes(&iv);
+        try util.randomBytes(&iv);
         const enc = try aesgcm.aesGcmEncrypt(allocator, plaintext, &self.key, &iv, "");
         defer allocator.free(enc.ciphertext);
 
@@ -72,7 +72,7 @@ pub const SymmetricKey = struct {
 
 test "symmetric key encrypt/decrypt roundtrip" {
     const allocator = std.testing.allocator;
-    const key = SymmetricKey.newFromRandom();
+    const key = try SymmetricKey.newFromRandom();
     const msg = "bsvz symmetric";
     const enc = try key.encrypt(allocator, msg);
     defer allocator.free(enc);
