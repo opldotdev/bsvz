@@ -127,6 +127,7 @@ pub const Arc = struct {
     wait_for_status: []const u8 = "",
     wait_for: []const u8 = "",
     verbose: bool = false,
+    http_options: http_post.Options = .{},
 
     fn joinUrl(allocator: std.mem.Allocator, base: []const u8, suffix: []const u8) ![]u8 {
         var b = base;
@@ -203,7 +204,7 @@ pub const Arc = struct {
             try hdrs.append(allocator, .{ .name = "X-WaitFor", .value = self.wait_for });
         }
 
-        return try http_post.postBodyAlloc(allocator, io, url, hdrs.items, payload);
+        return try http_post.postBodyAllocWithOptions(allocator, io, url, hdrs.items, payload, self.http_options);
     }
 
     /// POST /tx — returns parsed JSON tree (caller `deinit`s).
@@ -263,10 +264,63 @@ pub const Arc = struct {
             try hdrs.append(allocator, .{ .name = "Authorization", .value = auth_bearer.? });
         }
 
-        const get = try http_post.getBodyAlloc(allocator, io, full, hdrs.items);
+        const get = try http_post.getBodyAllocWithOptions(allocator, io, full, hdrs.items, self.http_options);
         defer allocator.free(get.body);
 
         return std.json.parseFromSlice(std.json.Value, allocator, get.body, .{});
+    }
+
+    pub const WaitOptions = struct {
+        timeout_ms: u32 = 60_000,
+        initial_poll_ms: u32 = 250,
+        max_poll_ms: u32 = 5_000,
+    };
+
+    fn txStatusFromJson(value: std.json.Value) ?[]const u8 {
+        return switch (value) {
+            .object => |obj| blk: {
+                const status_value = obj.get("txStatus") orelse break :blk null;
+                break :blk switch (status_value) {
+                    .string => |s| s,
+                    else => null,
+                };
+            },
+            else => null,
+        };
+    }
+
+    fn isTerminalFailure(tx_status: []const u8) bool {
+        return std.mem.eql(u8, tx_status, rejected) or std.mem.eql(u8, tx_status, double_spend_attempted);
+    }
+
+    /// Poll `status` (with exponential backoff) until the ARC `txStatus`
+    /// equals `target`, a terminal failure appears, or the timeout expires.
+    /// Caller `deinit`s the returned JSON tree.
+    pub fn waitForStatus(
+        self: *const Arc,
+        allocator: std.mem.Allocator,
+        io: std.Io,
+        txid_hex: []const u8,
+        target: []const u8,
+        options: WaitOptions,
+    ) !std.json.Parsed(std.json.Value) {
+        const util = @import("../util.zig");
+        const start = util.nowMilli();
+        var poll_ms = options.initial_poll_ms;
+        while (true) {
+            var parsed = try self.status(allocator, io, txid_hex);
+            if (txStatusFromJson(parsed.value)) |tx_status| {
+                if (std.mem.eql(u8, tx_status, target)) return parsed;
+                if (isTerminalFailure(tx_status)) {
+                    parsed.deinit();
+                    return error.BroadcastRejected;
+                }
+            }
+            parsed.deinit();
+            if (util.nowMilli() - start >= options.timeout_ms) return error.Timeout;
+            try std.Io.sleep(io, std.Io.Duration.fromMilliseconds(poll_ms), .awake);
+            poll_ms = @min(poll_ms * 2, options.max_poll_ms);
+        }
     }
 };
 
@@ -340,4 +394,16 @@ test "arc parseBroadcastResult requires a 2xx http status for success" {
     defer result.deinit(allocator);
     try std.testing.expect(result == .err);
     try std.testing.expectEqualStrings("500", result.err.code);
+}
+
+test "arc status helpers classify tx status" {
+    const allocator = std.testing.allocator;
+    const parsed = try std.json.parseFromSlice(std.json.Value, allocator, "{\"txStatus\":\"SEEN_ON_NETWORK\"}", .{});
+    defer parsed.deinit();
+
+    try std.testing.expectEqualStrings("SEEN_ON_NETWORK", Arc.txStatusFromJson(parsed.value).?);
+    try std.testing.expect(!Arc.isTerminalFailure("SEEN_ON_NETWORK"));
+    try std.testing.expect(Arc.isTerminalFailure(rejected));
+    try std.testing.expect(Arc.isTerminalFailure(double_spend_attempted));
+    try std.testing.expectEqual(@as(?[]const u8, null), Arc.txStatusFromJson(.{ .bool = true }));
 }
