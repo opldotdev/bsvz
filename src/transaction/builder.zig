@@ -6,6 +6,7 @@ const txmod = @import("transaction.zig");
 const fees = @import("fees.zig");
 const Input = @import("input.zig").Input;
 const Output = @import("output.zig").Output;
+const money = @import("../primitives/money.zig");
 const p2pkh_spend = @import("templates/p2pkh_spend.zig");
 
 pub const Error = crypto.Secp256k1Error || p2pkh_spend.Error || error{
@@ -39,11 +40,15 @@ pub const Builder = struct {
     }
 
     pub fn addInput(self: *Builder, input: Input) !void {
-        try self.inputs.append(self.allocator, try cloneInputPreserveAncestry(self.allocator, input));
+        var cloned = try cloneInputPreserveAncestry(self.allocator, input);
+        errdefer cloned.deinit(self.allocator);
+        try self.inputs.append(self.allocator, cloned);
     }
 
     pub fn addInputWithOutput(self: *Builder, input: Input, output: Output) !void {
+        if (!money.isValidAmount(output.satoshis)) return error.InvalidAmount;
         var cloned = try cloneInputPreserveAncestry(self.allocator, input);
+        errdefer cloned.deinit(self.allocator);
         if (cloned.source_output) |*source_output| source_output.deinit(self.allocator);
         cloned.source_output = try output.clone(self.allocator);
         try self.inputs.append(self.allocator, cloned);
@@ -53,7 +58,9 @@ pub const Builder = struct {
         const index = std.math.cast(usize, vout) orelse return error.OutputIndexOutOfRange;
         if (index >= source_tx.outputs.len) return error.OutputIndexOutOfRange;
         const source_txid = try source_tx.txid(self.allocator);
-        try self.inputs.append(self.allocator, .{
+        // Only the spent output is kept: the builder owns everything it
+        // hands out later, so it must not retain a pointer to `source_tx`.
+        var new_input = Input{
             .previous_outpoint = .{
                 .txid = .{ .bytes = source_txid.bytes },
                 .index = vout,
@@ -61,31 +68,40 @@ pub const Builder = struct {
             .unlocking_script = .empty(),
             .sequence = 0xffff_ffff,
             .source_output = try source_tx.outputs[index].clone(self.allocator),
-            .source_transaction = @ptrCast(source_tx),
-        });
+        };
+        errdefer new_input.deinit(self.allocator);
+        try self.inputs.append(self.allocator, new_input);
     }
 
     pub fn addOutput(self: *Builder, output: Output) !void {
-        try self.outputs.append(self.allocator, try output.clone(self.allocator));
+        if (!money.isValidAmount(output.satoshis)) return error.InvalidAmount;
+        var cloned = try output.clone(self.allocator);
+        errdefer cloned.deinit(self.allocator);
+        try self.outputs.append(self.allocator, cloned);
     }
 
     pub fn payToAddress(self: *Builder, address_text: []const u8, satoshis: i64) !void {
+        if (!money.isValidAmount(satoshis)) return error.InvalidAmount;
         const decoded = try compat_address.decodeP2pkh(self.allocator, address_text);
         const locking_script = decoded.lockingScript();
-        try self.outputs.append(self.allocator, .{
+        var output = Output{
             .satoshis = satoshis,
             .locking_script = try script.Script.init(&locking_script).clone(self.allocator),
-        });
+        };
+        errdefer output.deinit(self.allocator);
+        try self.outputs.append(self.allocator, output);
     }
 
     pub fn addChangeOutputToAddress(self: *Builder, address_text: []const u8) !void {
         const decoded = try compat_address.decodeP2pkh(self.allocator, address_text);
         const locking_script = decoded.lockingScript();
-        try self.outputs.append(self.allocator, .{
+        var output = Output{
             .satoshis = 0,
             .locking_script = try script.Script.init(&locking_script).clone(self.allocator),
             .change = true,
-        });
+        };
+        errdefer output.deinit(self.allocator);
+        try self.outputs.append(self.allocator, output);
     }
 
     pub fn applyFee(self: *Builder, model: anytype, dist: fees.ChangeDistribution) !void {
@@ -656,5 +672,19 @@ test "builder signAllP2pkh signs mixed-key inputs" {
         .input_index = 1,
         .previous_output = txmod.sourceOutputForInput(&tx.inputs[1]).?,
         .unlocking_script = tx.inputs[1].unlocking_script,
+    }));
+}
+
+test "builder rejects out-of-range output amounts" {
+    var builder = Builder.init(std.testing.allocator);
+    defer builder.deinit();
+
+    try std.testing.expectError(error.InvalidAmount, builder.addOutput(.{
+        .satoshis = -1,
+        .locking_script = .{ .bytes = &[_]u8{0x51} },
+    }));
+    try std.testing.expectError(error.InvalidAmount, builder.addOutput(.{
+        .satoshis = money.max_money + 1,
+        .locking_script = .{ .bytes = &[_]u8{0x51} },
     }));
 }

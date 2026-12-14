@@ -502,11 +502,8 @@ pub fn newTransactionFromBeef(allocator: std.mem.Allocator, bytes: []const u8) !
         return tx.clone(allocator);
     }
 
-    const version = try readU32LE(bytes, 0);
-    if (version != BEEF_V1) return error.InvalidEncoding;
-
     var cursor: usize = 0;
-    _ = try readVersion(bytes, &cursor);
+    const version = try readVersion(bytes, &cursor);
     const bumps = try readBUMPs(allocator, bytes, &cursor);
     defer {
         for (bumps) |*bump| bump.deinit(allocator);
@@ -519,14 +516,45 @@ pub fn newTransactionFromBeef(allocator: std.mem.Allocator, bytes: []const u8) !
     const count = try readVarInt(bytes, &cursor);
     var i: usize = 0;
     while (i < count) : (i += 1) {
-        var tx = try txmod.Transaction.parseFromCursor(allocator, bytes, &cursor);
-        errdefer tx.deinit(allocator);
-        if (cursor >= bytes.len) return error.EndOfStream;
+        var bump_index: ?usize = null;
+        var tx: txmod.Transaction = undefined;
+        var owns_tx = false;
+        errdefer if (owns_tx) tx.deinit(allocator);
 
-        const has_bump = bytes[cursor];
-        cursor += 1;
-        if (has_bump != 0) {
-            const idx = try readVarInt(bytes, &cursor);
+        switch (version) {
+            BEEF_V1 => {
+                tx = try txmod.Transaction.parseFromCursor(allocator, bytes, &cursor);
+                owns_tx = true;
+                if (cursor >= bytes.len) return error.EndOfStream;
+                const has_bump = bytes[cursor];
+                cursor += 1;
+                if (has_bump != 0) bump_index = try readVarInt(bytes, &cursor);
+            },
+            BEEF_V2 => {
+                if (cursor >= bytes.len) return error.EndOfStream;
+                const format: DataFormat = std.enums.fromInt(DataFormat, bytes[cursor]) orelse return error.InvalidEncoding;
+                cursor += 1;
+                switch (format) {
+                    .TxIDOnly => {
+                        if (32 > bytes.len - cursor) return error.EndOfStream;
+                        cursor += 32;
+                        continue;
+                    },
+                    .RawTx => {
+                        tx = try txmod.Transaction.parseFromCursor(allocator, bytes, &cursor);
+                        owns_tx = true;
+                    },
+                    .RawTxAndBumpIndex => {
+                        bump_index = try readVarInt(bytes, &cursor);
+                        tx = try txmod.Transaction.parseFromCursor(allocator, bytes, &cursor);
+                        owns_tx = true;
+                    },
+                }
+            },
+            else => return error.InvalidEncoding,
+        }
+
+        if (bump_index) |idx| {
             if (idx >= bumps.len) return error.InvalidEncoding;
             tx.merkle_path = try bumps[idx].clone(allocator);
             tx.owns_merkle_path = true;
@@ -583,9 +611,23 @@ pub fn parseBeef(allocator: std.mem.Allocator, bytes: []const u8) !ParsedBeef {
     };
 }
 
+pub const AtomicBeefOptions = struct {
+    /// Allow omitting ancestors that cannot be resolved from source
+    /// transactions. The resulting BEEF is then not self-contained.
+    allow_partial: bool = false,
+};
+
 pub fn atomicBeefFromTransaction(
     allocator: std.mem.Allocator,
     tx: *const txmod.Transaction,
+) ![]u8 {
+    return atomicBeefFromTransactionWithOptions(allocator, tx, .{});
+}
+
+pub fn atomicBeefFromTransactionWithOptions(
+    allocator: std.mem.Allocator,
+    tx: *const txmod.Transaction,
+    options: AtomicBeefOptions,
 ) ![]u8 {
     var collected = std.AutoHashMap(primitives.chainhash.Hash, *const txmod.Transaction).init(allocator);
     defer collected.deinit();
@@ -598,7 +640,9 @@ pub fn atomicBeefFromTransaction(
     defer beef.deinit();
 
     const txid = try txidFor(allocator, tx);
-    try collectAncestors(allocator, tx, txid, &collected, &ordered, &seen, true);
+    // An "atomic" BEEF must carry every unproven ancestor; fail loudly
+    // instead of silently emitting an incomplete package.
+    try collectAncestors(allocator, tx, txid, &collected, &ordered, &seen, options.allow_partial);
 
     var bump_indices = std.AutoHashMap(u32, usize).init(allocator);
     defer bump_indices.deinit();
@@ -786,6 +830,11 @@ fn readTransactionsV2(beef: *Beef, bytes: []const u8, cursor: *usize) !void {
     }
 }
 
+/// Point each input at its source transaction inside `beef.transactions`.
+///
+/// The pointers are valid only while the map is not mutated: any later
+/// `put`/`remove` that rehashes it invalidates `Input.source_transaction`.
+/// Treat a hydrated Beef as read-only, or re-hydrate it after mutating.
 fn hydrateInputs(beef: *Beef) !void {
     var it = beef.transactions.iterator();
     while (it.next()) |entry| {
@@ -941,7 +990,8 @@ test "atomic BEEF clones root transaction safely" {
         .locking_script = .{ .bytes = &[_]u8{0x51} },
     };
 
-    const atomic = try atomicBeefFromTransaction(allocator, &tx);
+    // This fixture only carries source outputs, so allow the missing ancestry.
+    const atomic = try atomicBeefFromTransactionWithOptions(allocator, &tx, .{ .allow_partial = true });
     defer allocator.free(atomic);
 
     const serialized = try tx.serialize(allocator);
@@ -1077,7 +1127,8 @@ test "go-sdk BRC62Hex parses and atomic BEEF round trips" {
     const txid = try txidFor(allocator, &tx);
     try std.testing.expectEqual(txid, parsed.txid.?);
 
-    const atomic = try atomicBeefFromTransaction(allocator, &tx);
+    // `tx` was parsed standalone (no hydrated ancestry), so allow partial.
+    const atomic = try atomicBeefFromTransactionWithOptions(allocator, &tx, .{ .allow_partial = true });
     defer allocator.free(atomic);
 
     var reparsed = try newTransactionFromBeef(allocator, atomic);
@@ -1595,4 +1646,58 @@ fn containsHash(hashes: []const primitives.chainhash.Hash, needle: primitives.ch
         if (hash.eql(needle)) return true;
     }
     return false;
+}
+
+test "newTransactionFromBeef reads BEEF v2 raw transactions" {
+    const allocator = std.testing.allocator;
+
+    var tx = txmod.Transaction{
+        .version = 1,
+        .inputs = try allocator.alloc(Input, 0),
+        .outputs = try allocator.alloc(Output, 1),
+        .lock_time = 0,
+    };
+    defer tx.deinit(allocator);
+    @constCast(tx.outputs)[0] = .{ .satoshis = 7, .locking_script = .{ .bytes = &[_]u8{0x51} } };
+    const tx_bytes = try tx.serialize(allocator);
+    defer allocator.free(tx_bytes);
+    const expected_txid = try txidFor(allocator, &tx);
+
+    var bytes: std.ArrayList(u8) = .empty;
+    defer bytes.deinit(allocator);
+    var buf4: [4]u8 = undefined;
+    std.mem.writeInt(u32, &buf4, BEEF_V2, .little);
+    try bytes.appendSlice(allocator, &buf4);
+    try bytes.append(allocator, 0); // no bumps
+    try bytes.append(allocator, 1); // one transaction
+    try bytes.append(allocator, @intFromEnum(DataFormat.RawTx));
+    try bytes.appendSlice(allocator, tx_bytes);
+
+    var parsed = try newTransactionFromBeef(allocator, bytes.items);
+    defer parsed.deinit(allocator);
+    try std.testing.expectEqual(expected_txid, try txidFor(allocator, &parsed));
+}
+
+test "atomicBeefFromTransaction rejects unresolved ancestry by default" {
+    const allocator = std.testing.allocator;
+    var tx = txmod.Transaction{
+        .version = 1,
+        .inputs = try allocator.alloc(Input, 1),
+        .outputs = try allocator.alloc(Output, 0),
+        .lock_time = 0,
+    };
+    defer tx.deinit(allocator);
+    @constCast(tx.inputs)[0] = .{
+        .previous_outpoint = .{
+            .txid = .{ .bytes = @as([32]u8, @splat(0x44)) },
+            .index = 0,
+        },
+        .unlocking_script = .{ .bytes = &[_]u8{0x51} },
+        .sequence = 0xffff_ffff,
+    };
+
+    try std.testing.expectError(
+        error.MissingSourceTransaction,
+        atomicBeefFromTransaction(allocator, &tx),
+    );
 }

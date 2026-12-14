@@ -34,6 +34,7 @@ pub const TAALBroadcast = struct {
 
         const parsed = std.json.parseFromSlice(std.json.Value, allocator, post.body, .{}) catch {
             const code = try std.fmt.allocPrint(allocator, "{d}", .{@intFromEnum(post.status)});
+            errdefer allocator.free(code);
             const desc = try allocator.dupe(u8, "unknown error");
             return .{ .err = .{ .code = code, .description = desc } };
         };
@@ -43,6 +44,7 @@ pub const TAALBroadcast = struct {
             .object => |o| o,
             else => {
                 const code = try std.fmt.allocPrint(allocator, "{d}", .{@intFromEnum(post.status)});
+                errdefer allocator.free(code);
                 const desc = try allocator.dupe(u8, "unknown error");
                 return .{ .err = .{ .code = code, .description = desc } };
             },
@@ -56,11 +58,15 @@ pub const TAALBroadcast = struct {
             };
         };
 
-        const status_ok = @intFromEnum(post.status) == 200;
+        const http_status = @intFromEnum(post.status);
+        const http_ok = http_status >= 200 and http_status < 300;
         const dup_ok = std.mem.indexOf(u8, err_str, "txn-already-known") != null;
-        if (!status_ok and !dup_ok) {
-            const code = try std.fmt.allocPrint(allocator, "{d}", .{@intFromEnum(post.status)});
-            const desc = try allocator.dupe(u8, err_str);
+        // A 2xx with an error message is still a failure, except for the
+        // idempotent "already known" case.
+        if (!http_ok or (err_str.len > 0 and !dup_ok)) {
+            const code = try std.fmt.allocPrint(allocator, "{d}", .{http_status});
+            errdefer allocator.free(code);
+            const desc = try allocator.dupe(u8, if (err_str.len > 0) err_str else post.body);
             return .{ .err = .{ .code = code, .description = desc } };
         }
 

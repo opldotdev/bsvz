@@ -65,12 +65,17 @@ fn parseBroadcastResult(
 
     const status_val = obj.get("status") orelse return broadcastError(allocator, status, body);
     const status_int: i32 = switch (status_val) {
-        .integer => |i| @intCast(i),
-        .float => |f| @intFromFloat(f),
+        .integer => |i| std.math.cast(i32, i) orelse -1,
+        .float => |f| if (f >= @as(f64, @floatFromInt(std.math.minInt(i32))) and
+            f <= @as(f64, @floatFromInt(std.math.maxInt(i32))))
+            @intFromFloat(f)
+        else
+            -1,
         else => -1,
     };
 
-    if (status_int == 200) {
+    const http_ok = @intFromEnum(status) >= 200 and @intFromEnum(status) < 300;
+    if (status_int == 200 and http_ok) {
         const title_v = obj.get("title") orelse std.json.Value{ .string = "" };
         const title: []const u8 = switch (title_v) {
             .string => |s| s,
@@ -98,7 +103,9 @@ fn parseBroadcastResult(
         .string => |s| s,
         else => "",
     };
-    const code = try std.fmt.allocPrint(allocator, "{d}", .{status_int});
+    // Prefer the transport status when the HTTP response itself failed.
+    const code_value: i64 = if (http_ok) status_int else @intFromEnum(status);
+    const code = try std.fmt.allocPrint(allocator, "{d}", .{code_value});
     errdefer allocator.free(code);
     const desc_text = if (title.len > 0) title else body;
     const desc = try allocator.dupe(u8, desc_text);
@@ -222,8 +229,9 @@ pub const Arc = struct {
         io: std.Io,
         tx: *const transaction.Transaction,
     ) !types.BroadcastResult {
-        const post = self.arcPost(allocator, io, tx) catch |err| {
-            return broadcastError(allocator, .internal_server_error, @errorName(err));
+        const post = self.arcPost(allocator, io, tx) catch |err| switch (err) {
+            error.OutOfMemory => return err,
+            else => return broadcastError(allocator, .internal_server_error, @errorName(err)),
         };
         defer allocator.free(post.body);
 
@@ -311,4 +319,25 @@ test "arc parseBroadcastResult rejects malformed success payload with explicit e
             try std.testing.expectEqualStrings("empty txid in arc response", failure.description);
         },
     }
+}
+
+test "arc parseBroadcastResult survives out-of-range status values" {
+    const allocator = std.testing.allocator;
+
+    var huge = try parseBroadcastResult(allocator, .ok, "{\"status\":99999999999999999999}");
+    defer huge.deinit(allocator);
+    try std.testing.expect(huge == .err);
+
+    var float_huge = try parseBroadcastResult(allocator, .ok, "{\"status\":1e300}");
+    defer float_huge.deinit(allocator);
+    try std.testing.expect(float_huge == .err);
+}
+
+test "arc parseBroadcastResult requires a 2xx http status for success" {
+    const allocator = std.testing.allocator;
+
+    var result = try parseBroadcastResult(allocator, .internal_server_error, "{\"status\":200,\"txid\":\"ab\"}");
+    defer result.deinit(allocator);
+    try std.testing.expect(result == .err);
+    try std.testing.expectEqualStrings("500", result.err.code);
 }

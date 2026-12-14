@@ -48,6 +48,8 @@ pub fn verify(
             try verified.put(hash, {});
             continue;
         }
+        // No proof and no inputs to validate: nothing anchors this tx.
+        if (current.inputs.len == 0) return error.InvalidMerklePath;
 
         for (current.inputs, 0..) |input, index| {
             const prevout = txmod.sourceOutputForInput(&input) orelse return error.MissingSourceOutput;
@@ -110,6 +112,8 @@ pub fn verifyBeef(
             try verified.put(current_txid, {});
             continue;
         }
+        // No proof and no inputs to validate: nothing anchors this tx.
+        if (tx.inputs.len == 0) return error.InvalidMerklePath;
 
         for (tx.inputs, 0..) |input, index| {
             const prevout = txmod.sourceOutputForInput(&input) orelse return error.MissingSourceOutput;
@@ -361,3 +365,14 @@ test "verify fee model paid vs required" {
 
 const MerklePath = @import("merkle_path.zig").MerklePath;
 const PathElement = @import("merkle_path.zig").PathElement;
+
+test "verify rejects an unproven transaction without inputs" {
+    const allocator = std.testing.allocator;
+    const tx = txmod.Transaction{
+        .version = 1,
+        .inputs = &.{},
+        .outputs = &.{},
+        .lock_time = 0,
+    };
+    try std.testing.expectError(error.InvalidMerklePath, verify(allocator, &tx, GullibleChainTracker{}, null));
+}

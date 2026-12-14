@@ -65,6 +65,7 @@ pub const Output = struct {
         if (bytes_.len < 8) return error.EndOfStream;
 
         const satoshis = std.mem.readInt(i64, bytes_[cursor..][0..8], .little);
+        if (!@import("../primitives/money.zig").isValidAmount(satoshis)) return error.InvalidAmount;
         cursor += 8;
 
         const script_len_varint = try primitives.varint.VarInt.parse(bytes_[cursor..]);

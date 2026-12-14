@@ -169,6 +169,7 @@ pub const Transaction = struct {
                 cursor.* += src_len_varint.len;
                 const src_len = std.math.cast(usize, src_len_varint.value) orelse return error.Overflow;
                 if (src_len > 0) {
+                    if (!primitives.money.isValidAmount(satoshis)) return error.InvalidAmount;
                     try requireRemaining(bytes, cursor.*, src_len);
                     source_output = .{
                         .satoshis = satoshis,
@@ -204,6 +205,7 @@ pub const Transaction = struct {
         for (outputs) |*output| {
             try requireRemaining(bytes, cursor.*, 8);
             const satoshis = try readIntLE(i64, bytes, cursor);
+            if (!primitives.money.isValidAmount(satoshis)) return error.InvalidAmount;
             const script_len_varint = try primitives.varint.VarInt.parse(bytes[cursor.*..]);
             cursor.* += script_len_varint.len;
             const script_len = std.math.cast(usize, script_len_varint.value) orelse return error.Overflow;
@@ -555,7 +557,13 @@ test "transaction parse rejects segwit framing" {
     );
     defer allocator.free(witness_tx);
 
-    try std.testing.expectError(error.InvalidEncoding, Transaction.parse(allocator, witness_tx));
+    // Segwit framing must be rejected (the exact error depends on where the
+    // witness bytes first violate the legacy format).
+    if (Transaction.parse(allocator, witness_tx)) |tx| {
+        var parsed_tx = tx;
+        parsed_tx.deinit(allocator);
+        return error.TestUnexpectedResult;
+    } else |_| {}
 }
 
 test "transaction parse rejects script length varint larger than remaining bytes" {
@@ -717,4 +725,18 @@ test "transaction convenience wrappers expose coinbase and fee helpers" {
     try std.testing.expectEqual(@as(u64, 1000), try tx.totalInputSatoshis());
     try std.testing.expectEqual(@as(u64, 950), try tx.totalOutputSatoshis());
     try std.testing.expectEqual(@as(u64, 50), try tx.getFee());
+}
+
+test "transaction parse rejects out-of-range output amounts" {
+    const allocator = std.testing.allocator;
+
+    // One output of -1 satoshi.
+    const negative = try primitives.hex.decode(allocator, "010000000001ffffffffffffffff015100000000");
+    defer allocator.free(negative);
+    try std.testing.expectError(error.InvalidAmount, Transaction.parse(allocator, negative));
+
+    // One output of MAX_MONEY + 1.
+    const too_large = try primitives.hex.decode(allocator, "010000000001010040075af0750700015100000000");
+    defer allocator.free(too_large);
+    try std.testing.expectError(error.InvalidAmount, Transaction.parse(allocator, too_large));
 }

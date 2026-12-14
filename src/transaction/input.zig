@@ -8,7 +8,9 @@ pub const Input = struct {
     unlocking_script: Script,
     sequence: u32,
     source_output: ?Output = null,
-    /// Non-owning ancestry link hydrated by higher-level containers such as BEEF.
+    /// Non-owning ancestry link hydrated by higher-level containers such as
+    /// BEEF. It is only valid while the owner that hydrated it stays alive
+    /// and its storage is not moved.
     source_transaction: ?*const anyopaque = null,
 
     pub fn empty() Input {

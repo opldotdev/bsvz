@@ -5,9 +5,21 @@ pub const PostResult = struct {
     body: []u8,
 };
 
+/// Cap for response bodies (JSON-RPC style broadcast replies are tiny).
+pub const max_body_len: usize = 4 * 1024 * 1024;
+
 fn readResponseBody(allocator: std.mem.Allocator, resp: *std.http.Client.Response, buf: []u8) ![]u8 {
-    var body_reader = resp.reader(buf);
-    return body_reader.allocRemaining(allocator, std.Io.Limit.limited(4 * 1024 * 1024));
+    switch (resp.head.content_encoding) {
+        .identity => return resp.reader(buf).allocRemaining(allocator, std.Io.Limit.limited(max_body_len)),
+        .gzip, .deflate => {
+            var decompress: std.http.Decompress = undefined;
+            const decompress_buffer = try allocator.alloc(u8, std.compress.flate.max_window_len);
+            defer allocator.free(decompress_buffer);
+            var body_reader = resp.readerDecompressing(buf, &decompress, decompress_buffer);
+            return body_reader.allocRemaining(allocator, std.Io.Limit.limited(max_body_len));
+        },
+        else => return error.UnsupportedContentEncoding,
+    }
 }
 
 /// POST with body; returns allocated response body.
@@ -24,6 +36,9 @@ pub fn postBodyAlloc(
     const uri = try std.Uri.parse(url);
     var req = try client.request(.POST, uri, .{
         .extra_headers = extra_headers,
+        // Do not advertise compression; responses are read as-is (or
+        // decompressed defensively if a server compresses anyway).
+        .headers = .{ .accept_encoding = .omit },
     });
     defer req.deinit();
 
@@ -54,6 +69,7 @@ pub fn getBodyAlloc(
     const uri = try std.Uri.parse(url);
     var req = try client.request(.GET, uri, .{
         .extra_headers = extra_headers,
+        .headers = .{ .accept_encoding = .omit },
     });
     defer req.deinit();
 
