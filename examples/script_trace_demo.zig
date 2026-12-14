@@ -7,8 +7,8 @@ pub fn main() !void {
     var traced = bsvz.script.thread.verifyScriptsTraced(.{
         .allocator = allocator,
     }, bsvz.script.Script.init(&[_]u8{}), bsvz.script.Script.init(&[_]u8{
-        @intFromEnum(bsvz.script.opcode.Opcode.OP_1),
-        @intFromEnum(bsvz.script.opcode.Opcode.OP_FROMALTSTACK),
+        @backingInt(bsvz.script.opcode.Opcode.OP_1),
+        @backingInt(bsvz.script.opcode.Opcode.OP_FROMALTSTACK),
     }));
     defer traced.deinit(allocator);
 

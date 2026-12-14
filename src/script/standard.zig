@@ -46,8 +46,8 @@ pub fn isP2SH(script: Script) bool {
 /// go-sdk `(*Script).IsData`.
 pub fn isData(script: Script) bool {
     const b = script.bytes;
-    return (b.len > 0 and b[0] == @intFromEnum(Opcode.OP_RETURN)) or
-        (b.len > 1 and b[0] == @intFromEnum(Opcode.OP_0) and b[1] == @intFromEnum(Opcode.OP_RETURN));
+    return (b.len > 0 and b[0] == @backingInt(Opcode.OP_RETURN)) or
+        (b.len > 1 and b[0] == @backingInt(Opcode.OP_0) and b[1] == @backingInt(Opcode.OP_RETURN));
 }
 
 /// go-sdk `(*Script).IsP2PK` (DecodeScript-based).
@@ -151,13 +151,13 @@ test "isMultiSigOut rejects mismatched declared key count" {
 }
 
 test "isMultiSigOut rejects m greater than n" {
-    var ms: [8]u8 = undefined;
+    var ms: [7]u8 = undefined;
     _ = try std.fmt.hexToBytes(&ms, "520111012251ae");
     try std.testing.expect(!try isMultiSigOut(Script.init(&ms)));
 }
 
 test "isMultiSigOut rejects zero of n" {
-    var ms: [8]u8 = undefined;
+    var ms: [7]u8 = undefined;
     _ = try std.fmt.hexToBytes(&ms, "000111012251ae");
     try std.testing.expect(!try isMultiSigOut(Script.init(&ms)));
 }

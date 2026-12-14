@@ -421,11 +421,11 @@ test "go direct script rows: untaken if branch ignores opcode bytes across the r
     while (row_index <= 372) : (row_index += 1) {
         const opcode_byte: u8 = @intCast(0xcc + (row_index - 321));
         var locking_bytes = [_]u8{
-            @intFromEnum(bsvz.script.opcode.Opcode.OP_IF),
+            @backingInt(bsvz.script.opcode.Opcode.OP_IF),
             opcode_byte,
-            @intFromEnum(bsvz.script.opcode.Opcode.OP_ELSE),
-            @intFromEnum(bsvz.script.opcode.Opcode.OP_1),
-            @intFromEnum(bsvz.script.opcode.Opcode.OP_ENDIF),
+            @backingInt(bsvz.script.opcode.Opcode.OP_ELSE),
+            @backingInt(bsvz.script.opcode.Opcode.OP_1),
+            @backingInt(bsvz.script.opcode.Opcode.OP_ENDIF),
         };
         const locking_hex_storage = try allocator.alloc(u8, locking_bytes.len * 2);
         defer allocator.free(locking_hex_storage);

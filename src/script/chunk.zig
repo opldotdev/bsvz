@@ -16,9 +16,9 @@ pub const PushEncoding = enum(u8) {
                 if (data_len > 75) return error.InvalidPushData;
                 return @intCast(data_len);
             },
-            .OP_PUSHDATA1 => @intFromEnum(Opcode.OP_PUSHDATA1),
-            .OP_PUSHDATA2 => @intFromEnum(Opcode.OP_PUSHDATA2),
-            .OP_PUSHDATA4 => @intFromEnum(Opcode.OP_PUSHDATA4),
+            .OP_PUSHDATA1 => @backingInt(Opcode.OP_PUSHDATA1),
+            .OP_PUSHDATA2 => @backingInt(Opcode.OP_PUSHDATA2),
+            .OP_PUSHDATA4 => @backingInt(Opcode.OP_PUSHDATA4),
         };
     }
 };
@@ -54,10 +54,10 @@ test "push encoding direct rejects payloads larger than 75 bytes" {
 test "push encoding data opcodes match script opcode bytes" {
     const std = @import("std");
 
-    try std.testing.expectEqual(@intFromEnum(Opcode.OP_PUSHDATA1), try PushEncoding.OP_PUSHDATA1.opcodeByte(0));
-    try std.testing.expectEqual(@intFromEnum(Opcode.OP_PUSHDATA1), try PushEncoding.OP_PUSHDATA1.opcodeByte(76));
-    try std.testing.expectEqual(@intFromEnum(Opcode.OP_PUSHDATA2), try PushEncoding.OP_PUSHDATA2.opcodeByte(256));
-    try std.testing.expectEqual(@intFromEnum(Opcode.OP_PUSHDATA4), try PushEncoding.OP_PUSHDATA4.opcodeByte(70_000));
+    try std.testing.expectEqual(@backingInt(Opcode.OP_PUSHDATA1), try PushEncoding.OP_PUSHDATA1.opcodeByte(0));
+    try std.testing.expectEqual(@backingInt(Opcode.OP_PUSHDATA1), try PushEncoding.OP_PUSHDATA1.opcodeByte(76));
+    try std.testing.expectEqual(@backingInt(Opcode.OP_PUSHDATA2), try PushEncoding.OP_PUSHDATA2.opcodeByte(256));
+    try std.testing.expectEqual(@backingInt(Opcode.OP_PUSHDATA4), try PushEncoding.OP_PUSHDATA4.opcodeByte(70_000));
 }
 
 test "script chunk variants keep their payloads" {

@@ -19,19 +19,19 @@ pub const Data = struct {
 /// therefore does not round-trip; this is inherent to the encoding.
 pub fn appendMinPush(a: std.mem.Allocator, buf: *std.ArrayListUnmanaged(u8), data: []const u8) !void {
     if (data.len == 0) {
-        try buf.append(a, @intFromEnum(opcode.OP_0));
+        try buf.append(a, @backingInt(opcode.OP_0));
         return;
     }
     if (data.len == 1 and data[0] == 0) {
-        try buf.append(a, @intFromEnum(opcode.OP_0));
+        try buf.append(a, @backingInt(opcode.OP_0));
         return;
     }
     if (data.len == 1 and data[0] > 0 and data[0] <= 16) {
-        try buf.append(a, @intFromEnum(opcode.OP_1) + (data[0] - 1));
+        try buf.append(a, @backingInt(opcode.OP_1) + (data[0] - 1));
         return;
     }
     if (data.len == 1 and data[0] == 0x81) {
-        try buf.append(a, @intFromEnum(opcode.OP_1NEGATE));
+        try buf.append(a, @backingInt(opcode.OP_1NEGATE));
         return;
     }
     if (data.len <= 75) {
@@ -40,20 +40,20 @@ pub fn appendMinPush(a: std.mem.Allocator, buf: *std.ArrayListUnmanaged(u8), dat
         return;
     }
     if (data.len <= 255) {
-        try buf.append(a, @intFromEnum(opcode.OP_PUSHDATA1));
+        try buf.append(a, @backingInt(opcode.OP_PUSHDATA1));
         try buf.append(a, @intCast(data.len));
         try buf.appendSlice(a, data);
         return;
     }
     if (data.len <= 65535) {
-        try buf.append(a, @intFromEnum(opcode.OP_PUSHDATA2));
+        try buf.append(a, @backingInt(opcode.OP_PUSHDATA2));
         var len_le: [2]u8 = undefined;
         std.mem.writeInt(u16, &len_le, @intCast(data.len), .little);
         try buf.appendSlice(a, &len_le);
         try buf.appendSlice(a, data);
         return;
     }
-    try buf.append(a, @intFromEnum(opcode.OP_PUSHDATA4));
+    try buf.append(a, @backingInt(opcode.OP_PUSHDATA4));
     var len_le32: [4]u8 = undefined;
     std.mem.writeInt(u32, &len_le32, @intCast(data.len), .little);
     try buf.appendSlice(a, &len_le32);
@@ -65,16 +65,16 @@ pub fn encodeLockBefore(a: std.mem.Allocator, pubkey_sec1: []const u8, fields: [
     var buf: std.ArrayListUnmanaged(u8) = .empty;
     errdefer buf.deinit(a);
     try appendMinPush(a, &buf, pubkey_sec1);
-    try buf.append(a, @intFromEnum(opcode.OP_CHECKSIG));
+    try buf.append(a, @backingInt(opcode.OP_CHECKSIG));
     for (fields) |f| {
         try appendMinPush(a, &buf, f);
     }
     var n = fields.len;
     while (n > 1) {
-        try buf.append(a, @intFromEnum(opcode.OP_2DROP));
+        try buf.append(a, @backingInt(opcode.OP_2DROP));
         n -= 2;
     }
-    if (n != 0) try buf.append(a, @intFromEnum(opcode.OP_DROP));
+    if (n != 0) try buf.append(a, @backingInt(opcode.OP_DROP));
     return try buf.toOwnedSlice(a);
 }
 
@@ -86,7 +86,7 @@ fn fieldFromChunk(a: std.mem.Allocator, ch: @import("../chunk.zig").ScriptChunk)
             if (op == .OP_0) return try a.dupe(u8, &[_]u8{0});
             if (op == .OP_1NEGATE) return try a.dupe(u8, &[_]u8{0x81});
             const b = op.toByte();
-            if (b >= @intFromEnum(opcode.OP_1) and b <= @intFromEnum(opcode.OP_16)) {
+            if (b >= @backingInt(opcode.OP_1) and b <= @backingInt(opcode.OP_16)) {
                 return try a.dupe(u8, &[_]u8{b - 80});
             }
             return error.InvalidField;
@@ -202,13 +202,13 @@ test "pushdrop rejects bad drop suffix and trailing junk" {
 
     var wrong = try encodeLockBefore(allocator, &pk.bytes, &[_][]const u8{ "one", "two", "three" });
     defer allocator.free(wrong);
-    wrong[wrong.len - 1] = @intFromEnum(opcode.OP_2DROP);
+    wrong[wrong.len - 1] = @backingInt(opcode.OP_2DROP);
     try std.testing.expectEqual(@as(?Data, null), try decodeLockBefore(allocator, Script.init(wrong)));
 
     var junk = try encodeLockBefore(allocator, &pk.bytes, &[_][]const u8{"field"});
     junk = try allocator.realloc(junk, junk.len + 1);
     defer allocator.free(junk);
-    junk[junk.len - 1] = @intFromEnum(opcode.OP_1);
+    junk[junk.len - 1] = @backingInt(opcode.OP_1);
     try std.testing.expectEqual(@as(?Data, null), try decodeLockBefore(allocator, Script.init(junk)));
 }
 

@@ -20,7 +20,7 @@ pub fn main() !void {
             .{
                 .satoshis = 1,
                 .locking_script = bsvz.script.Script.init(&[_]u8{
-                    @intFromEnum(bsvz.script.opcode.Opcode.OP_0),
+                    @backingInt(bsvz.script.opcode.Opcode.OP_0),
                 }),
             },
         },

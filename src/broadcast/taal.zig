@@ -37,7 +37,7 @@ pub const TAALBroadcast = struct {
         defer allocator.free(post.body);
 
         const parsed = std.json.parseFromSlice(std.json.Value, allocator, post.body, .{}) catch {
-            const code = try std.fmt.allocPrint(allocator, "{d}", .{@intFromEnum(post.status)});
+            const code = try std.fmt.allocPrint(allocator, "{d}", .{@backingInt(post.status)});
             errdefer allocator.free(code);
             const desc = try allocator.dupe(u8, "unknown error");
             return .{ .err = .{ .code = code, .description = desc } };
@@ -47,7 +47,7 @@ pub const TAALBroadcast = struct {
         const obj = switch (parsed.value) {
             .object => |o| o,
             else => {
-                const code = try std.fmt.allocPrint(allocator, "{d}", .{@intFromEnum(post.status)});
+                const code = try std.fmt.allocPrint(allocator, "{d}", .{@backingInt(post.status)});
                 errdefer allocator.free(code);
                 const desc = try allocator.dupe(u8, "unknown error");
                 return .{ .err = .{ .code = code, .description = desc } };
@@ -62,7 +62,7 @@ pub const TAALBroadcast = struct {
             };
         };
 
-        const http_status = @intFromEnum(post.status);
+        const http_status = @backingInt(post.status);
         const http_ok = http_status >= 200 and http_status < 300;
         const dup_ok = std.mem.indexOf(u8, err_str, "txn-already-known") != null;
         // A 2xx with an error message is still a failure, except for the

@@ -74,29 +74,29 @@ test "r puzzle lock layout matches ts-sdk prefix and per-kind hash opcodes" {
     defer a.free(raw);
     try std.testing.expectEqualSlices(u8, &rp.stack_split_prefix, raw[0..9]);
     try std.testing.expect(raw[9] == 0x01 and raw[10] == 0x42);
-    try std.testing.expect(raw[11] == @intFromEnum(opcode.OP_EQUALVERIFY));
-    try std.testing.expect(raw[12] == @intFromEnum(opcode.OP_CHECKSIG));
+    try std.testing.expect(raw[11] == @backingInt(opcode.OP_EQUALVERIFY));
+    try std.testing.expect(raw[12] == @backingInt(opcode.OP_CHECKSIG));
 
     const h160 = try rp.encodeLock(a, .hash160, &v20);
     defer a.free(h160);
     try std.testing.expectEqualSlices(u8, &rp.stack_split_prefix, h160[0..9]);
-    try std.testing.expect(h160[9] == @intFromEnum(opcode.OP_HASH160));
+    try std.testing.expect(h160[9] == @backingInt(opcode.OP_HASH160));
 
     const sha1 = try rp.encodeLock(a, .sha1, &v20);
     defer a.free(sha1);
-    try std.testing.expect(sha1[9] == @intFromEnum(opcode.OP_SHA1));
+    try std.testing.expect(sha1[9] == @backingInt(opcode.OP_SHA1));
 
     const sha256 = try rp.encodeLock(a, .sha256, &v32);
     defer a.free(sha256);
-    try std.testing.expect(sha256[9] == @intFromEnum(opcode.OP_SHA256));
+    try std.testing.expect(sha256[9] == @backingInt(opcode.OP_SHA256));
 
     const h256 = try rp.encodeLock(a, .hash256, &v32);
     defer a.free(h256);
-    try std.testing.expect(h256[9] == @intFromEnum(opcode.OP_HASH256));
+    try std.testing.expect(h256[9] == @backingInt(opcode.OP_HASH256));
 
     const rmd = try rp.encodeLock(a, .ripemd160, &v20);
     defer a.free(rmd);
-    try std.testing.expect(rmd[9] == @intFromEnum(opcode.OP_RIPEMD160));
+    try std.testing.expect(rmd[9] == @backingInt(opcode.OP_RIPEMD160));
 }
 
 test "p2pkh locking script matches go-sdk compat hex" {

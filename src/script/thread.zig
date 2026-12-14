@@ -765,8 +765,8 @@ test "thread verifyExecutableScripts trims state suffix for execution but preser
     try std.testing.expect(try verifyExecutableScripts(.{
         .allocator = allocator,
     }, Script.init(&[_]u8{}), Script.init(&[_]u8{
-        @intFromEnum(@import("opcode.zig").Opcode.OP_1),
-        @intFromEnum(@import("opcode.zig").Opcode.OP_RETURN),
+        @backingInt(@import("opcode.zig").Opcode.OP_1),
+        @backingInt(@import("opcode.zig").Opcode.OP_RETURN),
         0x01,
         0x2a,
     })));
@@ -787,7 +787,7 @@ test "thread verifyScriptsDetailed ignores stale previous locking script context
     const locking_script_bytes = p2pkh.encode(pubkey_hash);
     const locking_script = Script.init(&locking_script_bytes);
     const stale_script = Script.init(&[_]u8{
-        @intFromEnum(@import("opcode.zig").Opcode.OP_0),
+        @backingInt(@import("opcode.zig").Opcode.OP_0),
     });
 
     var tx = Transaction{
@@ -841,11 +841,11 @@ test "thread verifyPair clears altstack between unlocking and locking scripts" {
     try std.testing.expectError(error.AltStackUnderflow, verifyScripts(.{
         .allocator = allocator,
     }, Script.init(&[_]u8{
-        @intFromEnum(@import("opcode.zig").Opcode.OP_1),
-        @intFromEnum(@import("opcode.zig").Opcode.OP_TOALTSTACK),
+        @backingInt(@import("opcode.zig").Opcode.OP_1),
+        @backingInt(@import("opcode.zig").Opcode.OP_TOALTSTACK),
     }), Script.init(&[_]u8{
-        @intFromEnum(@import("opcode.zig").Opcode.OP_FROMALTSTACK),
-        @intFromEnum(@import("opcode.zig").Opcode.OP_1),
+        @backingInt(@import("opcode.zig").Opcode.OP_FROMALTSTACK),
+        @backingInt(@import("opcode.zig").Opcode.OP_1),
     })));
 }
 
@@ -854,7 +854,7 @@ test "thread executeScript transfers state ownership to result" {
 
     var thread = ScriptThread.init(.{ .allocator = allocator });
     var result = try thread.executeScript(Script.init(&[_]u8{
-        @intFromEnum(@import("opcode.zig").Opcode.OP_1),
+        @backingInt(@import("opcode.zig").Opcode.OP_1),
     }));
     defer result.deinit(allocator);
 
@@ -868,7 +868,7 @@ test "thread verifyScriptsDetailed reports final false results without throwing"
     var result = verifyScriptsDetailed(.{
         .allocator = allocator,
     }, Script.init(&[_]u8{}), Script.init(&[_]u8{
-        @intFromEnum(@import("opcode.zig").Opcode.OP_0),
+        @backingInt(@import("opcode.zig").Opcode.OP_0),
     }));
     defer result.deinit(allocator);
 
@@ -886,7 +886,7 @@ test "thread verifyScriptsOutcome collapses owned detailed results" {
         verifyScriptsOutcome(
             .{ .allocator = allocator },
             Script.init(&[_]u8{}),
-            Script.init(&[_]u8{@intFromEnum(@import("opcode.zig").Opcode.OP_0)}),
+            Script.init(&[_]u8{@backingInt(@import("opcode.zig").Opcode.OP_0)}),
         ),
     );
 }
@@ -897,7 +897,7 @@ test "thread verifyScriptsDetailed reports script errors with owned state" {
     var result = verifyScriptsDetailed(.{
         .allocator = allocator,
     }, Script.init(&[_]u8{}), Script.init(&[_]u8{
-        @intFromEnum(@import("opcode.zig").Opcode.OP_FROMALTSTACK),
+        @backingInt(@import("opcode.zig").Opcode.OP_FROMALTSTACK),
     }));
     defer result.deinit(allocator);
 
@@ -913,7 +913,7 @@ test "thread verifyExecutableScriptsDetailed preserves code-part parse failures 
     var result = verifyExecutableScriptsDetailed(.{
         .allocator = allocator,
     }, Script.init(&[_]u8{}), Script.init(&[_]u8{
-        @intFromEnum(@import("opcode.zig").Opcode.OP_PUSHDATA1),
+        @backingInt(@import("opcode.zig").Opcode.OP_PUSHDATA1),
     }));
     defer result.deinit(allocator);
 
@@ -929,16 +929,16 @@ test "thread verifyScriptsTraced captures opcode snapshots before terminal failu
     var traced = verifyScriptsTraced(.{
         .allocator = allocator,
     }, Script.init(&[_]u8{}), Script.init(&[_]u8{
-        @intFromEnum(@import("opcode.zig").Opcode.OP_1),
-        @intFromEnum(@import("opcode.zig").Opcode.OP_FROMALTSTACK),
+        @backingInt(@import("opcode.zig").Opcode.OP_1),
+        @backingInt(@import("opcode.zig").Opcode.OP_FROMALTSTACK),
     }));
     defer traced.deinit(allocator);
 
     try std.testing.expectEqual(VerificationTerminal.script_error, traced.result.terminal);
     try std.testing.expectEqual(@as(usize, 2), traced.trace.steps.items.len);
     try std.testing.expectEqual(ScriptPhase.locking, traced.trace.steps.items[0].phase);
-    try std.testing.expectEqual(@as(u8, @intFromEnum(@import("opcode.zig").Opcode.OP_1)), traced.trace.steps.items[0].opcode_byte);
-    try std.testing.expectEqual(@as(u8, @intFromEnum(@import("opcode.zig").Opcode.OP_FROMALTSTACK)), traced.trace.steps.items[1].opcode_byte);
+    try std.testing.expectEqual(@as(u8, @backingInt(@import("opcode.zig").Opcode.OP_1)), traced.trace.steps.items[0].opcode_byte);
+    try std.testing.expectEqual(@as(u8, @backingInt(@import("opcode.zig").Opcode.OP_FROMALTSTACK)), traced.trace.steps.items[1].opcode_byte);
     try std.testing.expectEqual(@as(usize, 1), traced.trace.steps.items[1].stack.len);
     try std.testing.expectEqual(@as(?*const context.TraceStep, &traced.trace.steps.items[1]), traced.lastStep());
     try std.testing.expectEqual(@as(?*const context.TraceStep, &traced.trace.steps.items[1]), traced.failureStep());
@@ -987,7 +987,7 @@ test "thread verifyPrevoutSpendDetailed uses previous output directly" {
             .{
                 .satoshis = 1,
                 .locking_script = Script.init(&[_]u8{
-                    @intFromEnum(@import("opcode.zig").Opcode.OP_0),
+                    @backingInt(@import("opcode.zig").Opcode.OP_0),
                 }),
             },
         },
@@ -1025,7 +1025,7 @@ test "thread verifyPrevoutSpendOutcome exposes compact results directly" {
             .{
                 .satoshis = 1,
                 .locking_script = Script.init(&[_]u8{
-                    @intFromEnum(@import("opcode.zig").Opcode.OP_0),
+                    @backingInt(@import("opcode.zig").Opcode.OP_0),
                 }),
             },
         },
@@ -1079,7 +1079,7 @@ test "thread legacy P2SH verifies CHECKSIG inside the redeem script" {
     var redeem: [35]u8 = undefined;
     redeem[0] = 33;
     @memcpy(redeem[1..34], &pubkey_sec1);
-    redeem[34] = @intFromEnum(@import("opcode.zig").Opcode.OP_CHECKSIG);
+    redeem[34] = @backingInt(@import("opcode.zig").Opcode.OP_CHECKSIG);
 
     const digest = try sighash.digest(allocator, &tx, 0, Script.init(&redeem), 1_000, sighash.SigHashType.all);
     const der = try private_key.signDigest256(digest.bytes);
@@ -1090,10 +1090,10 @@ test "thread legacy P2SH verifies CHECKSIG inside the redeem script" {
     // P2SH locking script: OP_HASH160 <hash160(redeem)> OP_EQUAL
     const redeem_hash = hash.hash160(&redeem).bytes;
     var locking: [23]u8 = undefined;
-    locking[0] = @intFromEnum(@import("opcode.zig").Opcode.OP_HASH160);
+    locking[0] = @backingInt(@import("opcode.zig").Opcode.OP_HASH160);
     locking[1] = 20;
     @memcpy(locking[2..22], &redeem_hash);
-    locking[22] = @intFromEnum(@import("opcode.zig").Opcode.OP_EQUAL);
+    locking[22] = @backingInt(@import("opcode.zig").Opcode.OP_EQUAL);
 
     var unlocking: std.ArrayListUnmanaged(u8) = .empty;
     defer unlocking.deinit(allocator);
@@ -1118,8 +1118,8 @@ test "thread checks the size of the full locking script, not just the executable
 
     const locking = try allocator.alloc(u8, flags.max_script_size + 1);
     defer allocator.free(locking);
-    @memset(locking, @intFromEnum(@import("opcode.zig").Opcode.OP_1));
-    locking[0] = @intFromEnum(@import("opcode.zig").Opcode.OP_RETURN);
+    @memset(locking, @backingInt(@import("opcode.zig").Opcode.OP_1));
+    locking[0] = @backingInt(@import("opcode.zig").Opcode.OP_RETURN);
 
     const tx = Transaction{
         .version = 1,

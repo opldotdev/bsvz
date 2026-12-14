@@ -13,9 +13,9 @@ const GoRow = struct {
 
 fn numericOpDrop1Hex(allocator: std.mem.Allocator, op: bsvz.script.opcode.Opcode) ![]u8 {
     return builders.scriptHexFromBytes(allocator, &[_]u8{
-        @intFromEnum(op),
-        @intFromEnum(bsvz.script.opcode.Opcode.OP_DROP),
-        @intFromEnum(bsvz.script.opcode.Opcode.OP_1),
+        @backingInt(op),
+        @backingInt(bsvz.script.opcode.Opcode.OP_DROP),
+        @backingInt(bsvz.script.opcode.Opcode.OP_1),
     });
 }
 
@@ -167,9 +167,9 @@ test "go direct script rows: minimaldata numeric arguments" {
     flags.minimal_data = true;
 
     const locking_not_drop_1 = try builders.scriptHexFromBytes(allocator, &[_]u8{
-        @intFromEnum(bsvz.script.opcode.Opcode.OP_NOT),
-        @intFromEnum(bsvz.script.opcode.Opcode.OP_DROP),
-        @intFromEnum(bsvz.script.opcode.Opcode.OP_1),
+        @backingInt(bsvz.script.opcode.Opcode.OP_NOT),
+        @backingInt(bsvz.script.opcode.Opcode.OP_DROP),
+        @backingInt(bsvz.script.opcode.Opcode.OP_1),
     });
     defer allocator.free(locking_not_drop_1);
 
@@ -196,8 +196,8 @@ test "go direct script rows: minimaldata numeric arguments" {
     try expectMinimalDataUnary(allocator, flags, .OP_0NOTEQUAL, "0notequal rejects non-minimal operand");
 
     const locking_pick_drop = try builders.scriptHexFromBytes(allocator, &[_]u8{
-        @intFromEnum(bsvz.script.opcode.Opcode.OP_PICK),
-        @intFromEnum(bsvz.script.opcode.Opcode.OP_DROP),
+        @backingInt(bsvz.script.opcode.Opcode.OP_PICK),
+        @backingInt(bsvz.script.opcode.Opcode.OP_DROP),
     });
     defer allocator.free(locking_pick_drop);
 
@@ -210,9 +210,9 @@ test "go direct script rows: minimaldata numeric arguments" {
     });
 
     const locking_roll_drop_1 = try builders.scriptHexFromBytes(allocator, &[_]u8{
-        @intFromEnum(bsvz.script.opcode.Opcode.OP_ROLL),
-        @intFromEnum(bsvz.script.opcode.Opcode.OP_DROP),
-        @intFromEnum(bsvz.script.opcode.Opcode.OP_1),
+        @backingInt(bsvz.script.opcode.Opcode.OP_ROLL),
+        @backingInt(bsvz.script.opcode.Opcode.OP_DROP),
+        @backingInt(bsvz.script.opcode.Opcode.OP_1),
     });
     defer allocator.free(locking_roll_drop_1);
 
@@ -231,8 +231,8 @@ test "go direct script rows: minimaldata numeric arguments" {
     try expectMinimalDataBinary(allocator, flags, .OP_NUMEQUAL, "numequal rejects non-minimal left operand", "numequal rejects non-minimal right operand");
 
     const locking_numequalverify_1 = try builders.scriptHexFromBytes(allocator, &[_]u8{
-        @intFromEnum(bsvz.script.opcode.Opcode.OP_NUMEQUALVERIFY),
-        @intFromEnum(bsvz.script.opcode.Opcode.OP_1),
+        @backingInt(bsvz.script.opcode.Opcode.OP_NUMEQUALVERIFY),
+        @backingInt(bsvz.script.opcode.Opcode.OP_1),
     });
     defer allocator.free(locking_numequalverify_1);
 
@@ -454,36 +454,36 @@ test "go direct script rows: minimaldata push form boundaries" {
 
     var row1245_bytes: std.ArrayListUnmanaged(u8) = .empty;
     defer row1245_bytes.deinit(allocator);
-    try row1245_bytes.append(allocator, @intFromEnum(bsvz.script.opcode.Opcode.OP_PUSHDATA1));
+    try row1245_bytes.append(allocator, @backingInt(bsvz.script.opcode.Opcode.OP_PUSHDATA1));
     try row1245_bytes.append(allocator, 0x48);
     try row1245_bytes.appendSlice(allocator, push72);
     try row1245_bytes.appendSlice(allocator, &[_]u8{
-        @intFromEnum(bsvz.script.opcode.Opcode.OP_DROP),
-        @intFromEnum(bsvz.script.opcode.Opcode.OP_1),
+        @backingInt(bsvz.script.opcode.Opcode.OP_DROP),
+        @backingInt(bsvz.script.opcode.Opcode.OP_1),
     });
     const row1245_hex = try builders.scriptHexFromBytes(allocator, row1245_bytes.items);
     defer allocator.free(row1245_hex);
 
     var row1246_bytes: std.ArrayListUnmanaged(u8) = .empty;
     defer row1246_bytes.deinit(allocator);
-    try row1246_bytes.append(allocator, @intFromEnum(bsvz.script.opcode.Opcode.OP_PUSHDATA2));
+    try row1246_bytes.append(allocator, @backingInt(bsvz.script.opcode.Opcode.OP_PUSHDATA2));
     try row1246_bytes.appendSlice(allocator, &[_]u8{ 0xff, 0x00 });
     try row1246_bytes.appendSlice(allocator, push255);
     try row1246_bytes.appendSlice(allocator, &[_]u8{
-        @intFromEnum(bsvz.script.opcode.Opcode.OP_DROP),
-        @intFromEnum(bsvz.script.opcode.Opcode.OP_1),
+        @backingInt(bsvz.script.opcode.Opcode.OP_DROP),
+        @backingInt(bsvz.script.opcode.Opcode.OP_1),
     });
     const row1246_hex = try builders.scriptHexFromBytes(allocator, row1246_bytes.items);
     defer allocator.free(row1246_hex);
 
     var row1247_bytes: std.ArrayListUnmanaged(u8) = .empty;
     defer row1247_bytes.deinit(allocator);
-    try row1247_bytes.append(allocator, @intFromEnum(bsvz.script.opcode.Opcode.OP_PUSHDATA4));
+    try row1247_bytes.append(allocator, @backingInt(bsvz.script.opcode.Opcode.OP_PUSHDATA4));
     try row1247_bytes.appendSlice(allocator, &[_]u8{ 0x00, 0x01, 0x00, 0x00 });
     try row1247_bytes.appendSlice(allocator, push256);
     try row1247_bytes.appendSlice(allocator, &[_]u8{
-        @intFromEnum(bsvz.script.opcode.Opcode.OP_DROP),
-        @intFromEnum(bsvz.script.opcode.Opcode.OP_1),
+        @backingInt(bsvz.script.opcode.Opcode.OP_DROP),
+        @backingInt(bsvz.script.opcode.Opcode.OP_1),
     });
     const row1247_hex = try builders.scriptHexFromBytes(allocator, row1247_bytes.items);
     defer allocator.free(row1247_hex);

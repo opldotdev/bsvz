@@ -37,7 +37,7 @@ pub const double_spend_attempted: ArcStatus = "DOUBLE_SPEND_ATTEMPTED";
 pub const seen_in_orphan_mempool: ArcStatus = "SEEN_IN_ORPHAN_MEMPOOL";
 
 fn statusCodeAlloc(allocator: std.mem.Allocator, status: std.http.Status) ![]u8 {
-    return std.fmt.allocPrint(allocator, "{d}", .{@intFromEnum(status)});
+    return std.fmt.allocPrint(allocator, "{d}", .{@backingInt(status)});
 }
 
 fn broadcastError(allocator: std.mem.Allocator, status: std.http.Status, description: []const u8) !types.BroadcastResult {
@@ -90,7 +90,7 @@ fn parseBroadcastResult(
         else => -1,
     };
 
-    const http_ok = @intFromEnum(status) >= 200 and @intFromEnum(status) < 300;
+    const http_ok = @backingInt(status) >= 200 and @backingInt(status) < 300;
     if (status_int == 200 and http_ok) {
         const title_v = obj.get("title") orelse std.json.Value{ .string = "" };
         const title: []const u8 = switch (title_v) {
@@ -120,7 +120,7 @@ fn parseBroadcastResult(
         else => "",
     };
     // Prefer the transport status when the HTTP response itself failed.
-    const code_value: i64 = if (http_ok) status_int else @intFromEnum(status);
+    const code_value: i64 = if (http_ok) status_int else @backingInt(status);
     const code = try std.fmt.allocPrint(allocator, "{d}", .{code_value});
     errdefer allocator.free(code);
     const desc_text = if (title.len > 0) title else body;
