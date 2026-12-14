@@ -68,3 +68,87 @@ test "calculate fee matches sats per kb table" {
         try std.testing.expectEqual(case.expected, fee);
     }
 }
+
+test "compute fee matches serialized transaction size and rate" {
+    const Script = @import("../../script/script.zig").Script;
+    const Input = @import("../input.zig").Input;
+    const Output = @import("../output.zig").Output;
+
+    const inputs = [_]Input{
+        .{
+            .previous_outpoint = .{ .txid = .zero(), .index = 1 },
+            .unlocking_script = Script.init(&[_]u8{ 0x51, 0x51 }),
+            .sequence = 0xffff_ffff,
+        },
+        .{
+            .previous_outpoint = .{ .txid = .zero(), .index = 2 },
+            .unlocking_script = Script.init(&[_]u8{ 0x47, 0x30 }),
+            .sequence = 0,
+        },
+    };
+    const outputs = [_]Output{
+        .{ .satoshis = 1000, .locking_script = Script.init(&[_]u8{ 0x76, 0xa9, 0x14, 0x88, 0xac }) },
+        .{ .satoshis = 0, .locking_script = Script.init(&[_]u8{0x6a}) },
+    };
+    const tx = Transaction.initBorrowed(&inputs, &outputs);
+
+    // 4 + varint(2) + (40 + 1 + 2) * 2 + varint(2) + (8 + 1 + 5) + (8 + 1 + 1) + 4
+    try std.testing.expectEqual(@as(usize, 120), tx.serializedLen());
+
+    const model = SatoshisPerKilobyte{ .satoshis = 500 };
+    try std.testing.expectEqual(@as(u64, 60), try model.computeFee(&tx));
+
+    const exact = SatoshisPerKilobyte{ .satoshis = 1000 };
+    try std.testing.expectEqual(@as(u64, 120), try exact.computeFee(&tx));
+    try std.testing.expectEqual(
+        try calculateFee(@intCast(tx.serializedLen()), 500),
+        try model.computeFee(&tx),
+    );
+}
+
+test "compute fee accounts for multi-byte varints on large scripts" {
+    const Script = @import("../../script/script.zig").Script;
+    const Input = @import("../input.zig").Input;
+    const Output = @import("../output.zig").Output;
+
+    const long_script = @as([253]u8, @splat(0x51));
+    const inputs = [_]Input{.{
+        .previous_outpoint = .{ .txid = .zero(), .index = 0 },
+        .unlocking_script = Script.init(&long_script),
+        .sequence = 0,
+    }};
+    const outputs = [_]Output{.{
+        .satoshis = 0,
+        .locking_script = Script.init(&long_script),
+    }};
+    const tx = Transaction.initBorrowed(&inputs, &outputs);
+
+    // 4 + 1 + (40 + 3 + 253) + 1 + (8 + 3 + 253) + 4
+    try std.testing.expectEqual(@as(usize, 570), tx.serializedLen());
+
+    const model = SatoshisPerKilobyte{ .satoshis = 1000 };
+    try std.testing.expectEqual(@as(u64, 570), try model.computeFee(&tx));
+}
+
+test "compute fee rejects inputs without an unlocking script" {
+    const Input = @import("../input.zig").Input;
+    const Output = @import("../output.zig").Output;
+
+    const inputs = [_]Input{Input.empty()};
+    const outputs = [_]Output{Output.empty()};
+    const tx = Transaction.initBorrowed(&inputs, &outputs);
+
+    const model = SatoshisPerKilobyte{ .satoshis = 1000 };
+    try std.testing.expectError(error.NoUnlockingScript, model.computeFee(&tx));
+}
+
+test "compute fee handles a transaction with no inputs or outputs" {
+    const Input = @import("../input.zig").Input;
+    const Output = @import("../output.zig").Output;
+
+    const tx = Transaction.initBorrowed(&[_]Input{}, &[_]Output{});
+    const model = SatoshisPerKilobyte{ .satoshis = 1000 };
+
+    // version (4) + input count (1) + output count (1) + lock time (4)
+    try std.testing.expectEqual(@as(u64, 10), try model.computeFee(&tx));
+}

@@ -30,3 +30,54 @@ pub const ScriptChunk = union(enum) {
     push_data: PushData,
     op_return_data: []const u8,
 };
+
+test "push encoding direct encodes short payload length as opcode" {
+    const std = @import("std");
+
+    try std.testing.expectEqual(@as(u8, 0x00), try PushEncoding.direct.opcodeByte(0));
+    try std.testing.expectEqual(@as(u8, 0x01), try PushEncoding.direct.opcodeByte(1));
+    try std.testing.expectEqual(@as(u8, 75), try PushEncoding.direct.opcodeByte(75));
+}
+
+test "push encoding direct rejects payloads larger than 75 bytes" {
+    const std = @import("std");
+
+    try std.testing.expectError(error.InvalidPushData, PushEncoding.direct.opcodeByte(76));
+    try std.testing.expectError(error.InvalidPushData, PushEncoding.direct.opcodeByte(1000));
+}
+
+test "push encoding data opcodes match script opcode bytes" {
+    const std = @import("std");
+
+    try std.testing.expectEqual(@backingInt(Opcode.OP_PUSHDATA1), try PushEncoding.OP_PUSHDATA1.opcodeByte(0));
+    try std.testing.expectEqual(@backingInt(Opcode.OP_PUSHDATA1), try PushEncoding.OP_PUSHDATA1.opcodeByte(76));
+    try std.testing.expectEqual(@backingInt(Opcode.OP_PUSHDATA2), try PushEncoding.OP_PUSHDATA2.opcodeByte(256));
+    try std.testing.expectEqual(@backingInt(Opcode.OP_PUSHDATA4), try PushEncoding.OP_PUSHDATA4.opcodeByte(70_000));
+}
+
+test "script chunk variants keep their payloads" {
+    const std = @import("std");
+    const data = [_]u8{ 0x01, 0x02 };
+
+    const push = ScriptChunk{ .push_data = .{ .data = &data, .encoding = .OP_PUSHDATA1 } };
+    try std.testing.expectEqual(std.meta.Tag(ScriptChunk).push_data, std.meta.activeTag(push));
+    switch (push) {
+        .push_data => |push_data| {
+            try std.testing.expectEqualSlices(u8, &data, push_data.data);
+            try std.testing.expectEqual(PushEncoding.OP_PUSHDATA1, push_data.encoding);
+        },
+        else => return error.TestUnexpectedResult,
+    }
+
+    const opcode = ScriptChunk{ .opcode = .OP_CHECKSIG };
+    switch (opcode) {
+        .opcode => |op| try std.testing.expectEqual(Opcode.OP_CHECKSIG, op),
+        else => return error.TestUnexpectedResult,
+    }
+
+    const op_return = ScriptChunk{ .op_return_data = &data };
+    switch (op_return) {
+        .op_return_data => |bytes| try std.testing.expectEqualSlices(u8, &data, bytes),
+        else => return error.TestUnexpectedResult,
+    }
+}

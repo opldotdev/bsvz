@@ -56,3 +56,73 @@ pub const TxSignature = struct {
         };
     }
 };
+
+const test_scheme = std.crypto.sign.ecdsa.EcdsaSecp256k1Sha256;
+
+fn testSignature() !test_scheme.Signature {
+    var secret = @as([32]u8, @splat(0));
+    secret[31] = 1;
+    const secret_key = try test_scheme.SecretKey.fromBytes(secret);
+    const key_pair = try test_scheme.KeyPair.fromSecretKey(secret_key);
+    return key_pair.sign("bsvz signature", null);
+}
+
+test "der signature from DER preserves bytes and length" {
+    const der_bytes = [_]u8{ 0x30, 0x06, 0x02, 0x01, 0x01, 0x02, 0x01, 0x01 };
+
+    const sig = try DerSignature.fromDer(&der_bytes);
+    try std.testing.expectEqual(der_bytes.len, sig.len);
+    try std.testing.expectEqualSlices(u8, &der_bytes, sig.asSlice());
+    try std.testing.expectEqual(@as(u8, 0), sig.bytes[der_bytes.len]);
+}
+
+test "der signature rejects empty and oversized DER buffers" {
+    try std.testing.expectError(error.InvalidEncoding, DerSignature.fromDer(&[_]u8{}));
+
+    const max = @as([max_der_signature_len]u8, @splat(0));
+    const ok = try DerSignature.fromDer(&max);
+    try std.testing.expectEqual(max_der_signature_len, ok.len);
+
+    const too_long = @as([max_der_signature_len + 1]u8, @splat(0));
+    try std.testing.expectError(error.InvalidEncoding, DerSignature.fromDer(&too_long));
+}
+
+test "der signature from std signature roundtrips through to std signature" {
+    const der_sig = DerSignature.fromStdSignature(test_scheme, try testSignature());
+
+    try std.testing.expect(der_sig.len > 0);
+    try std.testing.expect(der_sig.len <= max_der_signature_len);
+
+    const parsed = try der_sig.toStdSignature(test_scheme);
+    var buf: [test_scheme.Signature.der_encoded_length_max]u8 = undefined;
+    try std.testing.expectEqualSlices(u8, der_sig.asSlice(), parsed.toDer(&buf));
+}
+
+test "to std signature rejects malformed DER" {
+    const malformed = [_]u8{ 0x30, 0x02, 0x01, 0x00 };
+
+    const sig = try DerSignature.fromDer(&malformed);
+    try std.testing.expectError(error.InvalidEncoding, sig.toStdSignature(test_scheme));
+}
+
+test "tx signature checksig format appends the sighash byte" {
+    const allocator = std.testing.allocator;
+    const der = DerSignature.fromStdSignature(test_scheme, try testSignature());
+    const tx_sig = TxSignature{ .der = der, .sighash_type = 0x41 };
+
+    const checksig = try tx_sig.toChecksigFormat(allocator);
+    defer allocator.free(checksig);
+
+    try std.testing.expectEqual(der.len + 1, checksig.len);
+    try std.testing.expectEqual(@as(u8, 0x41), checksig[checksig.len - 1]);
+    try std.testing.expectEqualSlices(u8, der.asSlice(), checksig[0 .. checksig.len - 1]);
+
+    const parsed = try TxSignature.fromChecksigFormat(checksig);
+    try std.testing.expectEqual(@as(u8, 0x41), parsed.sighash_type);
+    try std.testing.expectEqualSlices(u8, der.asSlice(), parsed.der.asSlice());
+}
+
+test "from checksig format rejects buffers shorter than a sighash byte plus DER" {
+    try std.testing.expectError(error.InvalidEncoding, TxSignature.fromChecksigFormat(&[_]u8{}));
+    try std.testing.expectError(error.InvalidEncoding, TxSignature.fromChecksigFormat(&[_]u8{0x30}));
+}
