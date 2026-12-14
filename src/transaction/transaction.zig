@@ -100,21 +100,21 @@ pub const Transaction = struct {
         const version = try readIntLE(i32, bytes, cursor);
 
         var extended = false;
-        var input_count_varint = try primitives.varint.VarInt.parse(bytes[cursor.*..]);
+        var input_count_varint = try primitives.varint.VarInt.parseCanonical(bytes[cursor.*..]);
         cursor.* += input_count_varint.len;
         var input_count = std.math.cast(usize, input_count_varint.value) orelse return error.Overflow;
         // When input_count is 0 we peek output_count; if >0 reuse it instead of reading twice.
         var prefetched_output_count: ?usize = null;
 
         if (input_count == 0) {
-            const output_count_varint = try primitives.varint.VarInt.parse(bytes[cursor.*..]);
+            const output_count_varint = try primitives.varint.VarInt.parseCanonical(bytes[cursor.*..]);
             cursor.* += output_count_varint.len;
             const oc = std.math.cast(usize, output_count_varint.value) orelse return error.Overflow;
             if (oc == 0) {
                 const lock_bytes = try readIntBE(u32, bytes, cursor);
                 if (lock_bytes == 0xEF) {
                     extended = true;
-                    input_count_varint = try primitives.varint.VarInt.parse(bytes[cursor.*..]);
+                    input_count_varint = try primitives.varint.VarInt.parseCanonical(bytes[cursor.*..]);
                     cursor.* += input_count_varint.len;
                     input_count = std.math.cast(usize, input_count_varint.value) orelse return error.Overflow;
                 } else {
@@ -149,7 +149,7 @@ pub const Transaction = struct {
             cursor.* += 32;
             const index = try readIntLE(u32, bytes, cursor);
 
-            const script_len_varint = try primitives.varint.VarInt.parse(bytes[cursor.*..]);
+            const script_len_varint = try primitives.varint.VarInt.parseCanonical(bytes[cursor.*..]);
             cursor.* += script_len_varint.len;
             const script_len = std.math.cast(usize, script_len_varint.value) orelse return error.Overflow;
             try requireRemaining(bytes, cursor.*, script_len);
@@ -165,7 +165,7 @@ pub const Transaction = struct {
             var source_output: ?Output = null;
             if (extended) {
                 const satoshis = try readIntLE(i64, bytes, cursor);
-                const src_len_varint = try primitives.varint.VarInt.parse(bytes[cursor.*..]);
+                const src_len_varint = try primitives.varint.VarInt.parseCanonical(bytes[cursor.*..]);
                 cursor.* += src_len_varint.len;
                 const src_len = std.math.cast(usize, src_len_varint.value) orelse return error.Overflow;
                 if (src_len > 0) {
@@ -191,7 +191,7 @@ pub const Transaction = struct {
         }
 
         const output_count: usize = if (prefetched_output_count) |o| o else blk: {
-            const output_count_varint = try primitives.varint.VarInt.parse(bytes[cursor.*..]);
+            const output_count_varint = try primitives.varint.VarInt.parseCanonical(bytes[cursor.*..]);
             cursor.* += output_count_varint.len;
             break :blk std.math.cast(usize, output_count_varint.value) orelse return error.Overflow;
         };
@@ -206,7 +206,7 @@ pub const Transaction = struct {
             try requireRemaining(bytes, cursor.*, 8);
             const satoshis = try readIntLE(i64, bytes, cursor);
             if (!primitives.money.isValidAmount(satoshis)) return error.InvalidAmount;
-            const script_len_varint = try primitives.varint.VarInt.parse(bytes[cursor.*..]);
+            const script_len_varint = try primitives.varint.VarInt.parseCanonical(bytes[cursor.*..]);
             cursor.* += script_len_varint.len;
             const script_len = std.math.cast(usize, script_len_varint.value) orelse return error.Overflow;
             try requireRemaining(bytes, cursor.*, script_len);
@@ -739,4 +739,15 @@ test "transaction parse rejects out-of-range output amounts" {
     const too_large = try primitives.hex.decode(allocator, "010000000001010040075af0750700015100000000");
     defer allocator.free(too_large);
     try std.testing.expectError(error.InvalidAmount, Transaction.parse(allocator, too_large));
+}
+
+test "transaction parse rejects non-canonical varints" {
+    const allocator = std.testing.allocator;
+    // input count 1 encoded as fd 01 00 instead of 01
+    const raw = try primitives.hex.decode(
+        allocator,
+        "01000000fd0100" ++ "0000000000000000000000000000000000000000000000000000000000000000" ++ "00000000" ++ "00" ++ "ffffffff" ++ "00" ++ "00000000",
+    );
+    defer allocator.free(raw);
+    try std.testing.expectError(error.NonCanonical, Transaction.parse(allocator, raw));
 }

@@ -85,6 +85,8 @@ pub const Beef = struct {
     allocator: std.mem.Allocator,
     bumps: []MerklePath,
     transactions: std.AutoHashMap(primitives.chainhash.Hash, BeefTx),
+    /// Wire version used when serializing (BEEF_V1 or BEEF_V2).
+    version: u32 = BEEF_V2,
 
     pub fn init(allocator: std.mem.Allocator) Beef {
         return .{
@@ -146,7 +148,7 @@ pub const Beef = struct {
     }
 
     pub fn bytes(self: *const Beef) ![]u8 {
-        return self.bytesV2();
+        return if (self.version == BEEF_V1) self.bytesV1() else self.bytesV2();
     }
 
     pub fn findTransaction(self: *const Beef, txid: primitives.chainhash.Hash) ?*const txmod.Transaction {
@@ -154,6 +156,17 @@ pub const Beef = struct {
             if (entry.transaction) |*tx| return tx;
         }
         return null;
+    }
+
+    /// True when the BEEF knows about `txid`, even as a txid-only entry.
+    pub fn knownTxid(self: *const Beef, txid: primitives.chainhash.Hash) bool {
+        return self.transactions.contains(txid);
+    }
+
+    /// True when `txid` is present without its raw transaction.
+    pub fn isTxidOnly(self: *const Beef, txid: primitives.chainhash.Hash) bool {
+        const entry = self.transactions.get(txid) orelse return false;
+        return entry.data_format == .TxIDOnly;
     }
 
     pub fn findBumpByHash(self: *const Beef, txid: primitives.chainhash.Hash) ?*const MerklePath {
@@ -165,6 +178,9 @@ pub const Beef = struct {
         for (self.bumps) |*bump| {
             if (bump.path.len == 0) continue;
             for (bump.path[0]) |leaf| {
+                // Only a leaf flagged as txid identifies the transaction;
+                // hashes without the flag are siblings.
+                if (leaf.txid != true) continue;
                 if (leaf.hash) |hash| {
                     if (std.mem.eql(u8, &hash.bytes, &txid.bytes)) return bump;
                 }
@@ -441,10 +457,86 @@ pub const Beef = struct {
 
         return out.toOwnedSlice(self.allocator);
     }
+
+    /// Legacy BEEF v1: each transaction is raw bytes followed by a
+    /// has-bump byte (and a bump index). Ancestors are written before
+    /// descendants so the subject transaction is last, as v1 readers expect.
+    fn bytesV1(self: *const Beef) ![]u8 {
+        var out = std.ArrayList(u8).initCapacity(self.allocator, 128) catch return error.OutOfMemory;
+        defer out.deinit(self.allocator);
+
+        try writeVersionAndBUMPs(self, &out);
+
+        var buf: [9]u8 = undefined;
+        const tx_len = try primitives.varint.VarInt.encodeInto(&buf, self.transactions.count());
+        try out.appendSlice(self.allocator, buf[0..tx_len]);
+
+        const keys = try collectKeys(self.allocator, &self.transactions);
+        defer self.allocator.free(keys);
+
+        var written = std.AutoHashMap(primitives.chainhash.Hash, void).init(self.allocator);
+        defer written.deinit();
+
+        var referenced = std.AutoHashMap(primitives.chainhash.Hash, void).init(self.allocator);
+        defer referenced.deinit();
+        for (keys) |txid| {
+            const entry = self.transactions.get(txid) orelse continue;
+            const tx = entry.transaction orelse continue;
+            for (tx.inputs) |input| {
+                const source = primitives.chainhash.Hash{ .bytes = input.previous_outpoint.txid.bytes };
+                if (self.transactions.contains(source)) try referenced.put(source, {});
+            }
+        }
+
+        // Non-roots first (ancestor order), roots last.
+        for (keys) |txid| {
+            if (!referenced.contains(txid)) continue;
+            try self.writeTransactionV1(&out, txid, &written);
+        }
+        for (keys) |txid| {
+            if (referenced.contains(txid)) continue;
+            try self.writeTransactionV1(&out, txid, &written);
+        }
+
+        return out.toOwnedSlice(self.allocator);
+    }
+
+    fn writeTransactionV1(
+        self: *const Beef,
+        out: *std.ArrayList(u8),
+        txid: primitives.chainhash.Hash,
+        written: *std.AutoHashMap(primitives.chainhash.Hash, void),
+    ) !void {
+        if (written.contains(txid)) return;
+        const entry = self.transactions.get(txid) orelse return;
+        // BEEF v1 cannot represent txid-only entries.
+        const tx = entry.transaction orelse return error.InvalidEncoding;
+
+        for (tx.inputs) |input| {
+            const source = primitives.chainhash.Hash{ .bytes = input.previous_outpoint.txid.bytes };
+            if (self.transactions.contains(source)) try self.writeTransactionV1(out, source, written);
+        }
+
+        const tx_bytes = try tx.serialize(self.allocator);
+        defer self.allocator.free(tx_bytes);
+        try out.appendSlice(self.allocator, tx_bytes);
+
+        if (entry.bump_index) |idx| {
+            try out.append(self.allocator, 1);
+            var buf: [9]u8 = undefined;
+            const idx_len = try primitives.varint.VarInt.encodeInto(&buf, idx);
+            try out.appendSlice(self.allocator, buf[0..idx_len]);
+        } else {
+            try out.append(self.allocator, 0);
+        }
+        try written.put(txid, {});
+    }
 };
 
 pub fn newBeefV1(allocator: std.mem.Allocator) Beef {
-    return Beef.init(allocator);
+    var beef = Beef.init(allocator);
+    beef.version = BEEF_V1;
+    return beef;
 }
 
 pub fn newBeefV2(allocator: std.mem.Allocator) Beef {
@@ -475,6 +567,7 @@ fn newBeefFromBytesDepth(allocator: std.mem.Allocator, bytes: []const u8, depth:
     var cursor: usize = 0;
     const version = try readVersion(bytes, &cursor);
     var beef = Beef.init(allocator);
+    beef.version = version;
     errdefer beef.deinit();
 
     beef.bumps = try readBUMPs(allocator, bytes, &cursor);
@@ -709,7 +802,7 @@ pub fn fromBeefInto(
 
 fn writeVersionAndBUMPs(self: *const Beef, out: *std.ArrayList(u8)) !void {
     var ver_buf: [4]u8 = undefined;
-    std.mem.writeInt(u32, &ver_buf, BEEF_V2, .little);
+    std.mem.writeInt(u32, &ver_buf, self.version, .little);
     try out.appendSlice(self.allocator, &ver_buf);
 
     var buf: [9]u8 = undefined;
@@ -1700,4 +1793,90 @@ test "atomicBeefFromTransaction rejects unresolved ancestry by default" {
         error.MissingSourceTransaction,
         atomicBeefFromTransaction(allocator, &tx),
     );
+}
+
+test "BEEF v1 serializes ancestors first and round trips" {
+    const allocator = std.testing.allocator;
+
+    var parent = txmod.Transaction{
+        .version = 1,
+        .inputs = try allocator.alloc(Input, 0),
+        .outputs = try allocator.alloc(Output, 1),
+        .lock_time = 0,
+    };
+    defer parent.deinit(allocator);
+    @constCast(parent.outputs)[0] = .{ .satoshis = 10, .locking_script = .{ .bytes = &[_]u8{0x51} } };
+    const parent_txid = try txidFor(allocator, &parent);
+
+    var child = txmod.Transaction{
+        .version = 1,
+        .inputs = try allocator.alloc(Input, 1),
+        .outputs = try allocator.alloc(Output, 1),
+        .lock_time = 0,
+    };
+    defer child.deinit(allocator);
+    @constCast(child.inputs)[0] = .{
+        .previous_outpoint = .{ .txid = .{ .bytes = parent_txid.bytes }, .index = 0 },
+        .unlocking_script = .{ .bytes = &[_]u8{0x51} },
+        .sequence = 0xffff_ffff,
+    };
+    @constCast(child.outputs)[0] = .{ .satoshis = 5, .locking_script = .{ .bytes = &[_]u8{0x51} } };
+    const child_txid = try txidFor(allocator, &child);
+
+    var beef = newBeefV1(allocator);
+    defer beef.deinit();
+    try beef.transactions.put(parent_txid, .{
+        .data_format = .RawTx,
+        .transaction = try parent.clone(allocator),
+    });
+    try beef.transactions.put(child_txid, .{
+        .data_format = .RawTx,
+        .transaction = try child.clone(allocator),
+    });
+
+    const serialized = try beef.bytes();
+    defer allocator.free(serialized);
+    try std.testing.expectEqual(@as(u32, BEEF_V1), try readU32LE(serialized, 0));
+
+    var parsed = try parseBeef(allocator, serialized);
+    defer parsed.deinit();
+    try std.testing.expectEqual(child_txid, parsed.txid.?);
+
+    var legacy = try newTransactionFromBeef(allocator, serialized);
+    defer legacy.deinit(allocator);
+    try std.testing.expectEqual(child_txid, try txidFor(allocator, &legacy));
+}
+
+test "txid-only BEEF entries are discoverable without a transaction" {
+    const allocator = std.testing.allocator;
+    const txid = primitives.chainhash.Hash{ .bytes = @as([32]u8, @splat(0x77)) };
+
+    var beef = newBeefV2(allocator);
+    defer beef.deinit();
+    try beef.transactions.put(txid, .{ .data_format = .TxIDOnly, .known_txid = txid });
+
+    try std.testing.expect(beef.knownTxid(txid));
+    try std.testing.expect(beef.isTxidOnly(txid));
+    try std.testing.expect(beef.findTransaction(txid) == null);
+    try std.testing.expect(!beef.knownTxid(.{ .bytes = @as([32]u8, @splat(0x78)) }));
+}
+
+test "findBumpByHash ignores level-zero siblings without the txid flag" {
+    const allocator = std.testing.allocator;
+    const txid = primitives.chainhash.Hash{ .bytes = @as([32]u8, @splat(0x99)) };
+
+    var beef = newBeefV2(allocator);
+    defer beef.deinit();
+    beef.bumps = try allocator.alloc(MerklePath, 1);
+    beef.bumps[0] = .{
+        .block_height = 1,
+        .path = try allocator.alloc([]@import("../spv/merkle_path.zig").PathElement, 1),
+    };
+    beef.bumps[0].path[0] = try allocator.alloc(@import("../spv/merkle_path.zig").PathElement, 1);
+    beef.bumps[0].path[0][0] = .{ .offset = 1, .hash = .{ .bytes = txid.bytes }, .txid = null };
+
+    try std.testing.expect(beef.findBumpByHash(txid) == null);
+
+    beef.bumps[0].path[0][0].txid = true;
+    try std.testing.expect(beef.findBumpByHash(txid) != null);
 }

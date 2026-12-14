@@ -156,8 +156,14 @@ pub const ExtendedKey = struct {
 
     pub fn derivePath(self: ExtendedKey, path: []const u8) Error!ExtendedKey {
         if (path.len == 0) return self;
+        // Accept both "m/44'/0'" and "44'/0'" (the "m" is the current key).
+        var rest = path;
+        if (rest[0] == 'm' and (rest.len == 1 or rest[1] == '/')) {
+            rest = rest[1..];
+            if (rest.len > 0) rest = rest[1..];
+        }
         var cur = self;
-        var it = std.mem.splitScalar(u8, path, '/');
+        var it = std.mem.splitScalar(u8, rest, '/');
         while (it.next()) |seg| {
             if (seg.len == 0) continue;
             const idx = try parsePathSegment(seg);
@@ -375,4 +381,17 @@ test "bip32 errors" {
 
     try std.testing.expectError(error.InvalidSeedLen, newMaster(&@as([8]u8, @splat(0)), Versions.mainnet));
     try std.testing.expectError(error.InvalidChecksum, parseAlloc(allocator, "xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHx"));
+}
+
+test "derivePath accepts an m/ prefix" {
+    var seed = @as([32]u8, @splat(0x5a));
+    const master = try newMaster(&seed, Versions.mainnet);
+
+    const with_prefix = try master.derivePath("m/44'/236'/0'");
+    const without_prefix = try master.derivePath("44'/236'/0'");
+    try std.testing.expectEqual(without_prefix.child_num, with_prefix.child_num);
+    try std.testing.expectEqual(without_prefix.depth, with_prefix.depth);
+
+    const same = try master.derivePath("m");
+    try std.testing.expectEqual(master.depth, same.depth);
 }

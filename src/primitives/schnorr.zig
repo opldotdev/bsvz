@@ -17,6 +17,12 @@ pub const Schnorr = struct {
         B: ec.PublicKey,
         S: ec.PublicKey,
     ) !Proof {
+        // Validate the statement the proof is about: A = a·G and S = a·B.
+        const expected_A = try a.publicKey();
+        if (!A.eql(expected_A)) return error.InvalidKey;
+        const expected_S = try B.mulScalar(a.toBytes());
+        if (!S.eql(expected_S)) return error.InvalidKey;
+
         const r = try ec.PrivateKey.generate();
         const R = try r.publicKey();
         const S_prime = try B.mulScalar(r.toBytes());
@@ -98,4 +104,8 @@ test "schnorr proof roundtrip" {
     const S = try B.mulScalar(a.toBytes());
     const proof = try Schnorr.generateProof(a, A, B, S);
     try std.testing.expect(try Schnorr.verifyProof(A, B, S, proof));
+
+    // A statement that does not hold must be rejected up front.
+    const wrong_S = try B.mulScalar(b.toBytes());
+    try std.testing.expectError(error.InvalidKey, Schnorr.generateProof(a, A, B, wrong_S));
 }

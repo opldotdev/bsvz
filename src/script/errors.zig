@@ -44,4 +44,5 @@ pub const ScriptError = error{
     DisabledOpcode,
     InvalidNumberRange,
     IllegalChronicle,
+    InvalidFlagCombination,
 };

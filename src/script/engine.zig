@@ -157,6 +157,7 @@ fn executeIntoState(
     trace: ?*ExecutionTrace,
 ) Error!void {
     try checkScriptSize(ctx, script);
+    ctx.flags.validate() catch return error.InvalidFlagCombination;
 
     var cursor: usize = 0;
     var early_return_after_genesis = false;

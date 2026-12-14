@@ -16,7 +16,13 @@ pub const MerklePath = struct {
 
     pub fn parse(allocator: std.mem.Allocator, data: []const u8) !MerklePath {
         var cursor: usize = 0;
-        return parseFromCursor(allocator, data, &cursor);
+        const path = try parseFromCursor(allocator, data, &cursor);
+        errdefer {
+            var parsed = path;
+            parsed.deinit(allocator);
+        }
+        if (cursor != data.len) return error.InvalidEncoding;
+        return path;
     }
 
     pub fn parseFromCursor(
@@ -112,6 +118,8 @@ pub const MerklePath = struct {
                 try out.appendSlice(allocator, buf[0..off_len]);
                 var flags: u8 = 0;
                 if (leaf.duplicate) |dup| {
+                    // A duplicate leaf has no hash of its own on the wire.
+                    if (dup and leaf.hash != null) return error.InvalidEncoding;
                     if (dup) flags |= 1;
                 }
                 if (leaf.txid) |flag| {
@@ -504,4 +512,19 @@ test "merkle path computeRoot bounds work on adversarial sparse BUMP" {
 
     var path = MerklePath{ .block_height = 1, .path = levels };
     try std.testing.expectError(error.InvalidEncoding, path.computeRoot(allocator, txid));
+}
+
+test "merkle path parse rejects trailing bytes" {
+    const allocator = std.testing.allocator;
+    const raw = try primitives.hex.decode(allocator, "010100");
+    defer allocator.free(raw);
+
+    var path = try MerklePath.parse(allocator, raw);
+    defer path.deinit(allocator);
+
+    const with_trailing = try allocator.alloc(u8, raw.len + 1);
+    defer allocator.free(with_trailing);
+    @memcpy(with_trailing[0..raw.len], raw);
+    with_trailing[raw.len] = 0xaa;
+    try std.testing.expectError(error.InvalidEncoding, MerklePath.parse(allocator, with_trailing));
 }

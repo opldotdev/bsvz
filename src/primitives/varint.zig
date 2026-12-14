@@ -36,6 +36,14 @@ pub const VarInt = struct {
         };
     }
 
+    /// Like `parse`, but rejects non-minimal encodings (the node's
+    /// `ReadCompactSize` behavior).
+    pub fn parseCanonical(bytes: []const u8) error{ EndOfStream, NonCanonical }!VarInt {
+        const parsed = try parse(bytes);
+        if (encodedLen(parsed.value) != parsed.len) return error.NonCanonical;
+        return parsed;
+    }
+
     pub fn encodeInto(out: []u8, value: u64) !usize {
         const len = encodedLen(value);
         if (out.len < len) return error.EndOfStream;
@@ -104,4 +112,14 @@ test "varint encode and parse roundtrip across widths" {
         try std.testing.expectEqual(len, parsed.len);
         try std.testing.expectEqual(VarInt.encodedLen(value), len);
     }
+}
+
+test "varint canonical parsing rejects non-minimal encodings" {
+    const canonical = try VarInt.parseCanonical(&[_]u8{ 0xfd, 0xfd, 0x00 });
+    try std.testing.expectEqual(@as(u64, 0xfd), canonical.value);
+
+    try std.testing.expectError(error.NonCanonical, VarInt.parseCanonical(&[_]u8{ 0xfd, 0x01, 0x00 }));
+    try std.testing.expectError(error.NonCanonical, VarInt.parseCanonical(&[_]u8{ 0xfe, 0xff, 0xff, 0x00, 0x00 }));
+    try std.testing.expectError(error.NonCanonical, VarInt.parseCanonical(&[_]u8{ 0xff, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 }));
+    try std.testing.expectError(error.EndOfStream, VarInt.parseCanonical(&[_]u8{0xfd}));
 }

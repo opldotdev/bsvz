@@ -55,6 +55,8 @@ pub fn recoverPubkey(
 }
 
 /// Compare P2PKH address string (base58check) to pubkey implied by the signature.
+/// Honors the compression flag encoded in the compact signature, so
+/// signatures made for uncompressed keys verify against their address.
 pub fn verifyMessage(
     allocator: std.mem.Allocator,
     network: primitives.network.Network,
@@ -63,7 +65,14 @@ pub fn verifyMessage(
     message: []const u8,
 ) !void {
     const rec = try recoverPubkey(sig65, message, allocator);
-    const expected = try address.encodeP2pkhFromPublicKey(allocator, network, rec.pubkey);
+    var uncompressed: [65]u8 = undefined;
+    const pubkey_bytes: []const u8 = if (rec.is_compressed)
+        &rec.pubkey.bytes
+    else blk: {
+        uncompressed = rec.pubkey.toUncompressedSec1();
+        break :blk &uncompressed;
+    };
+    const expected = try address.encodeP2pkh(allocator, network, crypto.hash.hash160(pubkey_bytes));
     defer allocator.free(expected);
     if (!std.mem.eql(u8, expected, address_str)) return error.AddressMismatch;
 }
@@ -82,5 +91,24 @@ test "bsm sign / recover / verify roundtrip" {
 
     const addr = try address.encodeP2pkhFromPublicKey(allocator, .mainnet, pk);
     defer allocator.free(addr);
+    try verifyMessage(allocator, .mainnet, addr, sig, message);
+}
+
+test "bsm verifies uncompressed signatures against the uncompressed address" {
+    const allocator = std.testing.allocator;
+    var kb: [32]u8 = @as([32]u8, @splat(0));
+    kb[31] = 1;
+    const sk = try crypto.PrivateKey.fromBytes(kb);
+    const message = "hello uncompressed";
+
+    const sig = try signMessageWithCompression(sk, message, allocator, false);
+    const rec = try recoverPubkey(sig, message, allocator);
+    try std.testing.expect(!rec.is_compressed);
+
+    const pk = try sk.publicKey();
+    const uncompressed = pk.toUncompressedSec1();
+    const addr = try address.encodeP2pkh(allocator, .mainnet, crypto.hash.hash160(&uncompressed));
+    defer allocator.free(addr);
+
     try verifyMessage(allocator, .mainnet, addr, sig, message);
 }

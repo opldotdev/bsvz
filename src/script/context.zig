@@ -39,6 +39,11 @@ pub const ExecutionFlags = struct {
     verify_check_locktime: bool = false,
     verify_check_sequence: bool = false,
 
+    pub fn validate(self: ExecutionFlags) error{InvalidFlagCombination}!void {
+        // A UTXO created after Chronicle only exists under Chronicle rules.
+        if (self.utxo_after_chronicle and !self.chronicle) return error.InvalidFlagCombination;
+    }
+
     /// Default rules: post-Chronicle (malleability relaxation applies to
     /// transactions with version > 1; new opcodes active for post-Chronicle UTXOs).
     pub fn postChronicleBsv() ExecutionFlags {
@@ -211,6 +216,13 @@ pub const ExecutionTrace = struct {
         early_return_before: bool,
         state: *const ExecutionState,
     ) !void {
+        const stack = try cloneItems(allocator, state.stack.items);
+        errdefer freeItems(allocator, stack);
+        const alt_stack = try cloneItems(allocator, state.alt_stack.items);
+        errdefer freeItems(allocator, alt_stack);
+        const condition_stack = try allocator.dupe(bool, state.condition_stack.items);
+        errdefer allocator.free(condition_stack);
+
         try self.steps.append(allocator, .{
             .phase = phase,
             .opcode_offset = opcode_offset,
@@ -219,9 +231,9 @@ pub const ExecutionTrace = struct {
             .early_return_before = early_return_before,
             .ops_executed_before = state.ops_executed,
             .last_code_separator_before = state.last_code_separator,
-            .stack = try cloneItems(allocator, state.stack.items),
-            .alt_stack = try cloneItems(allocator, state.alt_stack.items),
-            .condition_stack = try allocator.dupe(bool, state.condition_stack.items),
+            .stack = stack,
+            .alt_stack = alt_stack,
+            .condition_stack = condition_stack,
         });
     }
 
@@ -384,4 +396,16 @@ test "execution trace captures independent snapshots" {
     try std.testing.expect(std.mem.indexOf(u8, rendered.written(), "ExecutionTrace(steps=1)") != null);
     try std.testing.expect(std.mem.indexOf(u8, rendered.written(), "OP_DUP") != null);
     try std.testing.expect(std.mem.indexOf(u8, rendered.written(), "0x76") != null);
+}
+
+test "execution flags reject impossible era combinations" {
+    try ExecutionFlags.postChronicleBsv().validate();
+    try ExecutionFlags.postGenesisBsv().validate();
+    try ExecutionFlags.legacyReference().validate();
+
+    const invalid = ExecutionFlags{
+        .chronicle = false,
+        .utxo_after_chronicle = true,
+    };
+    try std.testing.expectError(error.InvalidFlagCombination, invalid.validate());
 }

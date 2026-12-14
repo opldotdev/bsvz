@@ -215,6 +215,11 @@ pub const ScriptThread = struct {
         enable_legacy_p2sh: bool,
         trace: ?*ExecutionTrace,
     ) VerificationResult {
+        // The node applies the script size limit to the full scriptPubKey,
+        // including any state suffix after OP_RETURN.
+        if (locking_script.bytes.len > self.ctx.flags.max_script_size) {
+            return self.finishVerification(.script_error, .locking, error.ScriptTooBig);
+        }
         const use_legacy_p2sh = enable_legacy_p2sh and engine.isPayToScriptHash(locking_script);
         const require_push_only = (self.ctx.flags.sig_push_only and engine.enforceNonMalleability(self.ctx)) or use_legacy_p2sh;
         if (self.checkPushOnly(unlocking_script, require_push_only)) |result| return result;
@@ -1042,4 +1047,28 @@ test "thread legacy P2SH verifies CHECKSIG inside the redeem script" {
         Script.init(&locking),
         true,
     ));
+}
+
+test "thread checks the size of the full locking script, not just the executable part" {
+    const allocator = std.testing.allocator;
+    const flags = ExecutionFlags.legacyReference();
+
+    const locking = try allocator.alloc(u8, flags.max_script_size + 1);
+    defer allocator.free(locking);
+    @memset(locking, @backingInt(@import("opcode.zig").Opcode.OP_1));
+    locking[0] = @backingInt(@import("opcode.zig").Opcode.OP_RETURN);
+
+    const tx = Transaction{
+        .version = 1,
+        .inputs = &[_]@import("../transaction/input.zig").Input{},
+        .outputs = &[_]Output{},
+        .lock_time = 0,
+    };
+    var ctx = ExecutionContext.forSpend(allocator, &tx, 0, 0);
+    ctx.flags = flags;
+
+    try std.testing.expectError(
+        error.ScriptTooBig,
+        verifyScripts(ctx, Script.init(&[_]u8{0x51}), Script.init(locking)),
+    );
 }

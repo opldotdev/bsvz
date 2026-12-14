@@ -68,7 +68,7 @@ pub const Output = struct {
         if (!@import("../primitives/money.zig").isValidAmount(satoshis)) return error.InvalidAmount;
         cursor += 8;
 
-        const script_len_varint = try primitives.varint.VarInt.parse(bytes_[cursor..]);
+        const script_len_varint = try primitives.varint.VarInt.parseCanonical(bytes_[cursor..]);
         cursor += script_len_varint.len;
         const script_len = std.math.cast(usize, script_len_varint.value) orelse return error.Overflow;
         if (cursor > bytes_.len or script_len > bytes_.len - cursor) return error.EndOfStream;
