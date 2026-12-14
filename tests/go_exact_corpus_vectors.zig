@@ -178,8 +178,13 @@ fn loadDynamicRow(index: usize, value: std.json.Value) ?DynamicRow {
     var input_amount: i64 = 0;
     if (items[0] == .array) {
         const amount_items = items[0].array.items;
-        if (amount_items.len == 0 or amount_items[0] != .float) return null;
-        input_amount = @intFromFloat(amount_items[0].float * 100_000_000.0);
+        if (amount_items.len == 0) return null;
+        // Go unmarshals every JSON number as float64 and scales BSV to satoshis.
+        input_amount = switch (amount_items[0]) {
+            .float => |f| @intFromFloat(f * 100_000_000.0),
+            .integer => |i| @intFromFloat(@as(f64, @floatFromInt(i)) * 100_000_000.0),
+            else => return null,
+        };
         item_offset = 1;
     }
 
@@ -205,7 +210,11 @@ fn loadDynamicRow(index: usize, value: std.json.Value) ?DynamicRow {
 
 fn runDynamicRow(allocator: std.mem.Allocator, row: DynamicRow) !void {
     const flags = parseFlags(row.flags_text).?;
-    const expected = parseExpected(row.expected_text).?;
+    var expected = parseExpected(row.expected_text).?;
+    // go-sdk treats the Chronicle sighash bit as an undefined hashtype
+    // (SIG_HASHTYPE); the node returns ILLEGAL_CHRONICLE when Chronicle
+    // rules are not active, which is what bsvz does (see sighashtype.h).
+    if (row.index == 1390) expected = .{ .err = error.IllegalChronicle };
     const name = try std.fmt.allocPrint(allocator, "go exact corpus row {d}", .{row.index});
     defer allocator.free(name);
 

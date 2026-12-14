@@ -138,8 +138,13 @@ fn classifyRow(index: usize, value: std.json.Value) union(enum) {
     var input_amount: i64 = 0;
     if (items[0] == .array) {
         const amount_items = items[0].array.items;
-        if (amount_items.len == 0 or amount_items[0] != .float) return .{ .skip = .meta_or_nonstandard_row };
-        input_amount = @intFromFloat(amount_items[0].float * 100_000_000.0);
+        if (amount_items.len == 0) return .{ .skip = .meta_or_nonstandard_row };
+        // Go unmarshals every JSON number as float64 and scales BSV to satoshis.
+        input_amount = switch (amount_items[0]) {
+            .float => |f| @intFromFloat(f * 100_000_000.0),
+            .integer => |i| @intFromFloat(@as(f64, @floatFromInt(i)) * 100_000_000.0),
+            else => return .{ .skip = .meta_or_nonstandard_row },
+        };
         item_offset = 1;
     }
 
@@ -167,12 +172,18 @@ fn classifyRow(index: usize, value: std.json.Value) union(enum) {
 }
 
 fn runDynamicRow(allocator: std.mem.Allocator, qualified: QualifiedRow) !void {
+    var expected = qualified.expected;
+    // go-sdk (9af7ce7) treats the Chronicle sighash bit as an undefined
+    // hashtype (SIG_HASHTYPE). The node masks SIGHASH_CHRONICLE in
+    // SigHashType::isDefined and returns SCRIPT_ERR_ILLEGAL_CHRONICLE when
+    // Chronicle rules are not active, which is what bsvz does.
+    if (qualified.dynamic.index == 1388) expected = .{ .err = error.IllegalChronicle };
     try harness.runCase(allocator, .{
         .name = "go sigcheck reference row",
         .unlocking_asm = qualified.dynamic.unlocking_asm,
         .locking_asm = qualified.dynamic.locking_asm,
         .flags = qualified.flags,
-        .expected = qualified.expected,
+        .expected = expected,
         .output_value = qualified.dynamic.input_amount,
     });
 }

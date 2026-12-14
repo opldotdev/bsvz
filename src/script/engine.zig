@@ -310,7 +310,7 @@ fn executeIntoState(
             // untaken branches. Keep this phase-agnostic rather than treating it
             // as an unlocking-script quirk.
             if (!ctx.flags.utxo_after_genesis and (byte == 0x8d or byte == 0x8e)) {
-                return error.UnknownOpcode;
+                return error.DisabledOpcode;
             }
             continue;
         }
@@ -446,7 +446,7 @@ fn executeIntoState(
                 // Era-gated like the node's IsOpcodeDisabled: disabled
                 // everywhere except post-Chronicle. Pre-Genesis the bytes
                 // were plain bad opcodes (matching the historical surface).
-                if (!ctx.flags.utxo_after_genesis) return error.UnknownOpcode;
+                if (!ctx.flags.utxo_after_genesis) return error.DisabledOpcode;
                 if (!ctx.flags.utxo_after_chronicle) return error.DisabledOpcode;
                 var value = try popNum(ctx, state);
                 defer value.deinit();
@@ -7447,8 +7447,8 @@ test "chronicle op_2mul and op_2div double and halve the stack number" {
         .flags = ExecutionFlags.postGenesisBsv(),
     }, Script.init(&[_]u8{@intFromEnum(opcode.Opcode.OP_2MUL)})));
 
-    // Pre-genesis: bad opcode.
-    try std.testing.expectError(error.UnknownOpcode, executeScript(.{
+    // Pre-genesis: disabled opcode.
+    try std.testing.expectError(error.DisabledOpcode, executeScript(.{
         .allocator = allocator,
         .flags = ExecutionFlags.legacyReference(),
     }, Script.init(&[_]u8{@intFromEnum(opcode.Opcode.OP_2MUL)})));

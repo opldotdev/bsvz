@@ -242,7 +242,17 @@ fn appendOpcodeToken(bytes: *std.ArrayListUnmanaged(u8), allocator: std.mem.Allo
 
     var name_buf: [64]u8 = undefined;
     const full_name = try std.fmt.bufPrint(&name_buf, "OP_{s}", .{token});
-    const op = std.meta.stringToEnum(Opcode, full_name) orelse return error.UnknownOpcode;
+    const op = std.meta.stringToEnum(Opcode, full_name) orelse blk: {
+        // NOP2..NOP8 are aliases for other opcodes, not enum fields.
+        if (std.mem.eql(u8, token, "NOP2")) break :blk Opcode.OP_CHECKLOCKTIMEVERIFY;
+        if (std.mem.eql(u8, token, "NOP3")) break :blk Opcode.OP_CHECKSEQUENCEVERIFY;
+        if (std.mem.eql(u8, token, "NOP4")) break :blk Opcode.OP_SUBSTR;
+        if (std.mem.eql(u8, token, "NOP5")) break :blk Opcode.OP_LEFT;
+        if (std.mem.eql(u8, token, "NOP6")) break :blk Opcode.OP_RIGHT;
+        if (std.mem.eql(u8, token, "NOP7")) break :blk Opcode.OP_LSHIFTNUM;
+        if (std.mem.eql(u8, token, "NOP8")) break :blk Opcode.OP_RSHIFTNUM;
+        break :blk null;
+    } orelse return error.UnknownOpcode;
     try bytes.append(allocator, @intFromEnum(op));
 }
 
@@ -318,6 +328,12 @@ fn runDynamicRow(allocator: std.mem.Allocator, qualified: QualifiedRow) !void {
     // reports the concrete truncated-push encoding failure.
     if (row.index == 689 or row.index == 690 or row.index == 691) {
         expected = .{ .err = error.InvalidPushData };
+    }
+    // go-sdk treats the Chronicle sighash bit as an undefined hashtype
+    // (SIG_HASHTYPE); the node returns ILLEGAL_CHRONICLE when Chronicle
+    // rules are not active, which is what bsvz does (see sighashtype.h).
+    if (row.index == 1388 or row.index == 1390) {
+        expected = .{ .err = error.IllegalChronicle };
     }
 
     if (rowUsesReferenceHarness(row.unlocking_asm, row.locking_asm) or is_legacy_p2sh_hash160_equal) {

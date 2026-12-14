@@ -91,8 +91,8 @@ test "go direct script rows: exact post-genesis disabled 2mul 2div rows" {
     });
 
     try runRows(allocator, legacy_flags, &[_]GoRow{
-        .{ .row = 852, .name = "row 852 taken if 2mul else one errors before genesis", .unlocking_hex = "5251", .locking_hex = "638d675168", .expected = .{ .err = error.UnknownOpcode } },
-        .{ .row = 853, .name = "row 853 taken if 2div else one errors before genesis", .unlocking_hex = "5251", .locking_hex = "638e675168", .expected = .{ .err = error.UnknownOpcode } },
+        .{ .row = 852, .name = "row 852 taken if 2mul else one errors before genesis", .unlocking_hex = "5251", .locking_hex = "638d675168", .expected = .{ .err = error.DisabledOpcode } },
+        .{ .row = 853, .name = "row 853 taken if 2div else one errors before genesis", .unlocking_hex = "5251", .locking_hex = "638e675168", .expected = .{ .err = error.DisabledOpcode } },
     });
 }
 
