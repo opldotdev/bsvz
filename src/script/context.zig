@@ -244,7 +244,13 @@ pub const ExecutionState = struct {
     alt_stack: std.ArrayListUnmanaged([]u8) = .empty,
     condition_stack: std.ArrayListUnmanaged(bool) = .empty,
     else_seen_stack: std.ArrayListUnmanaged(bool) = .empty,
+    /// Number of `false` entries in `condition_stack`, kept in sync by the
+    /// engine so `shouldExecute` is O(1).
+    false_conditions: usize = 0,
     ops_executed: usize = 0,
+    /// Operations counted for the script currently executing; reset per
+    /// script so the op limit applies to each script like the node.
+    script_ops: usize = 0,
     max_stack_depth: usize = 0,
     last_code_separator: usize = 0,
 

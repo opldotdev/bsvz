@@ -161,10 +161,13 @@ fn executeIntoState(
     var cursor: usize = 0;
     var early_return_after_genesis = false;
     state.last_code_separator = 0;
+    // The node keeps its op counter per script evaluation, so reset it here.
+    state.script_ops = 0;
 
     while (cursor < script.bytes.len) {
         const opcode_offset = cursor;
         const byte = script.bytes[cursor];
+        const executing = shouldExecute(state);
         if (trace) |execution_trace| {
             try execution_trace.appendSnapshot(
                 ctx.allocator,
@@ -174,50 +177,54 @@ fn executeIntoState(
                 },
                 opcode_offset,
                 byte,
-                shouldExecute(state),
+                executing,
                 early_return_after_genesis,
                 state,
             );
         }
         cursor += 1;
+        const execute = executing and !early_return_after_genesis;
 
         if (byte >= 0x01 and byte <= 0x4b) {
-            try handlePushData(ctx, state, script, &cursor, byte, byte);
+            try handlePushData(ctx, state, script, &cursor, byte, byte, execute);
             continue;
         }
 
         if (byte == @intFromEnum(opcode.Opcode.OP_0)) {
-            if (!early_return_after_genesis and shouldExecute(state)) try pushBool(ctx, state, false);
+            if (execute) try pushBool(ctx, state, false);
             continue;
         }
 
         if (byte == @intFromEnum(opcode.Opcode.OP_PUSHDATA1)) {
             const len = try readPushLength(u8, script.bytes, &cursor);
-            try handlePushData(ctx, state, script, &cursor, len, byte);
+            try handlePushData(ctx, state, script, &cursor, len, byte, execute);
             continue;
         }
 
         if (byte == @intFromEnum(opcode.Opcode.OP_PUSHDATA2)) {
             const len = try readPushLength(u16, script.bytes, &cursor);
-            try handlePushData(ctx, state, script, &cursor, len, byte);
+            try handlePushData(ctx, state, script, &cursor, len, byte, execute);
             continue;
         }
 
         if (byte == @intFromEnum(opcode.Opcode.OP_PUSHDATA4)) {
             const len = try readPushLength(u32, script.bytes, &cursor);
-            try handlePushData(ctx, state, script, &cursor, len, byte);
+            try handlePushData(ctx, state, script, &cursor, len, byte, execute);
             continue;
         }
 
         const op = opcode.Opcode.fromByte(byte);
         if (op.smallIntegerValue()) |small_int| {
-            if (!early_return_after_genesis and shouldExecute(state)) try pushNum(ctx, state, small_int);
+            if (execute) try pushNum(ctx, state, small_int);
             continue;
         }
 
+        // The node counts every opcode above OP_16, whether or not it is in
+        // an executed branch (interpreter.cpp: `if (opcode > OP_16 && ...)`).
+        if (@intFromEnum(op) > @intFromEnum(opcode.Opcode.OP_16)) try countOp(ctx, state);
+
         switch (op) {
             .OP_IF, .OP_NOTIF => {
-                try countOp(ctx, state);
                 if (shouldExecute(state)) {
                     if (state.stack.items.len == 0) return error.UnbalancedConditionals;
                     const cond_bytes = try popOwned(state);
@@ -227,15 +234,14 @@ fn executeIntoState(
                         if (cond_bytes.len == 1 and cond_bytes[0] != 0x01) return error.MinimalIf;
                     }
                     const cond = isTruthy(cond_bytes);
-                    try state.condition_stack.append(ctx.allocator, if (op == .OP_IF) cond else !cond);
+                    try pushCondition(state, ctx.allocator, if (op == .OP_IF) cond else !cond);
                 } else {
-                    try state.condition_stack.append(ctx.allocator, false);
+                    try pushCondition(state, ctx.allocator, false);
                 }
                 try state.else_seen_stack.append(ctx.allocator, false);
                 continue;
             },
             .OP_VERIF, .OP_VERNOTIF => {
-                try countOp(ctx, state);
                 if (!ctx.flags.utxo_after_chronicle) {
                     // Pre-Chronicle: bad opcode when executed; a pure NOP in
                     // untaken branches post-Genesis (node: `if(utxo_after_genesis
@@ -259,9 +265,9 @@ fn executeIntoState(
                         const version_le: [4]u8 = @bitCast(tx.version);
                         cond = std.mem.eql(u8, &version_le, cond_bytes);
                     }
-                    try state.condition_stack.append(ctx.allocator, if (op == .OP_VERIF) cond else !cond);
+                    try pushCondition(state, ctx.allocator, if (op == .OP_VERIF) cond else !cond);
                 } else {
-                    try state.condition_stack.append(ctx.allocator, false);
+                    try pushCondition(state, ctx.allocator, false);
                 }
                 try state.else_seen_stack.append(ctx.allocator, false);
                 continue;
@@ -272,14 +278,24 @@ fn executeIntoState(
                 if (state.else_seen_stack.items[last_index] and ctx.flags.utxo_after_genesis) {
                     return error.UnbalancedConditionals;
                 }
-                const parent_exec = if (last_index == 0) true else allTrue(state.condition_stack.items[0..last_index]);
-                state.condition_stack.items[last_index] = parent_exec and !state.condition_stack.items[last_index];
+                const old = state.condition_stack.items[last_index];
+                const parent_exec = state.false_conditions - @intFromBool(!old) == 0;
+                const new = parent_exec and !old;
+                state.condition_stack.items[last_index] = new;
+                if (old != new) {
+                    if (new) {
+                        state.false_conditions -= 1;
+                    } else {
+                        state.false_conditions += 1;
+                    }
+                }
                 state.else_seen_stack.items[last_index] = true;
                 continue;
             },
             .OP_ENDIF => {
                 if (state.condition_stack.items.len == 0) return error.UnbalancedConditionals;
-                _ = state.condition_stack.pop();
+                const popped = state.condition_stack.pop().?;
+                if (!popped) state.false_conditions -= 1;
                 _ = state.else_seen_stack.pop();
                 continue;
             },
@@ -323,23 +339,20 @@ fn executeIntoState(
 
         switch (op) {
             .OP_0, .OP_PUSHDATA1, .OP_PUSHDATA2, .OP_PUSHDATA4, .OP_1NEGATE, .OP_1, .OP_2, .OP_3, .OP_4, .OP_5, .OP_6, .OP_7, .OP_8, .OP_9, .OP_10, .OP_11, .OP_12, .OP_13, .OP_14, .OP_15, .OP_16, .OP_IF, .OP_NOTIF, .OP_VERIF, .OP_VERNOTIF, .OP_ELSE, .OP_ENDIF => unreachable,
-            .OP_NOP => try countOp(ctx, state),
+            .OP_NOP => {},
             .OP_NOP1,
             .OP_NOP9,
             .OP_NOP10,
             => {
-                try countOp(ctx, state);
                 if (ctx.flags.discourage_upgradable_nops) return error.DiscourageUpgradableNops;
             },
             .OP_VER => {
-                try countOp(ctx, state);
                 if (!ctx.flags.utxo_after_chronicle) return error.UnknownOpcode;
                 const tx = ctx.tx orelse return error.MissingTransactionContext;
                 const version_le: [4]u8 = @bitCast(tx.version);
                 try pushCopy(ctx, state, &version_le);
             },
             .OP_SUBSTR, .OP_LEFT, .OP_RIGHT => {
-                try countOp(ctx, state);
                 if (!ctx.flags.utxo_after_chronicle) {
                     if (ctx.flags.discourage_upgradable_nops) return error.DiscourageUpgradableNops;
                     continue;
@@ -397,7 +410,6 @@ fn executeIntoState(
                 try pushOwned(ctx, state, out);
             },
             .OP_LSHIFTNUM, .OP_RSHIFTNUM => {
-                try countOp(ctx, state);
                 if (!ctx.flags.utxo_after_chronicle) {
                     if (ctx.flags.discourage_upgradable_nops) return error.DiscourageUpgradableNops;
                     continue;
@@ -436,7 +448,6 @@ fn executeIntoState(
                 // were plain bad opcodes (matching the historical surface).
                 if (!ctx.flags.utxo_after_genesis) return error.UnknownOpcode;
                 if (!ctx.flags.utxo_after_chronicle) return error.DisabledOpcode;
-                try countOp(ctx, state);
                 var value = try popNum(ctx, state);
                 defer value.deinit();
                 var two = num.ScriptNum.fromInt(2);
@@ -448,7 +459,6 @@ fn executeIntoState(
                 try pushScriptNum(ctx, state, &out);
             },
             .OP_CHECKLOCKTIMEVERIFY => {
-                try countOp(ctx, state);
                 if (!ctx.flags.verify_check_locktime or ctx.flags.utxo_after_genesis) {
                     if (ctx.flags.discourage_upgradable_nops) return error.DiscourageUpgradableNops;
                 } else {
@@ -456,7 +466,6 @@ fn executeIntoState(
                 }
             },
             .OP_CHECKSEQUENCEVERIFY => {
-                try countOp(ctx, state);
                 if (!ctx.flags.verify_check_sequence or ctx.flags.utxo_after_genesis) {
                     if (ctx.flags.discourage_upgradable_nops) return error.DiscourageUpgradableNops;
                 } else {
@@ -468,7 +477,6 @@ fn executeIntoState(
             .OP_RESERVED2,
             => return error.UnknownOpcode,
             .OP_VERIFY => {
-                try countOp(ctx, state);
                 const value = try popOwned(state);
                 defer ctx.allocator.free(value);
                 if (!isTruthy(value)) return error.VerifyFailed;
@@ -481,38 +489,32 @@ fn executeIntoState(
                 continue;
             },
             .OP_CODESEPARATOR => {
-                try countOp(ctx, state);
-                if (active_script == .locking) state.last_code_separator = cursor;
+                state.last_code_separator = cursor;
             },
             .OP_TOALTSTACK => {
-                try countOp(ctx, state);
                 const item = try popOwned(state);
                 try state.alt_stack.append(ctx.allocator, item);
                 try checkStackSize(ctx, state);
             },
             .OP_FROMALTSTACK => {
-                try countOp(ctx, state);
                 if (state.alt_stack.items.len == 0) return error.AltStackUnderflow;
                 const item = state.alt_stack.pop() orelse unreachable;
                 try state.stack.append(ctx.allocator, item);
                 try checkStackSize(ctx, state);
             },
             .OP_2DROP => {
-                try countOp(ctx, state);
                 const a = try popOwned(state);
                 defer ctx.allocator.free(a);
                 const b = try popOwned(state);
                 defer ctx.allocator.free(b);
             },
             .OP_2DUP => {
-                try countOp(ctx, state);
                 const a = try peek(state, 1);
                 const b = try peek(state, 0);
                 try pushCopy(ctx, state, a);
                 try pushCopy(ctx, state, b);
             },
             .OP_3DUP => {
-                try countOp(ctx, state);
                 const a = try peek(state, 2);
                 const b = try peek(state, 1);
                 const c = try peek(state, 0);
@@ -521,14 +523,12 @@ fn executeIntoState(
                 try pushCopy(ctx, state, c);
             },
             .OP_2OVER => {
-                try countOp(ctx, state);
                 const a = try peek(state, 3);
                 const b = try peek(state, 2);
                 try pushCopy(ctx, state, a);
                 try pushCopy(ctx, state, b);
             },
             .OP_2ROT => {
-                try countOp(ctx, state);
                 if (state.stack.items.len < 6) return error.StackUnderflow;
                 const index = state.stack.items.len - 6;
                 const a = state.stack.orderedRemove(index);
@@ -538,7 +538,6 @@ fn executeIntoState(
                 try checkStackSize(ctx, state);
             },
             .OP_2SWAP => {
-                try countOp(ctx, state);
                 if (state.stack.items.len < 4) return error.StackUnderflow;
                 const len = state.stack.items.len;
                 const a = state.stack.items[len - 4];
@@ -551,40 +550,32 @@ fn executeIntoState(
                 state.stack.items[len - 1] = b;
             },
             .OP_IFDUP => {
-                try countOp(ctx, state);
                 const top = try peek(state, 0);
                 if (isTruthy(top)) try pushCopy(ctx, state, top);
             },
             .OP_DEPTH => {
-                try countOp(ctx, state);
                 try pushNum(ctx, state, @intCast(state.stack.items.len));
             },
             .OP_DROP => {
-                try countOp(ctx, state);
                 const value = try popOwned(state);
                 defer ctx.allocator.free(value);
             },
             .OP_DUP => {
-                try countOp(ctx, state);
                 try pushCopy(ctx, state, try peek(state, 0));
             },
             .OP_NIP => {
-                try countOp(ctx, state);
                 if (state.stack.items.len < 2) return error.StackUnderflow;
                 const value = state.stack.orderedRemove(state.stack.items.len - 2);
                 ctx.allocator.free(value);
             },
             .OP_OVER => {
-                try countOp(ctx, state);
                 try pushCopy(ctx, state, try peek(state, 1));
             },
             .OP_PICK => {
-                try countOp(ctx, state);
                 const n = try popIndex(ctx, state);
                 try pushCopy(ctx, state, try peek(state, n));
             },
             .OP_ROLL => {
-                try countOp(ctx, state);
                 const n = try popIndex(ctx, state);
                 if (n >= state.stack.items.len) return error.StackUnderflow;
                 const index = state.stack.items.len - 1 - n;
@@ -592,20 +583,17 @@ fn executeIntoState(
                 try state.stack.append(ctx.allocator, item);
             },
             .OP_ROT => {
-                try countOp(ctx, state);
                 if (state.stack.items.len < 3) return error.StackUnderflow;
                 const index = state.stack.items.len - 3;
                 const item = state.stack.orderedRemove(index);
                 try state.stack.append(ctx.allocator, item);
             },
             .OP_SWAP => {
-                try countOp(ctx, state);
                 if (state.stack.items.len < 2) return error.StackUnderflow;
                 const len = state.stack.items.len;
                 std.mem.swap([]u8, &state.stack.items[len - 1], &state.stack.items[len - 2]);
             },
             .OP_TUCK => {
-                try countOp(ctx, state);
                 if (state.stack.items.len < 2) return error.StackUnderflow;
                 try ensureCanGrow(ctx, state, 1);
                 const copy = try ctx.allocator.dupe(u8, state.stack.items[state.stack.items.len - 1]);
@@ -616,7 +604,6 @@ fn executeIntoState(
                 }
             },
             .OP_CAT => {
-                try countOp(ctx, state);
                 const right = try popOwned(state);
                 defer ctx.allocator.free(right);
                 const left = try popOwned(state);
@@ -627,7 +614,6 @@ fn executeIntoState(
                 try pushOwned(ctx, state, out);
             },
             .OP_SPLIT => {
-                try countOp(ctx, state);
                 const position = try popIndex(ctx, state);
                 const data = try popOwned(state);
                 defer ctx.allocator.free(data);
@@ -636,7 +622,6 @@ fn executeIntoState(
                 try pushCopy(ctx, state, data[position..]);
             },
             .OP_NUM2BIN => {
-                try countOp(ctx, state);
                 const size = try popElementSize(ctx, state);
                 if (size > ctx.flags.max_script_element_size) return error.NumberTooBig;
                 const value_bytes = try popOwned(state);
@@ -649,7 +634,6 @@ fn executeIntoState(
                 try pushOwned(ctx, state, encoded);
             },
             .OP_BIN2NUM => {
-                try countOp(ctx, state);
                 const value_bytes = try popOwned(state);
                 defer ctx.allocator.free(value_bytes);
                 var value = try num.ScriptNum.bin2num(ctx.allocator, value_bytes);
@@ -660,11 +644,9 @@ fn executeIntoState(
                 try pushCopy(ctx, state, minimal);
             },
             .OP_SIZE => {
-                try countOp(ctx, state);
                 try pushNum(ctx, state, @intCast((try peek(state, 0)).len));
             },
             .OP_INVERT => {
-                try countOp(ctx, state);
                 const data = try popOwned(state);
                 defer ctx.allocator.free(data);
                 var out = try ctx.allocator.alloc(u8, data.len);
@@ -672,7 +654,6 @@ fn executeIntoState(
                 try pushOwned(ctx, state, out);
             },
             .OP_AND, .OP_OR, .OP_XOR => {
-                try countOp(ctx, state);
                 const right = try popOwned(state);
                 defer ctx.allocator.free(right);
                 const left = try popOwned(state);
@@ -690,7 +671,6 @@ fn executeIntoState(
                 try pushOwned(ctx, state, out);
             },
             .OP_EQUAL => {
-                try countOp(ctx, state);
                 const right = try popOwned(state);
                 defer ctx.allocator.free(right);
                 const left = try popOwned(state);
@@ -698,7 +678,6 @@ fn executeIntoState(
                 try pushBool(ctx, state, std.mem.eql(u8, left, right));
             },
             .OP_EQUALVERIFY => {
-                try countOp(ctx, state);
                 const right = try popOwned(state);
                 defer ctx.allocator.free(right);
                 const left = try popOwned(state);
@@ -706,7 +685,6 @@ fn executeIntoState(
                 if (!std.mem.eql(u8, left, right)) return error.VerifyFailed;
             },
             .OP_1ADD, .OP_1SUB, .OP_NEGATE, .OP_ABS, .OP_NOT, .OP_0NOTEQUAL => {
-                try countOp(ctx, state);
                 var value = try popNum(ctx, state);
                 defer value.deinit();
                 if (op == .OP_NOT or op == .OP_0NOTEQUAL) {
@@ -724,7 +702,6 @@ fn executeIntoState(
                 }
             },
             .OP_ADD, .OP_SUB, .OP_MUL, .OP_DIV, .OP_MOD => {
-                try countOp(ctx, state);
                 var right = try popNum(ctx, state);
                 defer right.deinit();
                 var left = try popNum(ctx, state);
@@ -742,7 +719,6 @@ fn executeIntoState(
                 try pushScriptNum(ctx, state, &out);
             },
             .OP_LSHIFT, .OP_RSHIFT => {
-                try countOp(ctx, state);
                 const shift = try popShiftCount(ctx, state);
                 const data = try popOwned(state);
                 defer ctx.allocator.free(data);
@@ -750,7 +726,6 @@ fn executeIntoState(
                 try pushOwned(ctx, state, out);
             },
             .OP_BOOLAND, .OP_BOOLOR => {
-                try countOp(ctx, state);
                 var right = try popNum(ctx, state);
                 defer right.deinit();
                 var left = try popNum(ctx, state);
@@ -762,7 +737,6 @@ fn executeIntoState(
                 });
             },
             .OP_NUMEQUAL, .OP_NUMNOTEQUAL, .OP_LESSTHAN, .OP_GREATERTHAN, .OP_LESSTHANOREQUAL, .OP_GREATERTHANOREQUAL => {
-                try countOp(ctx, state);
                 var right = try popNum(ctx, state);
                 defer right.deinit();
                 var left = try popNum(ctx, state);
@@ -779,7 +753,6 @@ fn executeIntoState(
                 });
             },
             .OP_NUMEQUALVERIFY => {
-                try countOp(ctx, state);
                 var right = try popNum(ctx, state);
                 defer right.deinit();
                 var left = try popNum(ctx, state);
@@ -787,7 +760,6 @@ fn executeIntoState(
                 if (!left.eql(&right)) return error.VerifyFailed;
             },
             .OP_MIN, .OP_MAX => {
-                try countOp(ctx, state);
                 var right = try popNum(ctx, state);
                 defer right.deinit();
                 var left = try popNum(ctx, state);
@@ -799,7 +771,6 @@ fn executeIntoState(
                 try pushScriptNum(ctx, state, chosen);
             },
             .OP_WITHIN => {
-                try countOp(ctx, state);
                 var max = try popNum(ctx, state);
                 defer max.deinit();
                 var min = try popNum(ctx, state);
@@ -809,13 +780,11 @@ fn executeIntoState(
                 try pushBool(ctx, state, value.order(&min) != .lt and value.order(&max) == .lt);
             },
             .OP_RIPEMD160, .OP_SHA1, .OP_SHA256, .OP_HASH160, .OP_HASH256 => {
-                try countOp(ctx, state);
                 const data = try popOwned(state);
                 defer ctx.allocator.free(data);
                 try pushOwned(ctx, state, try hashOp(ctx.allocator, op, data));
             },
             .OP_CHECKSIG, .OP_CHECKSIGVERIFY => {
-                try countOp(ctx, state);
                 const pubkey_bytes = try popOwned(state);
                 defer ctx.allocator.free(pubkey_bytes);
                 const sig_bytes = try popOwned(state);
@@ -829,7 +798,6 @@ fn executeIntoState(
                 }
             },
             .OP_CHECKMULTISIG, .OP_CHECKMULTISIGVERIFY => {
-                try countOp(ctx, state);
                 const valid = try verifyCheckmultisig(ctx, state, script, active_script);
                 if (op == .OP_CHECKMULTISIGVERIFY) {
                     if (!valid) return error.VerifyFailed;
@@ -849,13 +817,6 @@ fn readPushLength(comptime Int: type, bytes: []const u8, cursor: *usize) Error!u
     return std.math.cast(usize, value) orelse error.Overflow;
 }
 
-fn allTrue(values: []const bool) bool {
-    for (values) |value| {
-        if (!value) return false;
-    }
-    return true;
-}
-
 fn handlePushData(
     ctx: ExecutionContext,
     state: *ExecutionState,
@@ -863,11 +824,12 @@ fn handlePushData(
     cursor: *usize,
     len: usize,
     push_opcode: u8,
+    execute: bool,
 ) Error!void {
     if (len > ctx.flags.max_script_element_size) return error.ElementTooBig;
     if (len > script.bytes.len - cursor.*) return error.InvalidPushData;
 
-    if (shouldExecute(state)) {
+    if (execute) {
         const data = script.bytes[cursor.* .. cursor.* + len];
         if (ctx.flags.minimal_data and enforceNonMalleability(ctx) and !isMinimalPush(push_opcode, data)) return error.MinimalData;
         try pushCopy(ctx, state, data);
@@ -877,7 +839,12 @@ fn handlePushData(
 }
 
 fn shouldExecute(state: *const ExecutionState) bool {
-    return allTrue(state.condition_stack.items);
+    return state.false_conditions == 0;
+}
+
+fn pushCondition(state: *ExecutionState, allocator: std.mem.Allocator, cond: bool) Error!void {
+    try state.condition_stack.append(allocator, cond);
+    if (!cond) state.false_conditions += 1;
 }
 
 /// Node EnforceNonMalleability: strict malleability rules are bypassed only
@@ -891,8 +858,13 @@ pub fn enforceNonMalleability(ctx: ExecutionContext) bool {
 }
 
 fn countOp(ctx: ExecutionContext, state: *ExecutionState) Error!void {
-    state.ops_executed += 1;
-    if (state.ops_executed > ctx.flags.max_ops) return error.OpCountLimitExceeded;
+    return countOps(ctx, state, 1);
+}
+
+fn countOps(ctx: ExecutionContext, state: *ExecutionState, amount: usize) Error!void {
+    state.ops_executed += amount;
+    state.script_ops += amount;
+    if (state.script_ops > ctx.flags.max_ops) return error.OpCountLimitExceeded;
 }
 
 fn checkStackSize(ctx: ExecutionContext, state: *ExecutionState) Error!void {
@@ -1163,7 +1135,7 @@ fn verifyChecksig(
     sig_bytes: []const u8,
     pubkey_bytes: []const u8,
 ) Error!bool {
-    var signing_script = resolveSigningScript(ctx, current_script);
+    var signing_script = resolveSigningScript(ctx, active_script, current_script);
     var chronicle_extension_bytes: ?[]u8 = null;
     defer if (chronicle_extension_bytes) |owned| ctx.allocator.free(owned);
 
@@ -1206,7 +1178,7 @@ fn verifyCheckmultisig(
     current_script: Script,
     active_script: ActiveScript,
 ) Error!bool {
-    var signing_script = resolveSigningScript(ctx, current_script);
+    var signing_script = resolveSigningScript(ctx, active_script, current_script);
     var chronicle_extension_bytes: ?[]u8 = null;
     defer if (chronicle_extension_bytes) |owned| ctx.allocator.free(owned);
 
@@ -1224,6 +1196,10 @@ fn verifyCheckmultisig(
 
     const key_count = try popIndex(ctx, state);
     if (!ctx.flags.utxo_after_genesis and key_count > 20) return error.InvalidMultisigKeyCount;
+    try countOps(ctx, state, key_count);
+    // Each key is popped from the stack; reject impossible counts before
+    // allocating so a huge script number cannot force a giant allocation.
+    if (key_count > state.stack.items.len) return error.StackUnderflow;
 
     const pubkeys = try ctx.allocator.alloc([]u8, key_count);
     defer ctx.allocator.free(pubkeys);
@@ -1380,7 +1356,10 @@ fn verifyChecksigWithScriptCode(
     };
 }
 
-fn resolveSigningScript(ctx: ExecutionContext, current_script: Script) Script {
+fn resolveSigningScript(ctx: ExecutionContext, active_script: ActiveScript, current_script: Script) Script {
+    // Pre-Chronicle the scriptCode is the script currently executing: for an
+    // unlocking script that is the scriptSig itself, not the scriptPubKey.
+    if (active_script == .unlocking) return current_script;
     return ctx.previous_locking_script orelse current_script;
 }
 
@@ -4444,6 +4423,27 @@ test "engine matches go top-level op_return tail handling rows" {
     }));
     defer return_bad_opcode_result.deinit(allocator);
     try std.testing.expect(return_bad_opcode_result.success);
+}
+
+test "engine ignores pushes after a post-genesis early return inside a conditional" {
+    const allocator = std.testing.allocator;
+
+    var result = try executeScript(.{
+        .allocator = allocator,
+        .flags = ExecutionFlags.postGenesisBsv(),
+    }, Script.init(&[_]u8{
+        @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_IF),
+        @intFromEnum(opcode.Opcode.OP_RETURN),
+        0x01, // direct push
+        0x01, // one truthy byte
+        @intFromEnum(opcode.Opcode.OP_ENDIF),
+    }));
+    defer result.deinit(allocator);
+
+    // The push after OP_RETURN is skipped, so the stack stays empty.
+    try std.testing.expect(!result.success);
+    try std.testing.expectEqual(@as(usize, 0), result.state.stack.items.len);
 }
 
 test "engine enforces op and stack limits" {
@@ -7516,4 +7516,63 @@ test "chronicle minimal-if relaxes for version 2 transactions" {
         .input_index = 0,
         .flags = flags,
     }, nonminimal_if));
+}
+
+test "engine signs unlocking-script CHECKSIG against the unlocking script pre-Chronicle" {
+    const allocator = std.testing.allocator;
+
+    const private_key = try crypto.PrivateKey.fromBytes(@as([32]u8, @splat(0x11)));
+    const pubkey = try private_key.publicKey();
+    const pubkey_sec1 = pubkey.toCompressedSec1();
+
+    const tx = Transaction{
+        .version = 1,
+        .inputs = &[_]Input{.{
+            .previous_outpoint = .{
+                .txid = .{ .bytes = @as([32]u8, @splat(0x22)) },
+                .index = 0,
+            },
+            .unlocking_script = .{ .bytes = "" },
+            .sequence = 0xffff_ffff,
+        }},
+        .outputs = &[_]Output{.{
+            .satoshis = 1_000,
+            .locking_script = .{ .bytes = &[_]u8{0x51} },
+        }},
+        .lock_time = 0,
+    };
+
+    // Pre-Chronicle scriptCode for CHECKSIG in scriptSig: the scriptSig
+    // itself with the signature push removed.
+    var script_code_bytes: [35]u8 = undefined;
+    script_code_bytes[0] = 33;
+    @memcpy(script_code_bytes[1..34], &pubkey_sec1);
+    script_code_bytes[34] = @intFromEnum(opcode.Opcode.OP_CHECKSIG);
+    const script_code = Script.init(&script_code_bytes);
+
+    const digest = try sighash.digest(allocator, &tx, 0, script_code, 0, sighash.SigHashType.all);
+    const der = try private_key.signDigest256(digest.bytes);
+    const tx_sig = crypto.TxSignature{ .der = der, .sighash_type = sighash.SigHashType.all };
+    const sig_bytes = try tx_sig.toChecksigFormat(allocator);
+    defer allocator.free(sig_bytes);
+
+    var unlocking: std.ArrayListUnmanaged(u8) = .empty;
+    defer unlocking.deinit(allocator);
+    try unlocking.append(allocator, @intCast(sig_bytes.len));
+    try unlocking.appendSlice(allocator, sig_bytes);
+    try unlocking.append(allocator, 33);
+    try unlocking.appendSlice(allocator, &pubkey_sec1);
+    try unlocking.append(allocator, @intFromEnum(opcode.Opcode.OP_CHECKSIG));
+
+    var state: ExecutionState = .{};
+    defer state.deinit(allocator);
+    try executeUnlockingScript(.{
+        .allocator = allocator,
+        .tx = &tx,
+        .previous_locking_script = Script.init(&[_]u8{0x51}),
+        .flags = ExecutionFlags.legacyReference(),
+    }, &state, Script.init(unlocking.items));
+
+    try std.testing.expectEqual(@as(usize, 1), state.stack.items.len);
+    try std.testing.expect(isTruthy(state.stack.items[0]));
 }

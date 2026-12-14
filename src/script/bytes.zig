@@ -16,11 +16,21 @@ pub fn substr(allocator: std.mem.Allocator, bytes: []const u8, start: usize, len
 
 pub fn findStateSeparatorOpReturnOffset(script: []const u8) error{InvalidPushData}!?usize {
     var cursor: usize = 0;
+    var conditional_depth: usize = 0;
     while (cursor < script.len) {
         const opcode = script[cursor];
         cursor += 1;
 
-        if (opcode == 0x6a) return cursor - 1;
+        switch (opcode) {
+            0x63, 0x64 => conditional_depth += 1, // OP_IF / OP_NOTIF
+            0x68 => {
+                if (conditional_depth > 0) conditional_depth -= 1;
+            }, // OP_ENDIF
+            0x6a => {
+                if (conditional_depth == 0) return cursor - 1;
+            }, // OP_RETURN
+            else => {},
+        }
 
         if (opcode >= 0x01 and opcode <= 0x4b) {
             if (opcode > script.len - cursor) return error.InvalidPushData;
@@ -67,6 +77,15 @@ pub fn executableCodePart(script: Script) error{InvalidPushData}!Script {
 test "findStateSeparatorOpReturnOffset skips pushdata bytes and finds the separator" {
     try std.testing.expectEqual(@as(?usize, 3), try findStateSeparatorOpReturnOffset(&[_]u8{
         0x01, 0x6a, 0x51, 0x6a, 0x01, 0x2a,
+    }));
+}
+
+test "findStateSeparatorOpReturnOffset ignores op_return inside conditionals" {
+    try std.testing.expectEqual(@as(?usize, null), try findStateSeparatorOpReturnOffset(&[_]u8{
+        0x51, 0x63, 0x51, 0x6a, 0x68,
+    }));
+    try std.testing.expectEqual(@as(?usize, 5), try findStateSeparatorOpReturnOffset(&[_]u8{
+        0x51, 0x63, 0x51, 0x68, 0x51, 0x6a,
     }));
 }
 
