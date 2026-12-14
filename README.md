@@ -45,7 +45,7 @@ Crypto, keys, script, transactions, SPV, BEEF, broadcast and a C ABI. Script exe
 
 ## Getting Started
 
-**Requirements:** Zig `0.16.0` or newer (0.17.0 is the current stable). CI verifies Zig `0.16.0` and `0.17.0`.
+**Requirements:** Zig `0.17.0` or newer.
 
 Fetch the dependency:
 
@@ -222,7 +222,7 @@ var traced = bsvz.script.thread.verifyScriptsTraced(.{
 }));
 defer traced.deinit(allocator);
 
-// Zig 0.16: stdout writing requires an Io instance and a buffer.
+// Zig 0.17: stdout writing requires an Io instance and a buffer.
 var threaded = std.Io.Threaded.init(allocator, .{ .environ = .empty });
 defer threaded.deinit();
 

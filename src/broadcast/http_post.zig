@@ -68,13 +68,7 @@ fn requestOnce(
     var connection: ?*std.http.Client.Connection = null;
     if (options.connect_timeout != .none) {
         var host_buffer: [std.Io.net.HostName.max_len]u8 = undefined;
-        const host = if (@hasDecl(std.Io.net.HostName, "fromUri"))
-            try std.Io.net.HostName.fromUri(uri, &host_buffer)
-        else blk: {
-            const component = uri.host orelse return error.UriMissingHost;
-            const raw = component.toRaw(&host_buffer) catch return error.NameTooLong;
-            break :blk try std.Io.net.HostName.init(raw);
-        };
+        const host = try std.Io.net.HostName.fromUri(uri, &host_buffer);
         const is_https = std.mem.eql(u8, uri.scheme, "https");
         const port = uri.port orelse if (is_https) @as(u16, 443) else 80;
         const protocol: std.http.Client.Protocol = if (is_https) .tls else .plain;

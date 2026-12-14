@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        zig: ["0.16.0", "0.17.0"]
+        zig: ["0.17.0"]
     steps:
       - uses: actions/checkout@v5
         with:
@@ -30,7 +30,6 @@ jobs:
       - name: Compile examples
         run: zig build examples --summary all
       - name: Format check (changed Zig files)
-        if: matrix.zig == '0.17.0'
         run: |
           if [ -n "${{ github.event.pull_request.base.sha }}" ]; then
             base=$(git merge-base "${{ github.event.pull_request.base.sha }}" HEAD)
