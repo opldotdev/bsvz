@@ -1,6 +1,6 @@
 # Chronicle Upgrade Support
 
-bsvz 0.2.0 implements the script-related behavior of the BSV Chronicle
+bsvz implements the script-related behavior of the BSV Chronicle
 upgrade (activation heights: mainnet 943,835, testnet 1,713,022, regtest
 15,000), verified against the reference node implementation
 ([bitcoin-sv/bitcoin-sv](https://github.com/bitcoin-sv/bitcoin-sv), master)

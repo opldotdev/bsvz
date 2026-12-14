@@ -1,6 +1,6 @@
 .{
     .name = .bsvz,
-    .version = "0.2.0",
+    .version = "0.3.0",
     .minimum_zig_version = "0.16.0",
     .fingerprint = 0x2f6970cff90bfbc2,
     .dependencies = .{},
@@ -15,6 +15,7 @@
         "benchmarks",
         "assets",
         "README.md",
+        "CHANGELOG.md",
         "LICENSE",
     },
 }
