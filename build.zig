@@ -76,4 +76,34 @@ pub fn build(b: *std.Build) void {
     const run_bench = b.addRunArtifact(bench_exe);
     const bench_step = b.step("bench", "Run script engine benchmarks");
     bench_step.dependOn(&run_bench.step);
+
+    // Fuzz targets live in tests/fuzz.zig; run them bounded with
+    //   zig build fuzz --fuzz=10000
+    // (a separate step keeps the unit-test artifact from sharing the fuzz
+    // coverage cache).
+    const run_fuzz = b.addRunArtifact(integration_tests);
+    run_fuzz.setCwd(b.path("."));
+    const fuzz_step = b.step("fuzz", "Run fuzz targets (bound with --fuzz=N)");
+    fuzz_step.dependOn(&run_fuzz.step);
+
+    // Compile every example so they cannot rot while the API evolves.
+    const examples_step = b.step("examples", "Compile all examples");
+    for ([_][]const u8{
+        "hash_demo.zig",
+        "prevout_trace_demo.zig",
+        "script_trace_demo.zig",
+        "gorillapool_arc_demo.zig",
+    }) |example_name| {
+        const example_module = b.createModule(.{
+            .root_source_file = b.path(b.fmt("examples/{s}", .{example_name})),
+            .target = target,
+            .optimize = optimize,
+        });
+        example_module.addImport("bsvz", root_module);
+        const example_exe = b.addExecutable(.{
+            .name = b.fmt("example-{s}", .{example_name[0 .. example_name.len - 4]}),
+            .root_module = example_module,
+        });
+        examples_step.dependOn(&example_exe.step);
+    }
 }

@@ -23,4 +23,5 @@ comptime {
     _ = @import("go_stack_index_vectors.zig");
     _ = @import("go_stack_vectors.zig");
     _ = @import("template_reference_vectors.zig");
+    _ = @import("fuzz.zig");
 }
