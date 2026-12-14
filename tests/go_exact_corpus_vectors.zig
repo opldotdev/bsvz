@@ -143,7 +143,7 @@ fn parseExpected(text: []const u8) ?harness.Expectation {
     if (std.mem.eql(u8, text, "MINIMALDATA")) return .{ .err = error.MinimalData };
     if (std.mem.eql(u8, text, "SCRIPTNUM_MINENCODE")) return .{ .err = error.MinimalData };
     if (std.mem.eql(u8, text, "MINIMALIF")) return .{ .err = error.MinimalIf };
-    if (std.mem.eql(u8, text, "DISABLED_OPCODE")) return .{ .err = error.UnknownOpcode };
+    if (std.mem.eql(u8, text, "DISABLED_OPCODE")) return .{ .err = error.DisabledOpcode };
     if (std.mem.eql(u8, text, "SCRIPTNUM_OVERFLOW")) return .{ .err = error.NumberTooBig };
     if (std.mem.eql(u8, text, "OPERAND_SIZE")) return .{ .err = error.InvalidOperandSize };
     if (std.mem.eql(u8, text, "SIG_PUSHONLY")) return .{ .err = error.SigPushOnly };

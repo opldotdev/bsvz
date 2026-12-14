@@ -160,7 +160,7 @@ fn parseExpected(text: []const u8) ?Expectation {
     if (std.mem.eql(u8, text, "MINIMALDATA")) return .{ .err = error.MinimalData };
     if (std.mem.eql(u8, text, "SCRIPTNUM_MINENCODE")) return .{ .err = error.MinimalData };
     if (std.mem.eql(u8, text, "MINIMALIF")) return .{ .err = error.MinimalIf };
-    if (std.mem.eql(u8, text, "DISABLED_OPCODE")) return .{ .err = error.UnknownOpcode };
+    if (std.mem.eql(u8, text, "DISABLED_OPCODE")) return .{ .err = error.DisabledOpcode };
     if (std.mem.eql(u8, text, "SPLIT_RANGE")) return .{ .err = error.InvalidSplitPosition };
     if (std.mem.eql(u8, text, "NUMBER_SIZE")) return .{ .err = error.NumberTooBig };
     if (std.mem.eql(u8, text, "INVALID_NUMBER_RANGE")) return .{ .err = error.NumberTooBig };
