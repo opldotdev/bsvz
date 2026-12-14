@@ -45,7 +45,7 @@ Crypto, keys, script, transactions, SPV, BEEF, broadcast and a C ABI. Script exe
 
 ## Getting Started
 
-**Requirements:** Zig `0.16.0` or newer — CI verifies Zig `0.16.0` and current master (`0.17` dev).
+**Requirements:** Zig `0.16.0` or newer (0.17.0 is the current stable). CI verifies Zig `0.16.0` and `0.17.0`.
 
 Fetch the dependency:
 

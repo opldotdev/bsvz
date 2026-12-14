@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        zig: ["0.16.0", "master"]
+        zig: ["0.16.0", "0.17.0"]
     steps:
       - uses: actions/checkout@v5
         with:
@@ -30,7 +30,7 @@ jobs:
       - name: Compile examples
         run: zig build examples --summary all
       - name: Format check (changed Zig files)
-        if: matrix.zig == 'master'
+        if: matrix.zig == '0.17.0'
         run: |
           if [ -n "${{ github.event.pull_request.base.sha }}" ]; then
             base=$(git merge-base "${{ github.event.pull_request.base.sha }}" HEAD)
@@ -58,7 +58,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: mlugg/setup-zig@v2
         with:
-          version: master
+          version: 0.17.0
       - name: Fuzz (bounded)
         run: zig build fuzz --fuzz=2000 --summary all
 
@@ -70,12 +70,12 @@ jobs:
       - uses: actions/checkout@v5
       - uses: mlugg/setup-zig@v2
         with:
-          version: master
+          version: 0.17.0
       - name: Checkout go-sdk corpus
         uses: actions/checkout@v5
         with:
           repository: bsv-blockchain/go-sdk
-          ref: 9af7ce7
+          ref: 9af7ce774f2001e45cb5423dfa3db8c3c1252fc4
           path: go-sdk
       - name: Link corpus next to the repo
         run: ln -s "$PWD/go-sdk" ../go-sdk

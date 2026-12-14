@@ -1,5 +1,8 @@
+//! Minimal HTTP client helpers shared by the broadcast backends.
+
 const std = @import("std");
 
+/// HTTP response with an allocated body owned by the caller.
 pub const PostResult = struct {
     status: std.http.Status,
     body: []u8,
@@ -8,6 +11,7 @@ pub const PostResult = struct {
 /// Cap for response bodies (JSON-RPC style broadcast replies are tiny).
 pub const max_body_len: usize = 4 * 1024 * 1024;
 
+/// Per-request transport options.
 pub const Options = struct {
     /// Bound on connection establishment. std.http does not expose
     /// per-request read/write timeouts in this Zig version.
@@ -20,6 +24,7 @@ pub const Options = struct {
     /// TLS (e.g. a custom CA bundle). The caller keeps ownership.
     client: ?*std.http.Client = null,
 
+    /// Upper bound for retry backoff in milliseconds.
     pub const max_backoff_ms: u32 = 5_000;
 };
 
@@ -63,7 +68,13 @@ fn requestOnce(
     var connection: ?*std.http.Client.Connection = null;
     if (options.connect_timeout != .none) {
         var host_buffer: [std.Io.net.HostName.max_len]u8 = undefined;
-        const host = try std.Io.net.HostName.fromUri(uri, &host_buffer);
+        const host = if (@hasDecl(std.Io.net.HostName, "fromUri"))
+            try std.Io.net.HostName.fromUri(uri, &host_buffer)
+        else blk: {
+            const component = uri.host orelse return error.UriMissingHost;
+            const raw = component.toRaw(&host_buffer) catch return error.NameTooLong;
+            break :blk try std.Io.net.HostName.init(raw);
+        };
         const is_https = std.mem.eql(u8, uri.scheme, "https");
         const port = uri.port orelse if (is_https) @as(u16, 443) else 80;
         const protocol: std.http.Client.Protocol = if (is_https) .tls else .plain;
@@ -133,6 +144,7 @@ pub fn postBodyAlloc(
     return requestWithRetries(allocator, io, .POST, url, extra_headers, payload, .{});
 }
 
+/// Like `postBodyAlloc` with explicit transport options.
 pub fn postBodyAllocWithOptions(
     allocator: std.mem.Allocator,
     io: std.Io,
@@ -154,6 +166,7 @@ pub fn getBodyAlloc(
     return requestWithRetries(allocator, io, .GET, url, extra_headers, null, .{});
 }
 
+/// Like `getBodyAlloc` with explicit transport options.
 pub fn getBodyAllocWithOptions(
     allocator: std.mem.Allocator,
     io: std.Io,

@@ -181,7 +181,7 @@ fn initP2PKHFixture() void {
 
     const sig_bytes = tx_signature.toChecksigFormat(fixture_allocator) catch unreachable;
     const pubkey = private_key.publicKey() catch unreachable;
-    const unlock_len = 1 + sig_bytes.len + 1 + pubkey.bytes.len;
+    const unlock_len = 1 + sig_bytes.len + 1 + pubkey.toCompressedSec1().len;
     const unlock = fixture_allocator.alloc(u8, unlock_len) catch unreachable;
 
     var pos: usize = 0;
@@ -189,9 +189,9 @@ fn initP2PKHFixture() void {
     pos += 1;
     @memcpy(unlock[pos..][0..sig_bytes.len], sig_bytes);
     pos += sig_bytes.len;
-    unlock[pos] = @intCast(pubkey.bytes.len);
+    unlock[pos] = @intCast(pubkey.toCompressedSec1().len);
     pos += 1;
-    @memcpy(unlock[pos..][0..pubkey.bytes.len], &pubkey.bytes);
+    @memcpy(unlock[pos..][0..pubkey.toCompressedSec1().len], &pubkey.toCompressedSec1());
 
     fixture_allocator.free(sig_bytes);
     inputs[0].unlocking_script = Script.init(unlock);
@@ -202,8 +202,8 @@ fn initP2PKHFixture() void {
         .locking = locking_script,
         .prev_satoshis = previous_satoshis,
         .tx_signature = tx_signature,
-        .pubkey_bytes = pubkey.bytes,
-        .parsed_public_key = EcdsaSha256d.PublicKey.fromSec1(&pubkey.bytes) catch unreachable,
+        .pubkey_bytes = pubkey.toCompressedSec1(),
+        .parsed_public_key = EcdsaSha256d.PublicKey.fromSec1(&pubkey.toCompressedSec1()) catch unreachable,
         .parsed_signature = tx_signature.der.toStdSignature(EcdsaSha256d) catch unreachable,
     };
 }
