@@ -15,15 +15,15 @@ pub const Kind = enum {
 
 /// Fixed stack-manipulation prefix before optional hash + push (ts-sdk `RPuzzle.lock`).
 pub const stack_split_prefix: [9]u8 = .{
-    @intFromEnum(opcode.OP_OVER),
-    @intFromEnum(opcode.OP_3),
-    @intFromEnum(opcode.OP_SPLIT),
-    @intFromEnum(opcode.OP_NIP),
-    @intFromEnum(opcode.OP_1),
-    @intFromEnum(opcode.OP_SPLIT),
-    @intFromEnum(opcode.OP_SWAP),
-    @intFromEnum(opcode.OP_SPLIT),
-    @intFromEnum(opcode.OP_DROP),
+    @backingInt(opcode.OP_OVER),
+    @backingInt(opcode.OP_3),
+    @backingInt(opcode.OP_SPLIT),
+    @backingInt(opcode.OP_NIP),
+    @backingInt(opcode.OP_1),
+    @backingInt(opcode.OP_SPLIT),
+    @backingInt(opcode.OP_SWAP),
+    @backingInt(opcode.OP_SPLIT),
+    @backingInt(opcode.OP_DROP),
 };
 
 fn hashOpcode(kind: Kind) ?opcode {
@@ -43,11 +43,11 @@ pub fn encodeLock(a: std.mem.Allocator, kind: Kind, value: []const u8) ![]u8 {
     errdefer buf.deinit(a);
     try buf.appendSlice(a, &stack_split_prefix);
     if (hashOpcode(kind)) |hop| {
-        try buf.append(a, @intFromEnum(hop));
+        try buf.append(a, @backingInt(hop));
     }
     try pushdrop.appendMinPush(a, &buf, value);
-    try buf.append(a, @intFromEnum(opcode.OP_EQUALVERIFY));
-    try buf.append(a, @intFromEnum(opcode.OP_CHECKSIG));
+    try buf.append(a, @backingInt(opcode.OP_EQUALVERIFY));
+    try buf.append(a, @backingInt(opcode.OP_CHECKSIG));
     return try buf.toOwnedSlice(a);
 }
 

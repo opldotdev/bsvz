@@ -41,16 +41,16 @@ pub fn isP2PKH(script: Script) bool {
 pub fn isP2SH(script: Script) bool {
     const b = script.bytes;
     return b.len == 23 and
-        b[0] == @intFromEnum(Opcode.OP_HASH160) and
+        b[0] == @backingInt(Opcode.OP_HASH160) and
         b[1] == 0x14 and
-        b[22] == @intFromEnum(Opcode.OP_EQUAL);
+        b[22] == @backingInt(Opcode.OP_EQUAL);
 }
 
 /// go-sdk `(*Script).IsData`.
 pub fn isData(script: Script) bool {
     const b = script.bytes;
-    return (b.len > 0 and b[0] == @intFromEnum(Opcode.OP_RETURN)) or
-        (b.len > 1 and b[0] == @intFromEnum(Opcode.OP_0) and b[1] == @intFromEnum(Opcode.OP_RETURN));
+    return (b.len > 0 and b[0] == @backingInt(Opcode.OP_RETURN)) or
+        (b.len > 1 and b[0] == @backingInt(Opcode.OP_0) and b[1] == @backingInt(Opcode.OP_RETURN));
 }
 
 /// go-sdk `(*Script).IsP2PK` (DecodeScript-based).

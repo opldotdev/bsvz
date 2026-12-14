@@ -72,11 +72,11 @@ fn scriptHexWithOpsPushOps(
     defer bytes.deinit(allocator);
 
     for (prefix_ops) |op| {
-        try bytes.append(allocator, @intFromEnum(op));
+        try bytes.append(allocator, @backingInt(op));
     }
     try builders.appendPushData(&bytes, allocator, push_data);
     for (suffix_ops) |op| {
-        try bytes.append(allocator, @intFromEnum(op));
+        try bytes.append(allocator, @backingInt(op));
     }
 
     return builders.scriptHexFromBytes(allocator, bytes.items);
@@ -92,13 +92,13 @@ fn scriptHexWithOpsPushdata1Ops(
     defer bytes.deinit(allocator);
 
     for (prefix_ops) |op| {
-        try bytes.append(allocator, @intFromEnum(op));
+        try bytes.append(allocator, @backingInt(op));
     }
-    try bytes.append(allocator, @intFromEnum(bsvz.script.opcode.Opcode.OP_PUSHDATA1));
+    try bytes.append(allocator, @backingInt(bsvz.script.opcode.Opcode.OP_PUSHDATA1));
     try bytes.append(allocator, @intCast(push_data.len));
     try bytes.appendSlice(allocator, push_data);
     for (suffix_ops) |op| {
-        try bytes.append(allocator, @intFromEnum(op));
+        try bytes.append(allocator, @backingInt(op));
     }
 
     return builders.scriptHexFromBytes(allocator, bytes.items);
@@ -188,13 +188,13 @@ test "go direct script rows: cat max length parity" {
         left_145,
         right_375,
     }, &[_]u8{
-        @intFromEnum(bsvz.script.opcode.Opcode.OP_CAT),
+        @backingInt(bsvz.script.opcode.Opcode.OP_CAT),
     });
     defer allocator.free(cat_520);
     const cat_520_eq = try scriptHexForPushesAndOps(allocator, &[_][]const u8{
         joined_520,
     }, &[_]u8{
-        @intFromEnum(bsvz.script.opcode.Opcode.OP_EQUAL),
+        @backingInt(bsvz.script.opcode.Opcode.OP_EQUAL),
     });
     defer allocator.free(cat_520_eq);
 
@@ -202,13 +202,13 @@ test "go direct script rows: cat max length parity" {
         &[_]u8{},
         joined_520,
     }, &[_]u8{
-        @intFromEnum(bsvz.script.opcode.Opcode.OP_CAT),
+        @backingInt(bsvz.script.opcode.Opcode.OP_CAT),
     });
     defer allocator.free(cat_empty_left);
     const cat_empty_left_eq = try scriptHexForPushesAndOps(allocator, &[_][]const u8{
         joined_520,
     }, &[_]u8{
-        @intFromEnum(bsvz.script.opcode.Opcode.OP_EQUAL),
+        @backingInt(bsvz.script.opcode.Opcode.OP_EQUAL),
     });
     defer allocator.free(cat_empty_left_eq);
 
@@ -216,13 +216,13 @@ test "go direct script rows: cat max length parity" {
         joined_520,
         &[_]u8{},
     }, &[_]u8{
-        @intFromEnum(bsvz.script.opcode.Opcode.OP_CAT),
+        @backingInt(bsvz.script.opcode.Opcode.OP_CAT),
     });
     defer allocator.free(cat_empty_right);
     const cat_empty_right_eq = try scriptHexForPushesAndOps(allocator, &[_][]const u8{
         joined_520,
     }, &[_]u8{
-        @intFromEnum(bsvz.script.opcode.Opcode.OP_EQUAL),
+        @backingInt(bsvz.script.opcode.Opcode.OP_EQUAL),
     });
     defer allocator.free(cat_empty_right_eq);
 
@@ -230,7 +230,7 @@ test "go direct script rows: cat max length parity" {
         &[_]u8{'a'},
         joined_520,
     }, &[_]u8{
-        @intFromEnum(bsvz.script.opcode.Opcode.OP_CAT),
+        @backingInt(bsvz.script.opcode.Opcode.OP_CAT),
     });
     defer allocator.free(oversized_cat);
 
@@ -329,19 +329,19 @@ test "go direct script rows: split max length parity" {
         joined_520,
         split_145,
     }, &[_]u8{
-        @intFromEnum(bsvz.script.opcode.Opcode.OP_SPLIT),
+        @backingInt(bsvz.script.opcode.Opcode.OP_SPLIT),
     });
     defer allocator.free(split_mid);
     const split_mid_eq = try scriptHexForPushesAndOps(allocator, &[_][]const u8{
         right_375,
     }, &[_]u8{
-        @intFromEnum(bsvz.script.opcode.Opcode.OP_EQUALVERIFY),
+        @backingInt(bsvz.script.opcode.Opcode.OP_EQUALVERIFY),
     });
     defer allocator.free(split_mid_eq);
     const split_mid_tail = try scriptHexForPushesAndOps(allocator, &[_][]const u8{
         left_145,
     }, &[_]u8{
-        @intFromEnum(bsvz.script.opcode.Opcode.OP_EQUAL),
+        @backingInt(bsvz.script.opcode.Opcode.OP_EQUAL),
     });
     defer allocator.free(split_mid_tail);
 
@@ -349,15 +349,15 @@ test "go direct script rows: split max length parity" {
         joined_520,
         split_zero,
     }, &[_]u8{
-        @intFromEnum(bsvz.script.opcode.Opcode.OP_SPLIT),
+        @backingInt(bsvz.script.opcode.Opcode.OP_SPLIT),
     });
     defer allocator.free(split_zero_case);
     const split_zero_eq = try scriptHexForPushesAndOps(allocator, &[_][]const u8{
         joined_520,
     }, &[_]u8{
-        @intFromEnum(bsvz.script.opcode.Opcode.OP_EQUALVERIFY),
-        @intFromEnum(bsvz.script.opcode.Opcode.OP_0),
-        @intFromEnum(bsvz.script.opcode.Opcode.OP_EQUAL),
+        @backingInt(bsvz.script.opcode.Opcode.OP_EQUALVERIFY),
+        @backingInt(bsvz.script.opcode.Opcode.OP_0),
+        @backingInt(bsvz.script.opcode.Opcode.OP_EQUAL),
     });
     defer allocator.free(split_zero_eq);
 
@@ -365,19 +365,19 @@ test "go direct script rows: split max length parity" {
         joined_520,
         split_520,
     }, &[_]u8{
-        @intFromEnum(bsvz.script.opcode.Opcode.OP_SPLIT),
+        @backingInt(bsvz.script.opcode.Opcode.OP_SPLIT),
     });
     defer allocator.free(split_full_case);
     const split_full_eq = try scriptHexForPushesAndOps(allocator, &[_][]const u8{
         &[_]u8{},
     }, &[_]u8{
-        @intFromEnum(bsvz.script.opcode.Opcode.OP_EQUALVERIFY),
+        @backingInt(bsvz.script.opcode.Opcode.OP_EQUALVERIFY),
     });
     defer allocator.free(split_full_eq);
     const split_full_tail = try scriptHexForPushesAndOps(allocator, &[_][]const u8{
         joined_520,
     }, &[_]u8{
-        @intFromEnum(bsvz.script.opcode.Opcode.OP_EQUAL),
+        @backingInt(bsvz.script.opcode.Opcode.OP_EQUAL),
     });
     defer allocator.free(split_full_tail);
     const split_mid_lock = try std.mem.concat(allocator, u8, &[_][]const u8{ split_mid_eq, split_mid_tail });

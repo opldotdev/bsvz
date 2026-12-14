@@ -415,7 +415,7 @@ pub const Beef = struct {
 
         for (keys) |txid| {
             const entry = self.transactions.get(txid) orelse continue;
-            try out.append(self.allocator, @intFromEnum(entry.data_format));
+            try out.append(self.allocator, @backingInt(entry.data_format));
             switch (entry.data_format) {
                 .TxIDOnly => {
                     const known = entry.known_txid orelse txid;
@@ -1052,9 +1052,9 @@ test "BEEF v2 hydrates source outputs regardless of transaction order" {
     try bytes.appendSlice(allocator, &buf4);
     try bytes.append(allocator, 0); // no BUMPs
     try bytes.append(allocator, 2); // two transactions
-    try bytes.append(allocator, @intFromEnum(DataFormat.RawTx));
+    try bytes.append(allocator, @backingInt(DataFormat.RawTx));
     try bytes.appendSlice(allocator, child_bytes);
-    try bytes.append(allocator, @intFromEnum(DataFormat.RawTx));
+    try bytes.append(allocator, @backingInt(DataFormat.RawTx));
     try bytes.appendSlice(allocator, parent_bytes);
 
     var beef = try newBeefFromBytes(allocator, bytes.items);
@@ -1261,9 +1261,9 @@ test "BEEF clone preserves hydrated ancestry after original deinit" {
     try bytes.appendSlice(allocator, &buf4);
     try bytes.append(allocator, 0);
     try bytes.append(allocator, 2);
-    try bytes.append(allocator, @intFromEnum(DataFormat.RawTx));
+    try bytes.append(allocator, @backingInt(DataFormat.RawTx));
     try bytes.appendSlice(allocator, child_bytes);
-    try bytes.append(allocator, @intFromEnum(DataFormat.RawTx));
+    try bytes.append(allocator, @backingInt(DataFormat.RawTx));
     try bytes.appendSlice(allocator, parent_bytes);
 
     var beef = try newBeefFromBytes(allocator, bytes.items);
@@ -1572,9 +1572,9 @@ test "newBeefFromBytes rejects duplicate transaction entries" {
     try bytes.appendSlice(allocator, &buf4);
     try bytes.append(allocator, 0); // no bumps
     try bytes.append(allocator, 2); // two transactions
-    try bytes.append(allocator, @intFromEnum(DataFormat.RawTx));
+    try bytes.append(allocator, @backingInt(DataFormat.RawTx));
     try bytes.appendSlice(allocator, tx_bytes);
-    try bytes.append(allocator, @intFromEnum(DataFormat.RawTx));
+    try bytes.append(allocator, @backingInt(DataFormat.RawTx));
     try bytes.appendSlice(allocator, tx_bytes);
 
     try std.testing.expectError(error.InvalidEncoding, newBeefFromBytes(allocator, bytes.items));
@@ -1605,7 +1605,7 @@ test "newBeefFromBytes rejects trailing bytes" {
     try bytes.appendSlice(allocator, &buf4);
     try bytes.append(allocator, 0); // no bumps
     try bytes.append(allocator, 1); // one transaction
-    try bytes.append(allocator, @intFromEnum(DataFormat.RawTx));
+    try bytes.append(allocator, @backingInt(DataFormat.RawTx));
     try bytes.appendSlice(allocator, tx_bytes);
     try bytes.append(allocator, 0xaa); // trailing garbage
 
@@ -1670,7 +1670,7 @@ test "newTransactionFromBeef reads BEEF v2 raw transactions" {
     try bytes.appendSlice(allocator, &buf4);
     try bytes.append(allocator, 0); // no bumps
     try bytes.append(allocator, 1); // one transaction
-    try bytes.append(allocator, @intFromEnum(DataFormat.RawTx));
+    try bytes.append(allocator, @backingInt(DataFormat.RawTx));
     try bytes.appendSlice(allocator, tx_bytes);
 
     var parsed = try newTransactionFromBeef(allocator, bytes.items);

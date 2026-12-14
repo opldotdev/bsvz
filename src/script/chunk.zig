@@ -13,9 +13,9 @@ pub const PushEncoding = enum(u8) {
                 if (data_len > 75) return error.InvalidPushData;
                 return @intCast(data_len);
             },
-            .OP_PUSHDATA1 => @intFromEnum(Opcode.OP_PUSHDATA1),
-            .OP_PUSHDATA2 => @intFromEnum(Opcode.OP_PUSHDATA2),
-            .OP_PUSHDATA4 => @intFromEnum(Opcode.OP_PUSHDATA4),
+            .OP_PUSHDATA1 => @backingInt(Opcode.OP_PUSHDATA1),
+            .OP_PUSHDATA2 => @backingInt(Opcode.OP_PUSHDATA2),
+            .OP_PUSHDATA4 => @backingInt(Opcode.OP_PUSHDATA4),
         };
     }
 };

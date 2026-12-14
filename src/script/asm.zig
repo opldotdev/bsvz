@@ -30,7 +30,7 @@ fn hexEncodeLowerAlloc(allocator: std.mem.Allocator, data: []const u8) Error![]c
 
 /// Go `ScriptChunk.String` / `ToASM` token for one op or push.
 fn chunkToAsmPart(allocator: std.mem.Allocator, op_byte: u8, data: []const u8) Error![]const u8 {
-    if (op_byte > 0 and op_byte <= @intFromEnum(Opcode.OP_PUSHDATA4)) {
+    if (op_byte > 0 and op_byte <= @backingInt(Opcode.OP_PUSHDATA4)) {
         if (data.len == 0 and op_byte >= 0x01 and op_byte <= 0x4b) return error.InvalidPushData;
         return hexEncodeLowerAlloc(allocator, data);
     }
@@ -41,25 +41,25 @@ fn chunkToAsmPart(allocator: std.mem.Allocator, op_byte: u8, data: []const u8) E
 fn readOp(script: []const u8, pos: *usize) ?struct { op: u8, data: []const u8 } {
     if (pos.* >= script.len) return null;
     switch (script[pos.*]) {
-        @intFromEnum(Opcode.OP_PUSHDATA1) => {
+        @backingInt(Opcode.OP_PUSHDATA1) => {
             if (2 > script.len - pos.*) return null;
             const l: usize = script[pos.* + 1];
             pos.* += 2;
             if (l > script.len - pos.*) return null;
             const data = script[pos.*..][0..l];
             pos.* += l;
-            return .{ .op = @intFromEnum(Opcode.OP_PUSHDATA1), .data = data };
+            return .{ .op = @backingInt(Opcode.OP_PUSHDATA1), .data = data };
         },
-        @intFromEnum(Opcode.OP_PUSHDATA2) => {
+        @backingInt(Opcode.OP_PUSHDATA2) => {
             if (3 > script.len - pos.*) return null;
             const l = std.mem.readInt(u16, script[pos.* + 1 ..][0..2], .little);
             pos.* += 3;
             if (l > script.len - pos.*) return null;
             const data = script[pos.*..][0..l];
             pos.* += l;
-            return .{ .op = @intFromEnum(Opcode.OP_PUSHDATA2), .data = data };
+            return .{ .op = @backingInt(Opcode.OP_PUSHDATA2), .data = data };
         },
-        @intFromEnum(Opcode.OP_PUSHDATA4) => {
+        @backingInt(Opcode.OP_PUSHDATA4) => {
             if (5 > script.len - pos.*) return null;
             const l32 = std.mem.readInt(u32, script[pos.* + 1 ..][0..4], .little);
             const l: usize = std.math.cast(usize, l32) orelse return null;
@@ -67,10 +67,10 @@ fn readOp(script: []const u8, pos: *usize) ?struct { op: u8, data: []const u8 } 
             if (l > script.len - pos.*) return null;
             const data = script[pos.*..][0..l];
             pos.* += l;
-            return .{ .op = @intFromEnum(Opcode.OP_PUSHDATA4), .data = data };
+            return .{ .op = @backingInt(Opcode.OP_PUSHDATA4), .data = data };
         },
         else => {
-            if (script[pos.*] >= 0x01 and script[pos.*] < @intFromEnum(Opcode.OP_PUSHDATA1)) {
+            if (script[pos.*] >= 0x01 and script[pos.*] < @backingInt(Opcode.OP_PUSHDATA1)) {
                 const l: usize = script[pos.*];
                 pos.* += 1;
                 if (l > script.len - pos.*) return null;
@@ -128,11 +128,11 @@ fn tokenToOpcodeByte(tok: []const u8) ?u8 {
     if (std.mem.eql(u8, tok, "OP_FALSE")) return 0x00;
     if (std.mem.eql(u8, tok, "OP_TRUE")) return 0x51;
     // Legacy pre-Chronicle names still parse to their renamed bytes.
-    if (std.mem.eql(u8, tok, "OP_NOP4")) return @intFromEnum(Opcode.OP_SUBSTR);
-    if (std.mem.eql(u8, tok, "OP_NOP5")) return @intFromEnum(Opcode.OP_LEFT);
-    if (std.mem.eql(u8, tok, "OP_NOP6")) return @intFromEnum(Opcode.OP_RIGHT);
-    if (std.mem.eql(u8, tok, "OP_NOP7")) return @intFromEnum(Opcode.OP_LSHIFTNUM);
-    if (std.mem.eql(u8, tok, "OP_NOP8")) return @intFromEnum(Opcode.OP_RSHIFTNUM);
+    if (std.mem.eql(u8, tok, "OP_NOP4")) return @backingInt(Opcode.OP_SUBSTR);
+    if (std.mem.eql(u8, tok, "OP_NOP5")) return @backingInt(Opcode.OP_LEFT);
+    if (std.mem.eql(u8, tok, "OP_NOP6")) return @backingInt(Opcode.OP_RIGHT);
+    if (std.mem.eql(u8, tok, "OP_NOP7")) return @backingInt(Opcode.OP_LSHIFTNUM);
+    if (std.mem.eql(u8, tok, "OP_NOP8")) return @backingInt(Opcode.OP_RSHIFTNUM);
     var i: usize = 0;
     while (i < 256) : (i += 1) {
         const op = Opcode.fromByte(@intCast(i));

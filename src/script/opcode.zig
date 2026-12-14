@@ -133,22 +133,22 @@ pub const Opcode = enum(u8) {
     pub const OP_NOP8 = Opcode.OP_RSHIFTNUM;
 
     pub fn fromByte(byte: u8) Opcode {
-        return @enumFromInt(byte);
+        return @fromBackingInt(@intCast(byte));
     }
 
     pub fn toByte(self: Opcode) u8 {
-        return @intFromEnum(self);
+        return @backingInt(self);
     }
 
     pub fn isSmallInteger(self: Opcode) bool {
-        return self == .OP_0 or self == .OP_1NEGATE or (self.toByte() >= @intFromEnum(Opcode.OP_1) and self.toByte() <= @intFromEnum(Opcode.OP_16));
+        return self == .OP_0 or self == .OP_1NEGATE or (self.toByte() >= @backingInt(Opcode.OP_1) and self.toByte() <= @backingInt(Opcode.OP_16));
     }
 
     pub fn smallIntegerValue(self: Opcode) ?i64 {
         return switch (self) {
             .OP_0 => 0,
             .OP_1NEGATE => -1,
-            .OP_1, .OP_2, .OP_3, .OP_4, .OP_5, .OP_6, .OP_7, .OP_8, .OP_9, .OP_10, .OP_11, .OP_12, .OP_13, .OP_14, .OP_15, .OP_16 => @as(i64, self.toByte() - @intFromEnum(Opcode.OP_1) + 1),
+            .OP_1, .OP_2, .OP_3, .OP_4, .OP_5, .OP_6, .OP_7, .OP_8, .OP_9, .OP_10, .OP_11, .OP_12, .OP_13, .OP_14, .OP_15, .OP_16 => @as(i64, self.toByte() - @backingInt(Opcode.OP_1) + 1),
             else => null,
         };
     }

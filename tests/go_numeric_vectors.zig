@@ -43,10 +43,10 @@ fn appendAsmInt(
     value: i64,
 ) !void {
     switch (value) {
-        0 => try bytes.append(allocator, @intFromEnum(Opcode.OP_0)),
-        -1 => try bytes.append(allocator, @intFromEnum(Opcode.OP_1NEGATE)),
+        0 => try bytes.append(allocator, @backingInt(Opcode.OP_0)),
+        -1 => try bytes.append(allocator, @backingInt(Opcode.OP_1NEGATE)),
         1...16 => |small| {
-            const op_value = @intFromEnum(Opcode.OP_1) + @as(u8, @intCast(small - 1));
+            const op_value = @backingInt(Opcode.OP_1) + @as(u8, @intCast(small - 1));
             try bytes.append(allocator, op_value);
         },
         else => {
@@ -69,7 +69,7 @@ fn scriptHexForAsmIntsAndOps(
     defer bytes.deinit(allocator);
 
     for (ints) |value| try appendAsmInt(&bytes, allocator, value);
-    for (ops) |op| try bytes.append(allocator, @intFromEnum(op));
+    for (ops) |op| try bytes.append(allocator, @backingInt(op));
 
     return scriptHexFromBytes(allocator, bytes.items);
 }
