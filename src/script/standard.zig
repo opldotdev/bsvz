@@ -39,11 +39,7 @@ pub fn isP2PKH(script: Script) bool {
 
 /// go-sdk `(*Script).IsP2SH`.
 pub fn isP2SH(script: Script) bool {
-    const b = script.bytes;
-    return b.len == 23 and
-        b[0] == @backingInt(Opcode.OP_HASH160) and
-        b[1] == 0x14 and
-        b[22] == @backingInt(Opcode.OP_EQUAL);
+    return @import("engine.zig").isPayToScriptHash(script);
 }
 
 /// go-sdk `(*Script).IsData`.

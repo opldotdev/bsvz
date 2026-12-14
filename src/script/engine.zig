@@ -133,6 +133,11 @@ fn finalScriptResult(ctx: ExecutionContext, state: *const ExecutionState) Error!
     return isTruthy(state.stack.items[state.stack.items.len - 1]);
 }
 
+/// Shared by the thread API: same rules as the engine's final result check.
+pub fn finalResult(ctx: ExecutionContext, state: *const ExecutionState) Error!bool {
+    return finalScriptResult(ctx, state);
+}
+
 fn executeVerificationPhase(
     ctx: ExecutionContext,
     state: *ExecutionState,
@@ -930,16 +935,7 @@ fn popNum(ctx: ExecutionContext, state: *ExecutionState) Error!num.ScriptNum {
 }
 
 fn decodeScriptNum(ctx: ExecutionContext, value_bytes: []const u8) Error!num.ScriptNum {
-    if (value_bytes.len > ctx.flags.max_script_number_length) return error.NumberTooBig;
-    if (ctx.flags.minimal_data and enforceNonMalleability(ctx)) {
-        return num.ScriptNum.decodeMinimalOwned(ctx.allocator, value_bytes) catch |err| switch (err) {
-            error.NonMinimalEncoding => error.MinimalData,
-            error.InvalidEncoding => error.InvalidEncoding,
-            error.Overflow => error.Overflow,
-            error.OutOfMemory => error.OutOfMemory,
-        };
-    }
-    return num.ScriptNum.decodeOwned(ctx.allocator, value_bytes);
+    return decodeScriptNumWithMaxLen(ctx, value_bytes, ctx.flags.max_script_number_length);
 }
 
 fn decodeScriptNumWithMaxLen(ctx: ExecutionContext, value_bytes: []const u8, max_len: usize) Error!num.ScriptNum {
@@ -1136,22 +1132,18 @@ fn verifyChecksig(
     sig_bytes: []const u8,
     pubkey_bytes: []const u8,
 ) Error!bool {
-    var signing_script = resolveSigningScript(ctx, active_script, current_script);
     var chronicle_extension_bytes: ?[]u8 = null;
     defer if (chronicle_extension_bytes) |owned| ctx.allocator.free(owned);
 
     // Node Chronicle behavior: a CHECKSIG executing in the unlocking script
     // signs from the last OP_CODESEPARATOR to the end of this script PLUS the
     // full scriptPubKey (`scriptCode += *checksigData` when IsChronicle).
-    if (ctx.flags.chronicle and active_script == .unlocking) {
-        if (ctx.previous_locking_script) |locking| {
-            if (current_script.bytes.ptr != locking.bytes.ptr) {
-                const extended = try std.mem.concat(ctx.allocator, u8, &[_][]const u8{ current_script.bytes, locking.bytes });
-                chronicle_extension_bytes = extended;
-                signing_script = Script.init(extended);
-            }
-        }
-    }
+    const signing_script = try chronicleSigningScript(
+        ctx,
+        active_script,
+        current_script,
+        &chronicle_extension_bytes,
+    );
 
     if (sig_bytes.len < 1) return false;
     try checkHashTypeEncoding(ctx, sig_bytes[sig_bytes.len - 1]);
@@ -1179,21 +1171,17 @@ fn verifyCheckmultisig(
     current_script: Script,
     active_script: ActiveScript,
 ) Error!bool {
-    var signing_script = resolveSigningScript(ctx, active_script, current_script);
     var chronicle_extension_bytes: ?[]u8 = null;
     defer if (chronicle_extension_bytes) |owned| ctx.allocator.free(owned);
 
     // Chronicle: CHECKMULTISIG in the unlocking script also appends the
     // scriptPubKey to the signed scriptCode.
-    if (ctx.flags.chronicle and active_script == .unlocking) {
-        if (ctx.previous_locking_script) |locking| {
-            if (current_script.bytes.ptr != locking.bytes.ptr) {
-                const extended = try std.mem.concat(ctx.allocator, u8, &[_][]const u8{ current_script.bytes, locking.bytes });
-                chronicle_extension_bytes = extended;
-                signing_script = Script.init(extended);
-            }
-        }
-    }
+    const signing_script = try chronicleSigningScript(
+        ctx,
+        active_script,
+        current_script,
+        &chronicle_extension_bytes,
+    );
 
     const key_count = try popIndex(ctx, state);
     if (!ctx.flags.utxo_after_genesis and key_count > 20) return error.InvalidMultisigKeyCount;
@@ -1362,6 +1350,25 @@ fn resolveSigningScript(ctx: ExecutionContext, active_script: ActiveScript, curr
     // unlocking script that is the scriptSig itself, not the scriptPubKey.
     if (active_script == .unlocking) return current_script;
     return ctx.previous_locking_script orelse current_script;
+}
+
+/// ScriptCode used by CHECKSIG/CHECKMULTISIG. Under Chronicle, a signature
+/// checked in the unlocking script covers that script plus the full
+/// scriptPubKey, which is returned through `extension` (owned by the caller).
+fn chronicleSigningScript(
+    ctx: ExecutionContext,
+    active_script: ActiveScript,
+    current_script: Script,
+    extension: *?[]u8,
+) Error!Script {
+    const signing_script = resolveSigningScript(ctx, active_script, current_script);
+    if (!ctx.flags.chronicle or active_script != .unlocking) return signing_script;
+    const locking = ctx.previous_locking_script orelse return signing_script;
+    if (current_script.bytes.ptr == locking.bytes.ptr) return signing_script;
+
+    const extended = try std.mem.concat(ctx.allocator, u8, &[_][]const u8{ current_script.bytes, locking.bytes });
+    extension.* = extended;
+    return Script.init(extended);
 }
 
 fn enforceNullFail(ctx: ExecutionContext, signatures: []const []const u8) Error!void {

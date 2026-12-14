@@ -87,6 +87,8 @@ pub const Beef = struct {
     transactions: std.AutoHashMap(primitives.chainhash.Hash, BeefTx),
     /// Wire version used when serializing (BEEF_V1 or BEEF_V2).
     version: u32 = BEEF_V2,
+    /// Last transaction read from a BEEF stream (the subject in BEEF v1).
+    last_txid: ?primitives.chainhash.Hash = null,
 
     pub fn init(allocator: std.mem.Allocator) Beef {
         return .{
@@ -687,11 +689,14 @@ pub fn parseBeef(allocator: std.mem.Allocator, bytes: []const u8) !ParsedBeef {
     }
 
     if (prefix == BEEF_V1) {
-        var tx = try newTransactionFromBeef(allocator, bytes);
-        errdefer tx.deinit(allocator);
-        const txid = try txidFor(allocator, &tx);
+        // Single parse: the last transaction of a v1 stream is the subject.
+        var beef = try newBeefFromBytes(allocator, bytes);
+        errdefer beef.deinit();
+        const txid = beef.last_txid orelse return error.InvalidEncoding;
+        const subject = beef.findTransaction(txid) orelse return error.InvalidEncoding;
+        const tx = try subject.clone(allocator);
         return .{
-            .beef = try newBeefFromBytes(allocator, bytes),
+            .beef = beef,
             .tx = tx,
             .txid = txid,
         };
@@ -866,6 +871,7 @@ fn readTransactionsV1(beef: *Beef, bytes: []const u8, cursor: *usize) !void {
             .transaction = tx,
             .bump_index = bump_index,
         };
+        beef.last_txid = txid;
     }
 }
 

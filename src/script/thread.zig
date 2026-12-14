@@ -678,10 +678,7 @@ pub fn verifyPrevoutSpendWithLegacyP2SHTraced(
 }
 
 fn finalResult(ctx: ExecutionContext, state: *ExecutionState) Error!bool {
-    if (state.condition_stack.items.len != 0) return error.UnbalancedConditionals;
-    if (state.stack.items.len == 0) return false;
-    if (ctx.flags.clean_stack and engine.enforceNonMalleability(ctx) and state.stack.items.len != 1) return error.CleanStack;
-    return engine.isTruthy(state.stack.items[state.stack.items.len - 1]);
+    return engine.finalResult(ctx, state);
 }
 
 fn executableContext(ctx: ExecutionContext, full_locking_script: Script) ExecutionContext {
