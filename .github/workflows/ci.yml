@@ -14,10 +14,59 @@ jobs:
         zig: ["0.16.0", "master"]
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
       - uses: mlugg/setup-zig@v2
         with:
           version: ${{ matrix.zig }}
       - name: Build
         run: zig build --summary all
-      - name: Test (ReleaseFast, UB checks enabled)
+      - name: Test (Debug, safety checks on)
+        run: zig build test -Doptimize=Debug --summary all
+      - name: Test (ReleaseFast)
         run: zig build test -Doptimize=ReleaseFast --summary all
+      - name: Compile examples
+        run: zig build examples --summary all
+      - name: Format check (changed Zig files)
+        if: matrix.zig == 'master'
+        run: |
+          if [ -n "${{ github.event.pull_request.base.sha }}" ]; then
+            base=$(git merge-base "${{ github.event.pull_request.base.sha }}" HEAD)
+          else
+            base="${{ github.event.before }}"
+          fi
+          if [ -z "$base" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+            echo "no base commit available; skipping format check"
+            exit 0
+          fi
+          files=$(git diff --name-only --diff-filter=ACMR "$base" HEAD -- '*.zig' || true)
+          if [ -n "$files" ]; then
+            echo "$files"
+            zig fmt --check $files
+          else
+            echo "no changed Zig files"
+          fi
+
+  # The Go script corpus lives in a sibling checkout of bsv-blockchain/go-sdk.
+  # It is not a required check yet because a few rows still disagree with the
+  # corpus revision used by the checked-in vectors, so it runs as a report.
+  go-corpus:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v5
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: master
+      - name: Checkout go-sdk corpus
+        uses: actions/checkout@v5
+        with:
+          repository: bsv-blockchain/go-sdk
+          ref: 9af7ce7
+          path: go-sdk
+      - name: Link corpus next to the repo
+        run: ln -s "$PWD/go-sdk" ../go-sdk
+      - name: Test against the Go script corpus
+        env:
+          BSVZ_REQUIRE_EXTERNAL_CORPORA: "1"
+        run: zig build test --summary all
