@@ -1,7 +1,11 @@
+//! DER-encoded ECDSA signatures and the scriptSig checksig format.
+
 const std = @import("std");
 
+/// Maximum DER signature length accepted by Bitcoin's lax parser.
 pub const max_der_signature_len: usize = 72;
 
+/// DER-encoded ECDSA signature backed by a bounded buffer.
 pub const DerSignature = struct {
     bytes: [max_der_signature_len]u8,
     len: usize,
@@ -20,10 +24,12 @@ pub const DerSignature = struct {
         return out;
     }
 
+    /// Borrow the valid prefix of `bytes`.
     pub fn asSlice(self: *const DerSignature) []const u8 {
         return self.bytes[0..self.len];
     }
 
+    /// Convert a stdlib ECDSA signature into DER form.
     pub fn fromStdSignature(comptime Scheme: type, sig: Scheme.Signature) DerSignature {
         var buf: [Scheme.Signature.der_encoded_length_max]u8 = undefined;
         const der = sig.toDer(&buf);
@@ -35,15 +41,18 @@ pub const DerSignature = struct {
         return out;
     }
 
+    /// Parse as a stdlib ECDSA signature; `error.InvalidEncoding` when malformed.
     pub fn toStdSignature(self: *const DerSignature, comptime Scheme: type) !Scheme.Signature {
         return Scheme.Signature.fromDer(self.asSlice()) catch error.InvalidEncoding;
     }
 };
 
+/// DER signature with the trailing sighash byte used in scriptSig.
 pub const TxSignature = struct {
     der: DerSignature,
     sighash_type: u8,
 
+    /// Append the sighash byte. Caller frees the result.
     pub fn toChecksigFormat(self: *const TxSignature, allocator: std.mem.Allocator) ![]u8 {
         var out = try allocator.alloc(u8, self.der.len + 1);
         @memcpy(out[0..self.der.len], self.der.asSlice());
@@ -51,6 +60,7 @@ pub const TxSignature = struct {
         return out;
     }
 
+    /// Split a checksig-format buffer into DER bytes and the sighash byte.
     pub fn fromChecksigFormat(buf: []const u8) !TxSignature {
         if (buf.len < 2) return error.InvalidEncoding;
         return .{

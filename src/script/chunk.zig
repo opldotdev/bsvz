@@ -1,30 +1,35 @@
+//! Parsed script chunk types and push encodings.
 const errors = @import("errors.zig");
 const Opcode = @import("opcode.zig").Opcode;
 
+/// How a push payload is encoded in a script.
 pub const PushEncoding = enum(u8) {
     direct = 0,
     OP_PUSHDATA1 = 0x4c,
     OP_PUSHDATA2 = 0x4d,
     OP_PUSHDATA4 = 0x4e,
 
+    /// Opcode byte for this encoding and payload length.
     pub fn opcodeByte(self: PushEncoding, data_len: usize) errors.ScriptError!u8 {
         return switch (self) {
             .direct => {
                 if (data_len > 75) return error.InvalidPushData;
                 return @intCast(data_len);
             },
-            .OP_PUSHDATA1 => @backingInt(Opcode.OP_PUSHDATA1),
-            .OP_PUSHDATA2 => @backingInt(Opcode.OP_PUSHDATA2),
-            .OP_PUSHDATA4 => @backingInt(Opcode.OP_PUSHDATA4),
+            .OP_PUSHDATA1 => @intFromEnum(Opcode.OP_PUSHDATA1),
+            .OP_PUSHDATA2 => @intFromEnum(Opcode.OP_PUSHDATA2),
+            .OP_PUSHDATA4 => @intFromEnum(Opcode.OP_PUSHDATA4),
         };
     }
 };
 
+/// A pushed data payload and the encoding used to push it.
 pub const PushData = struct {
     data: []const u8,
     encoding: PushEncoding,
 };
 
+/// One parsed element of a script: an opcode, a push, or the raw OP_RETURN tail.
 pub const ScriptChunk = union(enum) {
     opcode: Opcode,
     push_data: PushData,
@@ -49,10 +54,10 @@ test "push encoding direct rejects payloads larger than 75 bytes" {
 test "push encoding data opcodes match script opcode bytes" {
     const std = @import("std");
 
-    try std.testing.expectEqual(@backingInt(Opcode.OP_PUSHDATA1), try PushEncoding.OP_PUSHDATA1.opcodeByte(0));
-    try std.testing.expectEqual(@backingInt(Opcode.OP_PUSHDATA1), try PushEncoding.OP_PUSHDATA1.opcodeByte(76));
-    try std.testing.expectEqual(@backingInt(Opcode.OP_PUSHDATA2), try PushEncoding.OP_PUSHDATA2.opcodeByte(256));
-    try std.testing.expectEqual(@backingInt(Opcode.OP_PUSHDATA4), try PushEncoding.OP_PUSHDATA4.opcodeByte(70_000));
+    try std.testing.expectEqual(@intFromEnum(Opcode.OP_PUSHDATA1), try PushEncoding.OP_PUSHDATA1.opcodeByte(0));
+    try std.testing.expectEqual(@intFromEnum(Opcode.OP_PUSHDATA1), try PushEncoding.OP_PUSHDATA1.opcodeByte(76));
+    try std.testing.expectEqual(@intFromEnum(Opcode.OP_PUSHDATA2), try PushEncoding.OP_PUSHDATA2.opcodeByte(256));
+    try std.testing.expectEqual(@intFromEnum(Opcode.OP_PUSHDATA4), try PushEncoding.OP_PUSHDATA4.opcodeByte(70_000));
 }
 
 test "script chunk variants keep their payloads" {

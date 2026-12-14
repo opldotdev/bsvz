@@ -6,6 +6,7 @@ const Script = @import("script.zig").Script;
 const parser = @import("parser.zig");
 const templates = @import("templates/p2pkh.zig");
 
+/// Errors from classification: parser failures, not P2PKH, empty or invalid template.
 pub const Error = parser.Error || error{ NotP2PKH, EmptyScript, InvalidScriptTemplate };
 
 fn smallIntFromOpcode(op: Opcode) ?u8 {
@@ -45,8 +46,8 @@ pub fn isP2SH(script: Script) bool {
 /// go-sdk `(*Script).IsData`.
 pub fn isData(script: Script) bool {
     const b = script.bytes;
-    return (b.len > 0 and b[0] == @backingInt(Opcode.OP_RETURN)) or
-        (b.len > 1 and b[0] == @backingInt(Opcode.OP_0) and b[1] == @backingInt(Opcode.OP_RETURN));
+    return (b.len > 0 and b[0] == @intFromEnum(Opcode.OP_RETURN)) or
+        (b.len > 1 and b[0] == @intFromEnum(Opcode.OP_0) and b[1] == @intFromEnum(Opcode.OP_RETURN));
 }
 
 /// go-sdk `(*Script).IsP2PK` (DecodeScript-based).

@@ -1,8 +1,12 @@
+//! Merkle path (BRC-74 BUMP) parsing, serialization, root computation and verification.
+//! `MerklePath` owns its level arrays; release them with `deinit`.
+
 const std = @import("std");
 const crypto = @import("../crypto/lib.zig");
 const primitives = @import("../primitives/lib.zig");
 const MerkleTreeParent = @import("merkle_tree_parent.zig").MerkleTreeParent;
 
+/// One leaf of a merkle path level: a hash or a duplicate marker at `offset`.
 pub const PathElement = struct {
     offset: u64,
     hash: ?crypto.Hash256 = null,
@@ -10,10 +14,13 @@ pub const PathElement = struct {
     duplicate: ?bool = null,
 };
 
+/// A merkle path: one offset-sorted leaf list per tree level, plus the block height.
 pub const MerklePath = struct {
     block_height: u32,
     path: [][]PathElement,
 
+    /// Parse a complete BUMP. The result owns allocations made with `allocator`
+    /// (free with `deinit`); trailing bytes yield `error.InvalidEncoding`.
     pub fn parse(allocator: std.mem.Allocator, data: []const u8) !MerklePath {
         var cursor: usize = 0;
         const path = try parseFromCursor(allocator, data, &cursor);
@@ -25,6 +32,8 @@ pub const MerklePath = struct {
         return path;
     }
 
+    /// Parse one BUMP starting at `cursor` and advance it past the consumed
+    /// bytes. The result is caller-owned (free with `deinit`).
     pub fn parseFromCursor(
         allocator: std.mem.Allocator,
         data: []const u8,
@@ -100,6 +109,8 @@ pub const MerklePath = struct {
         };
     }
 
+    /// Serialize back to the BRC-74 wire format. The returned slice is owned by
+    /// the caller.
     pub fn bytes(self: *const MerklePath, allocator: std.mem.Allocator) ![]u8 {
         if (self.path.len > std.math.maxInt(u8)) return error.InvalidEncoding;
         var out = std.ArrayList(u8).initCapacity(allocator, 64) catch return error.OutOfMemory;
@@ -135,6 +146,7 @@ pub const MerklePath = struct {
         return out.toOwnedSlice(allocator);
     }
 
+    /// Deep-copy the path. The clone is caller-owned (free with `deinit`).
     pub fn clone(self: *const MerklePath, allocator: std.mem.Allocator) !MerklePath {
         const levels = try allocator.alloc([]PathElement, self.path.len);
         var done: usize = 0;
@@ -152,6 +164,7 @@ pub const MerklePath = struct {
         };
     }
 
+    /// Free every level and reset to an empty path.
     pub fn deinit(self: *MerklePath, allocator: std.mem.Allocator) void {
         for (self.path) |level| allocator.free(level);
         if (self.path.len > 0) allocator.free(self.path);
@@ -161,6 +174,9 @@ pub const MerklePath = struct {
         };
     }
 
+    /// Compute the merkle root for `txid`, or for the first hashed leaf when
+    /// null. Uses `allocator` for scratch memory and frees it before returning;
+    /// malformed or over-deep paths yield `error.InvalidEncoding`.
     pub fn computeRoot(self: *const MerklePath, allocator: std.mem.Allocator, txid: ?crypto.Hash256) !crypto.Hash256 {
         if (self.path.len == 0) return error.InvalidEncoding;
         // A BUMP deeper than 64 levels cannot describe a valid 32-bit block
@@ -228,6 +244,8 @@ pub const MerklePath = struct {
         return working;
     }
 
+    /// Compute the root and ask `chain_tracker.isValidRootForHeight` whether it
+    /// is valid for this path's block height.
     pub fn verify(
         self: *const MerklePath,
         allocator: std.mem.Allocator,
@@ -238,6 +256,7 @@ pub const MerklePath = struct {
         return chain_tracker.isValidRootForHeight(root, self.block_height);
     }
 
+    /// Borrow the leaf at `offset` on `level`; null when absent.
     pub fn findLeafByOffset(self: *const MerklePath, level: usize, offset: u64) ?*const PathElement {
         if (level >= self.path.len) return null;
         for (self.path[level]) |*leaf| {
@@ -246,6 +265,8 @@ pub const MerklePath = struct {
         return null;
     }
 
+    /// Insert `element` into `level`, growing the path as needed and keeping
+    /// offsets sorted. Allocations use `allocator` and stay owned by `self`.
     pub fn addLeaf(
         self: *MerklePath,
         allocator: std.mem.Allocator,
@@ -271,6 +292,8 @@ pub const MerklePath = struct {
         self.path[level] = new_level;
     }
 
+    /// Derive parent hashes that can be computed from existing siblings and
+    /// insert them level by level.
     pub fn computeMissingHashes(self: *MerklePath, allocator: std.mem.Allocator) !void {
         if (self.path.len < 2) return;
 
@@ -299,6 +322,9 @@ pub const MerklePath = struct {
         }
     }
 
+    /// Merge `other` into `self` in place when both describe the same root,
+    /// keeping only the leaves needed for proving. Returns
+    /// `error.InvalidEncoding` on mismatched height, depth or root.
     pub fn combine(self: *MerklePath, other: *const MerklePath, allocator: std.mem.Allocator) !void {
         if (self.block_height != other.block_height) return error.InvalidEncoding;
         if (self.path.len != other.path.len) return error.InvalidEncoding;

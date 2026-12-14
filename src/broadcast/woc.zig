@@ -1,11 +1,16 @@
+//! WhatsOnChain broadcast API client.
+
 const std = @import("std");
 const transaction = @import("../transaction/lib.zig");
 const types = @import("types.zig");
 const http_post = @import("http_post.zig");
 const helpers = @import("helpers.zig");
 
+/// Network selector for WhatsOnChain endpoints.
 pub const Network = enum {
+    /// Bitcoin SV mainnet.
     main,
+    /// Bitcoin SV testnet.
     testnet,
 
     fn pathSegment(self: Network) []const u8 {
@@ -16,10 +21,12 @@ pub const Network = enum {
     }
 };
 
+/// WhatsOnChain broadcaster configuration.
 pub const WhatsOnChain = struct {
     network: Network = .main,
     api_key: []const u8 = "",
 
+    /// Broadcast `tx` to WhatsOnChain and map the response to a `BroadcastResult`.
     pub fn broadcast(
         self: WhatsOnChain,
         allocator: std.mem.Allocator,
@@ -56,7 +63,7 @@ pub const WhatsOnChain = struct {
         defer allocator.free(post.body);
 
         if (post.status != .ok) {
-            const code = try std.fmt.allocPrint(allocator, "{d}", .{@backingInt(post.status)});
+            const code = try std.fmt.allocPrint(allocator, "{d}", .{@intFromEnum(post.status)});
             errdefer allocator.free(code);
             const desc = try allocator.dupe(u8, post.body);
             return .{ .err = .{ .code = code, .description = desc } };

@@ -1,6 +1,9 @@
+//! Base58 and Base58Check encoding/decoding (Bitcoin alphabet).
+
 const std = @import("std");
 const crypto = @import("../crypto/lib.zig");
 
+/// Errors from Base58Check decoding and character validation.
 pub const Error = error{
     InvalidCharacter,
     InvalidChecksum,
@@ -9,6 +12,8 @@ pub const Error = error{
 
 const alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 
+/// Encodes raw bytes as Base58 (no checksum), preserving leading zero bytes as '1'.
+/// Allocates; caller frees.
 pub fn encode(allocator: std.mem.Allocator, bytes: []const u8) ![]u8 {
     if (bytes.len == 0) return allocator.alloc(u8, 0);
 
@@ -49,6 +54,8 @@ pub fn encode(allocator: std.mem.Allocator, bytes: []const u8) ![]u8 {
     return out;
 }
 
+/// Decodes Base58 text (no checksum). Allocates; caller frees.
+/// Returns `error.InvalidCharacter` for characters outside the alphabet.
 pub fn decode(allocator: std.mem.Allocator, text: []const u8) ![]u8 {
     if (text.len == 0) return allocator.alloc(u8, 0);
 
@@ -88,6 +95,8 @@ pub fn decode(allocator: std.mem.Allocator, text: []const u8) ![]u8 {
     return out;
 }
 
+/// Base58Check-encodes `payload` with a 4-byte double-SHA256 checksum.
+/// Allocates; caller frees.
 pub fn encodeCheck(allocator: std.mem.Allocator, payload: []const u8) ![]u8 {
     const extended = try allocator.alloc(u8, payload.len + 4);
     defer allocator.free(extended);
@@ -99,6 +108,8 @@ pub fn encodeCheck(allocator: std.mem.Allocator, payload: []const u8) ![]u8 {
     return encode(allocator, extended);
 }
 
+/// Decodes Base58Check text and verifies its checksum, returning the payload.
+/// Allocates; caller frees. Returns `error.InvalidChecksum` on mismatch.
 pub fn decodeCheck(allocator: std.mem.Allocator, text: []const u8) ![]u8 {
     const decoded = try decode(allocator, text);
     defer allocator.free(decoded);

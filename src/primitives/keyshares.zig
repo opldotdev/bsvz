@@ -1,6 +1,9 @@
+//! Shamir key shares over the secp256k1 field with a backup text format.
+
 const std = @import("std");
 const base58 = @import("base58.zig");
 
+/// Errors from share parsing and reconstruction.
 pub const Error = error{
     InvalidShareFormat,
     InvalidThreshold,
@@ -9,14 +12,18 @@ pub const Error = error{
     InvalidPoint,
 };
 
+/// Arithmetic helpers for the secp256k1 base field.
 pub const Curve = struct {
+    /// Field prime of secp256k1.
     pub const p: u256 = 0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc2f;
 };
 
+/// A Shamir share as field coordinates `(x, y)`.
 pub const Point = struct {
     x: u256,
     y: u256,
 
+    /// Creates a point, reducing both coordinates modulo the field prime.
     pub fn new(x: u256, y: u256) Point {
         return .{
             .x = modReduce(x),
@@ -24,6 +31,7 @@ pub const Point = struct {
         };
     }
 
+    /// Formats the point as `base58(x).base58(y)`. Allocates; caller frees.
     pub fn toString(self: Point, allocator: std.mem.Allocator) ![]u8 {
         const x_full = u256ToBytes(self.x);
         const y_full = u256ToBytes(self.y);
@@ -34,6 +42,7 @@ pub const Point = struct {
         return std.fmt.allocPrint(allocator, "{s}.{s}", .{ x_str, y_str });
     }
 
+    /// Parses a `base58(x).base58(y)` point. Allocates internally; the result is a value.
     pub fn fromString(allocator: std.mem.Allocator, text: []const u8) !Point {
         var it = std.mem.splitScalar(u8, text, '.');
         const x_part = it.next() orelse return error.InvalidShareFormat;
@@ -47,10 +56,12 @@ pub const Point = struct {
     }
 };
 
+/// A degree-`threshold - 1` polynomial given by its points; `points` is owned by the caller.
 pub const Polynomial = struct {
     points: []const Point,
     threshold: usize,
 
+    /// Evaluates the polynomial at `x` by Lagrange interpolation over the stored points.
     pub fn valueAt(self: Polynomial, x: u256) u256 {
         if (self.threshold == 0) return 0;
         var y: u256 = 0;
@@ -71,11 +82,14 @@ pub const Polynomial = struct {
     }
 };
 
+/// A set of shares plus the threshold and an 8-byte integrity tag; `points` is caller-owned.
 pub const KeyShares = struct {
     points: []Point,
     threshold: usize,
     integrity: [8]u8,
 
+    /// Serializes every share as `point.threshold.integrity`.
+    /// Each string and the outer slice are allocated; caller frees all of them.
     pub fn toBackupFormat(self: KeyShares, allocator: std.mem.Allocator) ![][]u8 {
         var out = try allocator.alloc([]u8, self.points.len);
         var i: usize = 0;
@@ -91,6 +105,8 @@ pub const KeyShares = struct {
         return out;
     }
 
+    /// Parses `point.threshold.integrity` lines; all must agree on threshold and integrity.
+    /// Allocates `points`; caller frees.
     pub fn fromBackupFormat(allocator: std.mem.Allocator, shares: []const []const u8) !KeyShares {
         if (shares.len == 0) return error.InvalidShareFormat;
         var points = try allocator.alloc(Point, shares.len);

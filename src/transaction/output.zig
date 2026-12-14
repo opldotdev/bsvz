@@ -1,22 +1,29 @@
+//! Transaction output: amount in satoshis, locking script and change flag.
+
 const std = @import("std");
 const crypto = @import("../crypto/lib.zig");
 const Script = @import("../script/script.zig").Script;
 const primitives = @import("../primitives/lib.zig");
 
+/// A transaction output. Owns its locking script when the script is owned;
+/// release it with `deinit`.
 pub const Output = struct {
     satoshis: primitives.money.Satoshis,
     locking_script: Script,
     change: bool = false,
 
+    /// Result of `parse`: the output plus the number of bytes consumed.
     pub const Parsed = struct {
         output: Output,
         len: usize,
     };
 
+    /// Length of the legacy serialization in bytes.
     pub fn serializedLen(self: *const Output) usize {
         return 8 + primitives.varint.VarInt.encodedLen(self.locking_script.bytes.len) + self.locking_script.bytes.len;
     }
 
+    /// Output with zero satoshis and an empty script.
     pub fn empty() Output {
         return .{
             .satoshis = 0,
@@ -24,6 +31,7 @@ pub const Output = struct {
         };
     }
 
+    /// Deep copy; the caller owns the cloned locking script.
     pub fn clone(self: Output, allocator: std.mem.Allocator) !Output {
         return .{
             .satoshis = self.satoshis,
@@ -32,11 +40,14 @@ pub const Output = struct {
         };
     }
 
+    /// Releases the owned locking script and resets the output to `empty()`.
     pub fn deinit(self: *Output, allocator: std.mem.Allocator) void {
         self.locking_script.deinit(allocator);
         self.* = Output.empty();
     }
 
+    /// Serializes into `out`, which must hold `serializedLen()` bytes; returns
+    /// the number of bytes written.
     pub fn writeInto(self: *const Output, out: []u8) usize {
         var cursor: usize = 0;
         std.mem.writeInt(i64, out[cursor..][0..8], self.satoshis, .little);
@@ -47,12 +58,15 @@ pub const Output = struct {
         return cursor;
     }
 
+    /// Serialized output bytes; the caller frees the returned slice.
     pub fn serialize(self: *const Output, allocator: std.mem.Allocator) ![]u8 {
         const out = try allocator.alloc(u8, self.serializedLen());
         _ = self.writeInto(out);
         return out;
     }
 
+    /// Double-SHA256 of the serialized output (its Merkle leaf hash).
+    /// `allocator` is unused but kept for API symmetry.
     pub fn hash256(self: *const Output, allocator: std.mem.Allocator) !crypto.Hash256 {
         _ = allocator;
         var state = std.crypto.hash.sha2.Sha256.init(.{});
@@ -60,6 +74,8 @@ pub const Output = struct {
         return finalizeDoubleSha256(&state);
     }
 
+    /// Parses one output from the front of `bytes_`; the returned output owns
+    /// its locking script and `len` is the number of bytes consumed.
     pub fn parse(allocator: std.mem.Allocator, bytes_: []const u8) !Parsed {
         var cursor: usize = 0;
         if (bytes_.len < 8) return error.EndOfStream;
@@ -82,6 +98,8 @@ pub const Output = struct {
         };
     }
 
+    /// Double-SHA256 over the concatenation of serialized outputs.
+    /// `allocator` is unused but kept for API symmetry.
     pub fn hashAll(allocator: std.mem.Allocator, outputs: []const Output) !crypto.Hash256 {
         _ = allocator;
         var state = std.crypto.hash.sha2.Sha256.init(.{});

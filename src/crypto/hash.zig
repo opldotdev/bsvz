@@ -1,3 +1,6 @@
+//! Hash functions used across Bitcoin SV: SHA-256/512, HMAC, RIPEMD160 and the
+//! combined `hash256`/`hash160` digests.
+
 const std = @import("std");
 
 const ripemd160_r = [_]u8{
@@ -48,65 +51,78 @@ const ripemd160_kp = [_]u32{
     0x00000000,
 };
 
+/// 20-byte RIPEMD160(SHA256) digest.
 pub const Hash160 = struct {
     bytes: [20]u8,
 
+    /// All-zero digest.
     pub fn zero() Hash160 {
         return .{ .bytes = @as([20]u8, @splat(0)) };
     }
 
+    /// True when both digests hold the same bytes.
     pub fn eql(self: Hash160, other: Hash160) bool {
         return std.mem.eql(u8, &self.bytes, &other.bytes);
     }
 };
 
+/// 32-byte double-SHA256 digest.
 pub const Hash256 = struct {
     bytes: [32]u8,
 
+    /// All-zero digest.
     pub fn zero() Hash256 {
         return .{ .bytes = @as([32]u8, @splat(0)) };
     }
 
+    /// True when both digests hold the same bytes.
     pub fn eql(self: Hash256, other: Hash256) bool {
         return std.mem.eql(u8, &self.bytes, &other.bytes);
     }
 };
 
+/// Single SHA-256.
 pub fn sha256(data: []const u8) Hash256 {
     var out: [32]u8 = undefined;
     std.crypto.hash.sha2.Sha256.hash(data, &out, .{});
     return .{ .bytes = out };
 }
 
+/// Single SHA-512.
 pub fn sha512(data: []const u8) [64]u8 {
     var out: [64]u8 = undefined;
     std.crypto.hash.sha2.Sha512.hash(data, &out, .{});
     return out;
 }
 
+/// HMAC-SHA256 of `data` keyed with `key`.
 pub fn hmacSha256(data: []const u8, key: []const u8) [32]u8 {
     var out: [32]u8 = undefined;
     std.crypto.auth.hmac.sha2.HmacSha256.create(&out, data, key);
     return out;
 }
 
+/// HMAC-SHA512 of `data` keyed with `key`.
 pub fn hmacSha512(data: []const u8, key: []const u8) [64]u8 {
     var out: [64]u8 = undefined;
     std.crypto.auth.hmac.sha2.HmacSha512.create(&out, data, key);
     return out;
 }
 
+/// Double SHA-256 (Bitcoin's `hash256`).
 pub fn hash256(data: []const u8) Hash256 {
     const first = sha256(data);
     return sha256(&first.bytes);
 }
 
+/// RIPEMD160 digest.
 pub fn ripemd160(data: []const u8) Hash160 {
     var out: [20]u8 = undefined;
     ripemd160Hash(&out, data);
     return .{ .bytes = out };
 }
 
+/// RIPEMD160(SHA256(data)) (Bitcoin's `hash160`).
 pub fn hash160(data: []const u8) Hash160 {
     const first = sha256(data);
     return ripemd160(&first.bytes);

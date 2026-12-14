@@ -1,30 +1,35 @@
+//! Pay-to-public-key-hash template: encode, match and extract the key hash.
 const std = @import("std");
 const crypto = @import("../../crypto/lib.zig");
 const primitives = @import("../../primitives/lib.zig");
 const opcode = @import("../opcode.zig").Opcode;
 
+/// Serialized length of a P2PKH locking script.
 pub const locking_script_len: usize = 25;
 
+/// Builds the 25-byte P2PKH locking script for a public key hash.
 pub fn encode(pubkey_hash: crypto.Hash160) [locking_script_len]u8 {
     var out: [locking_script_len]u8 = undefined;
-    out[0] = @backingInt(opcode.OP_DUP);
-    out[1] = @backingInt(opcode.OP_HASH160);
+    out[0] = @intFromEnum(opcode.OP_DUP);
+    out[1] = @intFromEnum(opcode.OP_HASH160);
     out[2] = 0x14;
     @memcpy(out[3..23], &pubkey_hash.bytes);
-    out[23] = @backingInt(opcode.OP_EQUALVERIFY);
-    out[24] = @backingInt(opcode.OP_CHECKSIG);
+    out[23] = @intFromEnum(opcode.OP_EQUALVERIFY);
+    out[24] = @intFromEnum(opcode.OP_CHECKSIG);
     return out;
 }
 
+/// Whether the bytes match the P2PKH locking script template.
 pub fn matches(locking_script: []const u8) bool {
     return locking_script.len == locking_script_len and
-        locking_script[0] == @backingInt(opcode.OP_DUP) and
-        locking_script[1] == @backingInt(opcode.OP_HASH160) and
+        locking_script[0] == @intFromEnum(opcode.OP_DUP) and
+        locking_script[1] == @intFromEnum(opcode.OP_HASH160) and
         locking_script[2] == 0x14 and
-        locking_script[23] == @backingInt(opcode.OP_EQUALVERIFY) and
-        locking_script[24] == @backingInt(opcode.OP_CHECKSIG);
+        locking_script[23] == @intFromEnum(opcode.OP_EQUALVERIFY) and
+        locking_script[24] == @intFromEnum(opcode.OP_CHECKSIG);
 }
 
+/// Extracts the key hash from a P2PKH script, or `InvalidScriptTemplate`.
 pub fn extractPubKeyHash(locking_script: []const u8) !crypto.Hash160 {
     if (!matches(locking_script)) return error.InvalidScriptTemplate;
     return .{ .bytes = locking_script[3..23].* };

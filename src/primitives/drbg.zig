@@ -7,18 +7,21 @@
 const std = @import("std");
 const hash = @import("../crypto/hash.zig");
 
+/// HMAC-DRBG errors (insufficient entropy, reseed limit, oversized request) plus allocation errors.
 pub const Error = error{
     NotEnoughEntropy,
     ReseedRequired,
     RequestTooLarge,
 } || std.mem.Allocator.Error;
 
+/// HMAC-DRBG generator state. Secrets are kept in `k`/`v`; call `deinit` when done.
 pub const DRBG = struct {
     allocator: std.mem.Allocator,
     k: [32]u8,
     v: [32]u8,
     reseed_counter: usize,
 
+    /// Initializes from at least 32 bytes of entropy plus a nonce (personalization).
     pub fn init(entropy: []const u8, nonce: []const u8, allocator: std.mem.Allocator) Error!DRBG {
         if (entropy.len < 32) return error.NotEnoughEntropy;
         var drbg = DRBG{
@@ -45,6 +48,8 @@ pub const DRBG = struct {
         self.reseed_counter = 0;
     }
 
+    /// Generates `length` bytes (at most 937 per request). Allocates; caller frees.
+    /// Returns `error.ReseedRequired` after 10000 requests without reseeding.
     pub fn generate(self: *DRBG, length: usize) Error![]u8 {
         if (self.reseed_counter > 10000) return error.ReseedRequired;
         if (length > 937) return error.RequestTooLarge;
@@ -64,6 +69,7 @@ pub const DRBG = struct {
         return out;
     }
 
+    /// Mixes in at least 32 fresh entropy bytes and resets the reseed counter.
     pub fn reseed(self: *DRBG, entropy: []const u8) Error!void {
         if (entropy.len < 32) return error.NotEnoughEntropy;
         try self.update(entropy);

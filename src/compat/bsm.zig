@@ -4,8 +4,10 @@ const primitives = @import("../primitives/lib.zig");
 const crypto = @import("../crypto/lib.zig");
 const address = @import("address.zig");
 
+/// BSM magic prefix hashed before the message.
 pub const h_bsv = "Bitcoin Signed Message:\n";
 
+/// Verification failures.
 pub const Error = error{
     AddressMismatch,
 };
@@ -35,6 +37,8 @@ pub fn signMessage(key: crypto.PrivateKey, message: []const u8, allocator: std.m
     return signMessageWithCompression(key, message, allocator, true);
 }
 
+/// Like `signMessage`, but chooses whether the compact signature references
+/// the compressed public key.
 pub fn signMessageWithCompression(
     key: crypto.PrivateKey,
     message: []const u8,
@@ -45,6 +49,8 @@ pub fn signMessageWithCompression(
     return crypto.signCompactDigest256(key.inner, d, sig_ref_compressed_key);
 }
 
+/// Recover the signer public key (and compression flag) from a 65-byte
+/// compact signature.
 pub fn recoverPubkey(
     sig65: [crypto.compact_sig_len]u8,
     message: []const u8,

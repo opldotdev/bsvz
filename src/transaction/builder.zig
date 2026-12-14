@@ -1,3 +1,6 @@
+//! Mutable transaction builder: inputs/outputs, fee application and P2PKH
+//! signing with rollback on failure.
+
 const std = @import("std");
 const crypto = @import("../crypto/lib.zig");
 const compat_address = @import("../compat/address.zig");
@@ -9,6 +12,8 @@ const Output = @import("output.zig").Output;
 const money = @import("../primitives/money.zig");
 const p2pkh_spend = @import("templates/p2pkh_spend.zig");
 
+/// Errors from builder operations: secp256k1/P2PKH errors plus builder-specific
+/// failures such as `MissingSourceOutput`, `KeyMismatch` or an invalid index.
 pub const Error = crypto.Secp256k1Error || p2pkh_spend.Error || error{
     MissingSourceOutput,
     MissingSigningKey,
@@ -31,6 +36,7 @@ const BuilderSnapshot = struct {
     }
 };
 
+/// Builds a transaction incrementally; owns every input/output it accepts.
 pub const Builder = struct {
     allocator: std.mem.Allocator,
     version: i32 = 1,
@@ -38,12 +44,14 @@ pub const Builder = struct {
     inputs: std.ArrayList(Input) = .empty,
     outputs: std.ArrayList(Output) = .empty,
 
+    /// Builder with no inputs or outputs.
     pub fn init(allocator: std.mem.Allocator) Builder {
         return .{
             .allocator = allocator,
         };
     }
 
+    /// Frees every owned input and output.
     pub fn deinit(self: *Builder) void {
         for (self.inputs.items) |*input| input.deinit(self.allocator);
         self.inputs.deinit(self.allocator);
@@ -52,12 +60,15 @@ pub const Builder = struct {
         self.* = init(self.allocator);
     }
 
+    /// Appends a copy of `input`; the builder owns the copy.
     pub fn addInput(self: *Builder, input: Input) !void {
         var cloned = try cloneInputPreserveAncestry(self.allocator, input);
         errdefer cloned.deinit(self.allocator);
         try self.inputs.append(self.allocator, cloned);
     }
 
+    /// Appends a copy of `input` with `output` as its source output.
+    /// Fails with `InvalidAmount` when the amount is out of range.
     pub fn addInputWithOutput(self: *Builder, input: Input, output: Output) !void {
         if (!money.isValidAmount(output.satoshis)) return error.InvalidAmount;
         var cloned = try cloneInputPreserveAncestry(self.allocator, input);
@@ -67,6 +78,8 @@ pub const Builder = struct {
         try self.inputs.append(self.allocator, cloned);
     }
 
+    /// Appends an input spending output `vout` of `source_tx`; only the spent
+    /// output is retained, not a pointer to the source transaction.
     pub fn addInputFromTx(self: *Builder, source_tx: *const txmod.Transaction, vout: u32) !void {
         const index = std.math.cast(usize, vout) orelse return error.OutputIndexOutOfRange;
         if (index >= source_tx.outputs.len) return error.OutputIndexOutOfRange;
@@ -86,6 +99,8 @@ pub const Builder = struct {
         try self.inputs.append(self.allocator, new_input);
     }
 
+    /// Appends a copy of `output`; the builder owns the copy. Fails with
+    /// `InvalidAmount` when the amount is out of range.
     pub fn addOutput(self: *Builder, output: Output) !void {
         if (!money.isValidAmount(output.satoshis)) return error.InvalidAmount;
         var cloned = try output.clone(self.allocator);
@@ -93,6 +108,7 @@ pub const Builder = struct {
         try self.outputs.append(self.allocator, cloned);
     }
 
+    /// Appends a P2PKH output paying `satoshis` to `address_text`.
     pub fn payToAddress(self: *Builder, address_text: []const u8, satoshis: i64) !void {
         if (!money.isValidAmount(satoshis)) return error.InvalidAmount;
         const decoded = try compat_address.decodeP2pkh(self.allocator, address_text);
@@ -105,6 +121,8 @@ pub const Builder = struct {
         try self.outputs.append(self.allocator, output);
     }
 
+    /// Appends a zero-value change output for `address_text`; `applyFee` fills
+    /// its amount.
     pub fn addChangeOutputToAddress(self: *Builder, address_text: []const u8) !void {
         const decoded = try compat_address.decodeP2pkh(self.allocator, address_text);
         const locking_script = decoded.lockingScript();
@@ -117,6 +135,11 @@ pub const Builder = struct {
         try self.outputs.append(self.allocator, output);
     }
 
+    /// Computes the fee and rewrites the change outputs in place.
+    ///
+    /// Unsigned P2PKH inputs first get a placeholder unlocking script so the
+    /// size estimate is realistic. Fails with `MissingSourceOutput` or
+    /// `UnsupportedLockingScript` when an input cannot be priced.
     pub fn applyFee(self: *Builder, model: anytype, dist: fees.ChangeDistribution) !void {
         var tx = try self.build();
         defer tx.deinit(self.allocator);
@@ -134,27 +157,40 @@ pub const Builder = struct {
         try self.replaceOutputs(tx.outputs);
     }
 
+    /// Signs every P2PKH input with `private_key`; fails with `KeyMismatch`
+    /// when a prevout script belongs to another key.
     pub fn sign(self: *Builder, private_key: crypto.PrivateKey) !void {
         try self.signImpl(private_key, false);
     }
 
+    /// Signs only inputs whose unlocking script is still empty.
     pub fn signUnsigned(self: *Builder, private_key: crypto.PrivateKey) !void {
         try self.signImpl(private_key, true);
     }
 
+    /// Signs each input with the key from `private_keys` matching its P2PKH
+    /// hash; fails with `MissingSigningKey` when none matches.
     pub fn signAllP2pkh(self: *Builder, private_keys: []const crypto.PrivateKey) !void {
         try self.signManyImpl(private_keys, false);
     }
 
+    /// `signAllP2pkh` but skips already-signed inputs.
     pub fn signAllUnsignedP2pkh(self: *Builder, private_keys: []const crypto.PrivateKey) !void {
         try self.signManyImpl(private_keys, true);
     }
 
+    /// Signs a single input; fails with `InputIndexOutOfRange` when the index
+    /// is invalid.
     pub fn signInputP2pkh(self: *Builder, input_index: usize, private_key: crypto.PrivateKey) !void {
         if (input_index >= self.inputs.items.len) return error.InputIndexOutOfRange;
         try self.signOneInput(input_index, private_key);
     }
 
+    /// Applies the fee, signs and builds the transaction.
+    ///
+    /// Mutations are rolled back if fee application or signing fails, so the
+    /// builder is unchanged on error. The caller owns the returned
+    /// transaction.
     pub fn finalizeSigned(
         self: *Builder,
         private_key: crypto.PrivateKey,
@@ -170,6 +206,7 @@ pub const Builder = struct {
         return self.build();
     }
 
+    /// Multi-key variant of `finalizeSigned`; also rolls back on failure.
     pub fn finalizeSignedAllP2pkh(
         self: *Builder,
         private_keys: []const crypto.PrivateKey,
@@ -275,6 +312,8 @@ pub const Builder = struct {
         }
     }
 
+    /// Builds an independent transaction from the current state; the caller
+    /// owns it and must call `deinit`.
     pub fn build(self: *const Builder) !txmod.Transaction {
         const built_inputs = try self.allocator.alloc(Input, self.inputs.items.len);
         errdefer self.allocator.free(built_inputs);

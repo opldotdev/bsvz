@@ -4,6 +4,7 @@ const util = @import("../util.zig");
 const ec = @import("../primitives/ec.zig");
 const symmetric = @import("../primitives/symmetric.zig");
 
+/// Wire prefix as a hex string (see `version_bytes`).
 pub const version_hex = "42421033";
 /// Wire prefix bytes (hex `42421033`).
 pub const version_bytes = [4]u8{ 0x42, 0x42, 0x10, 0x33 };
@@ -64,6 +65,7 @@ pub fn encryptAlloc(
     return encryptAllocWithKeyId(allocator, message, sender, recipient, key_id);
 }
 
+/// Failures when parsing or decrypting a BRC-78 message.
 pub const DecryptError = error{
     MessageTooShort,
     VersionMismatch,

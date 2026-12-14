@@ -1,3 +1,5 @@
+//! secp256k1 curve wrappers over the Zig stdlib: points, keys and ECDSA.
+
 const std = @import("std");
 const signature = @import("signature.zig");
 
@@ -5,56 +7,67 @@ const StdPoint = std.crypto.ecc.Secp256k1;
 const EcdsaSha256 = std.crypto.sign.ecdsa.EcdsaSecp256k1Sha256;
 const EcdsaSha256d = std.crypto.sign.ecdsa.EcdsaSecp256k1Sha256oSha256;
 
+/// Errors from key parsing, point decoding and signature verification.
 pub const Error = error{
     InvalidLength,
     InvalidEncoding,
     SignatureVerificationFailed,
 };
 
+/// SEC1-encoded public key bytes with an explicit length.
 pub const Sec1Bytes = struct {
     bytes: [65]u8,
     len: usize,
 
+    /// Borrow the valid prefix.
     pub fn slice(self: *const Sec1Bytes) []const u8 {
         return self.bytes[0..self.len];
     }
 };
 
+/// Affine point coordinates as 32-byte big-endian arrays.
 pub const AffineBytes32 = struct {
     x: [32]u8,
     y: [32]u8,
 };
 
+/// Affine secp256k1 point wrapper.
 pub const Point = struct {
     inner: StdPoint,
 
+    /// The point at infinity.
     pub fn identity() Point {
         return .{ .inner = StdPoint.identityElement };
     }
 
+    /// Parse a SEC1-encoded point (compressed or uncompressed).
     pub fn fromSec1(sec1: []const u8) !Point {
         const parsed = StdPoint.fromSec1(sec1) catch return error.InvalidEncoding;
         return .{ .inner = parsed };
     }
 
+    /// Parse a 33-byte compressed SEC1 point; `0x00` is the identity.
     pub fn fromCompressedSec1(sec1: []const u8) !Point {
         if (sec1.len == 1 and sec1[0] == 0x00) return identity();
         if (sec1.len != 33) return error.InvalidLength;
         return fromSec1(sec1);
     }
 
+    /// Parse a 65-byte uncompressed SEC1 point; `0x00` is the identity.
     pub fn fromUncompressedSec1(sec1: []const u8) !Point {
         if (sec1.len == 1 and sec1[0] == 0x00) return identity();
         if (sec1.len != 65) return error.InvalidLength;
         return fromSec1(sec1);
     }
 
+    /// Build a point from affine coordinates; rejects (0, 0) and off-curve values.
     pub fn fromAffineBytes32(x: [32]u8, y: [32]u8) !Point {
         if (std.mem.allEqual(u8, &x, 0) and std.mem.allEqual(u8, &y, 0)) return error.InvalidEncoding;
         const parsed = StdPoint.fromSerializedAffineCoordinates(x, y, .big) catch return error.InvalidEncoding;
         return .{ .inner = parsed };
     }
 
+    /// Parse 64 raw bytes (x || y, big-endian); rejects zero and off-curve values.
     pub fn fromRaw64(raw: []const u8) !Point {
         if (raw.len != 64) return error.InvalidLength;
         if (std.mem.allEqual(u8, raw, 0)) return error.InvalidEncoding;
@@ -66,6 +79,7 @@ pub const Point = struct {
         return fromAffineBytes32(x, y);
     }
 
+    /// Compressed SEC1 encoding (`0x00` for the identity).
     pub fn toCompressedSec1(self: Point) Sec1Bytes {
         var out = Sec1Bytes{
             .bytes = @as([65]u8, @splat(0)),
@@ -82,6 +96,7 @@ pub const Point = struct {
         return out;
     }
 
+    /// Uncompressed SEC1 encoding (`0x00` for the identity).
     pub fn toUncompressedSec1(self: Point) Sec1Bytes {
         var out = Sec1Bytes{
             .bytes = @as([65]u8, @splat(0)),
@@ -98,6 +113,7 @@ pub const Point = struct {
         return out;
     }
 
+    /// Raw x || y affine coordinates (zeros for the identity).
     pub fn toRaw64(self: Point) [64]u8 {
         var out = @as([64]u8, @splat(0));
         if (self.isIdentity()) return out;
@@ -108,10 +124,12 @@ pub const Point = struct {
         return out;
     }
 
+    /// Elliptic curve addition.
     pub fn add(self: Point, other: Point) Point {
         return .{ .inner = self.inner.add(other.inner) };
     }
 
+    /// Scalar multiplication; a zero scalar yields the identity.
     pub fn mul(self: Point, scalar32: [32]u8) !Point {
         const result = self.inner.mul(scalar32, .big) catch |err| switch (err) {
             error.IdentityElement => return identity(),
@@ -119,6 +137,7 @@ pub const Point = struct {
         return .{ .inner = result };
     }
 
+    /// Multiply the generator by a 32-byte big-endian scalar.
     pub fn basePointMul(scalar32: [32]u8) !Point {
         const result = StdPoint.basePoint.mul(scalar32, .big) catch |err| switch (err) {
             error.IdentityElement => return identity(),
@@ -126,10 +145,12 @@ pub const Point = struct {
         return .{ .inner = result };
     }
 
+    /// Point negation.
     pub fn negate(self: Point) Point {
         return .{ .inner = self.inner.neg() };
     }
 
+    /// True when the point satisfies the curve equation (identity counts).
     pub fn isOnCurve(self: Point) bool {
         if (self.isIdentity()) return true;
 
@@ -138,10 +159,12 @@ pub const Point = struct {
         return true;
     }
 
+    /// True for the point at infinity.
     pub fn isIdentity(self: Point) bool {
         return self.inner.equivalent(StdPoint.identityElement);
     }
 
+    /// Affine coordinates (zeros for the identity).
     pub fn affineBytes32(self: Point) AffineBytes32 {
         if (self.isIdentity()) {
             return .{
@@ -157,18 +180,22 @@ pub const Point = struct {
         };
     }
 
+    /// Affine x coordinate (zeros for the identity).
     pub fn xBytes32(self: Point) [32]u8 {
         return self.affineBytes32().x;
     }
 
+    /// Affine y coordinate (zeros for the identity).
     pub fn yBytes32(self: Point) [32]u8 {
         return self.affineBytes32().y;
     }
 };
 
+/// Validated secp256k1 private key (nonzero scalar below the curve order).
 pub const PrivateKey = struct {
     bytes: [32]u8,
 
+    /// Validate and wrap a 32-byte scalar; rejects zero and values >= n.
     pub fn fromBytes(bytes: [32]u8) !PrivateKey {
         // The stdlib secret key type does not validate the scalar: reject
         // zero and values >= the curve order so every PrivateKey is usable.
@@ -177,27 +204,32 @@ pub const PrivateKey = struct {
         return .{ .bytes = bytes };
     }
 
+    /// The raw 32-byte scalar.
     pub fn toBytes(self: PrivateKey) [32]u8 {
         return self.bytes;
     }
 
+    /// Derive the compressed public key.
     pub fn publicKey(self: PrivateKey) !PublicKey {
         const key_pair = try EcdsaSha256.KeyPair.fromSecretKey(try self.stdSecretKeySha256());
         return PublicKey{ .bytes = key_pair.public_key.toCompressedSec1() };
     }
 
+    /// ECDSA over SHA-256(message), returned as DER.
     pub fn signSha256(self: PrivateKey, message: []const u8) !signature.DerSignature {
         const key_pair = try EcdsaSha256.KeyPair.fromSecretKey(try self.stdSecretKeySha256());
         const sig = try key_pair.sign(message, null);
         return signature.DerSignature.fromStdSignature(EcdsaSha256, sig);
     }
 
+    /// ECDSA over double-SHA256(message), returned as DER.
     pub fn signHash256(self: PrivateKey, message: []const u8) !signature.DerSignature {
         const key_pair = try EcdsaSha256d.KeyPair.fromSecretKey(try self.stdSecretKeySha256d());
         const sig = try key_pair.sign(message, null);
         return signature.DerSignature.fromStdSignature(EcdsaSha256d, sig);
     }
 
+    /// ECDSA over a precomputed 32-byte digest, returned as DER.
     pub fn signDigest256(self: PrivateKey, digest: [32]u8) !signature.DerSignature {
         const key_pair = try EcdsaSha256d.KeyPair.fromSecretKey(try self.stdSecretKeySha256d());
         const sig = try key_pair.signPrehashed(digest, null);
@@ -213,9 +245,11 @@ pub const PrivateKey = struct {
     }
 };
 
+/// Compressed secp256k1 public key.
 pub const PublicKey = struct {
     bytes: [33]u8,
 
+    /// Parse a SEC1 public key and normalize to compressed form; rejects the identity.
     pub fn fromSec1(sec1: []const u8) !PublicKey {
         // SEC1 0x00 encodes the point at infinity, which has no valid
         // compressed encoding; reject it instead of wrapping 02||0...0.
@@ -224,6 +258,7 @@ pub const PublicKey = struct {
         return .{ .bytes = parsed.toCompressedSec1() };
     }
 
+    /// Like `fromSec1`, also accepting hybrid `0x06`/`0x07` uncompressed keys.
     pub fn fromSec1Relaxed(sec1: []const u8) !PublicKey {
         if (sec1.len == 65 and (sec1[0] == 0x06 or sec1[0] == 0x07)) {
             const y_is_odd = (sec1[64] & 1) != 0;
@@ -238,23 +273,28 @@ pub const PublicKey = struct {
         return fromSec1(sec1);
     }
 
+    /// The 33-byte compressed encoding.
     pub fn toCompressedSec1(self: PublicKey) [33]u8 {
         return self.bytes;
     }
 
+    /// The 65-byte uncompressed encoding.
     pub fn toUncompressedSec1(self: PublicKey) [65]u8 {
         return self.toPoint().toUncompressedSec1().bytes[0..65].*;
     }
 
+    /// Convert to an affine point.
     pub fn toPoint(self: PublicKey) Point {
         return .{ .inner = StdPoint.fromSec1(&self.bytes) catch unreachable };
     }
 
+    /// Build from a point; rejects the identity.
     pub fn fromPoint(point: Point) !PublicKey {
         if (point.isIdentity()) return error.InvalidEncoding;
         return .{ .bytes = point.inner.toCompressedSec1() };
     }
 
+    /// Verify a DER signature over SHA-256(message).
     pub fn verifySha256(self: PublicKey, message: []const u8, sig: signature.DerSignature) !bool {
         const public_key = EcdsaSha256.PublicKey.fromSec1(&self.bytes) catch return error.InvalidEncoding;
         const parsed_sig = sig.toStdSignature(EcdsaSha256) catch return error.InvalidEncoding;
@@ -265,6 +305,7 @@ pub const PublicKey = struct {
         return true;
     }
 
+    /// Verify a DER signature over double-SHA256(message).
     pub fn verifyHash256(self: PublicKey, message: []const u8, sig: signature.DerSignature) !bool {
         const public_key = EcdsaSha256d.PublicKey.fromSec1(&self.bytes) catch return error.InvalidEncoding;
         const parsed_sig = sig.toStdSignature(EcdsaSha256d) catch return error.InvalidEncoding;
@@ -275,20 +316,24 @@ pub const PublicKey = struct {
         return true;
     }
 
+    /// Verify a DER signature over a 32-byte digest.
     pub fn verifyDigest256(self: PublicKey, digest: [32]u8, sig: signature.DerSignature) !bool {
         return verifyDigest256Sec1(&self.bytes, digest, sig);
     }
 
+    /// Verify a lenient DER signature over a 32-byte digest.
     pub fn verifyDigest256Relaxed(self: PublicKey, digest: [32]u8, der_bytes: []const u8) !bool {
         return verifyDigest256RelaxedSec1(&self.bytes, digest, der_bytes);
     }
 };
 
+/// Verify a DER signature over a digest using a SEC1 public key.
 pub fn verifyDigest256Sec1(sec1: []const u8, digest: [32]u8, sig: signature.DerSignature) !bool {
     const public_key = EcdsaSha256d.PublicKey.fromSec1(sec1) catch return error.InvalidEncoding;
     return verifyDigest256WithParsedKey(public_key, digest, sig);
 }
 
+/// Verify a lenient DER signature over a digest using a SEC1 public key.
 pub fn verifyDigest256RelaxedSec1(sec1: []const u8, digest: [32]u8, der_bytes: []const u8) !bool {
     const public_key = try parseStdPublicKeyRelaxed(sec1);
     return verifyDigest256RelaxedWithParsedKey(public_key, digest, der_bytes);

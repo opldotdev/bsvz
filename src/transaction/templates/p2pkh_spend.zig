@@ -1,3 +1,6 @@
+//! P2PKH spend helpers: sign an input and build or verify its unlocking
+//! script.
+
 const std = @import("std");
 const crypto = @import("../../crypto/lib.zig");
 const Script = @import("../../script/script.zig").Script;
@@ -5,14 +8,18 @@ const p2pkh = @import("../../script/templates/p2pkh.zig");
 const sighash = @import("../sighash.zig");
 const Transaction = @import("../transaction.zig").Transaction;
 
+/// Default sighash scope for new signatures: FORKID|ALL.
 pub const default_scope: u32 = sighash.SigHashType.forkid | sighash.SigHashType.all;
 /// Chronicle (OTDA) scope: FORKID|CHRONICLE selects the original digest.
 pub const chronicle_scope: u32 = sighash.SigHashType.forkid | sighash.SigHashType.chronicle | sighash.SigHashType.all;
+/// Errors from P2PKH spend construction.
 pub const Error = error{
     InvalidSigHashType,
     PushDataTooLarge,
 };
 
+/// Signs input `input_index` and returns the DER signature plus sighash byte.
+/// Fails with `InvalidSigHashType` when `scope` does not fit in one byte.
 pub fn signInput(
     allocator: std.mem.Allocator,
     tx: *const Transaction,
@@ -31,6 +38,10 @@ pub fn signInput(
     };
 }
 
+/// Builds the `<sig> <pubkey>` unlocking script for a P2PKH input.
+///
+/// The caller owns the returned script. Fails with `PushDataTooLarge` when a
+/// push would exceed the one-byte push opcode.
 pub fn buildUnlockingScript(
     allocator: std.mem.Allocator,
     tx_signature: crypto.TxSignature,
@@ -55,6 +66,7 @@ pub fn buildUnlockingScript(
     };
 }
 
+/// Signs `input_index` and builds its P2PKH unlocking script in one step.
 pub fn signAndBuildUnlockingScript(
     allocator: std.mem.Allocator,
     tx: *const Transaction,
@@ -69,6 +81,8 @@ pub fn signAndBuildUnlockingScript(
     return buildUnlockingScript(allocator, tx_signature, public_key);
 }
 
+/// Recomputes the digest from the signature's sighash byte and verifies the
+/// DER signature against `public_key`.
 pub fn verifyInput(
     allocator: std.mem.Allocator,
     tx: *const Transaction,

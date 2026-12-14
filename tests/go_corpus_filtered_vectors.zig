@@ -197,14 +197,14 @@ fn appendPushData(bytes: *std.ArrayListUnmanaged(u8), allocator: std.mem.Allocat
     if (data.len <= 75) {
         try bytes.append(allocator, @intCast(data.len));
     } else if (data.len <= std.math.maxInt(u8)) {
-        try bytes.appendSlice(allocator, &.{ @backingInt(Opcode.OP_PUSHDATA1), @intCast(data.len) });
+        try bytes.appendSlice(allocator, &.{ @intFromEnum(Opcode.OP_PUSHDATA1), @intCast(data.len) });
     } else if (data.len <= std.math.maxInt(u16)) {
-        try bytes.append(allocator, @backingInt(Opcode.OP_PUSHDATA2));
+        try bytes.append(allocator, @intFromEnum(Opcode.OP_PUSHDATA2));
         var len_buf: [2]u8 = undefined;
         std.mem.writeInt(u16, &len_buf, @intCast(data.len), .little);
         try bytes.appendSlice(allocator, &len_buf);
     } else {
-        try bytes.append(allocator, @backingInt(Opcode.OP_PUSHDATA4));
+        try bytes.append(allocator, @intFromEnum(Opcode.OP_PUSHDATA4));
         var len_buf: [4]u8 = undefined;
         std.mem.writeInt(u32, &len_buf, @intCast(data.len), .little);
         try bytes.appendSlice(allocator, &len_buf);
@@ -214,15 +214,15 @@ fn appendPushData(bytes: *std.ArrayListUnmanaged(u8), allocator: std.mem.Allocat
 
 fn appendIntegerToken(bytes: *std.ArrayListUnmanaged(u8), allocator: std.mem.Allocator, value: i64) !void {
     if (value == 0) {
-        try bytes.append(allocator, @backingInt(Opcode.OP_0));
+        try bytes.append(allocator, @intFromEnum(Opcode.OP_0));
         return;
     }
     if (value == -1) {
-        try bytes.append(allocator, @backingInt(Opcode.OP_1NEGATE));
+        try bytes.append(allocator, @intFromEnum(Opcode.OP_1NEGATE));
         return;
     }
     if (value >= 1 and value <= 16) {
-        try bytes.append(allocator, @backingInt(Opcode.OP_1) + @as(u8, @intCast(value - 1)));
+        try bytes.append(allocator, @intFromEnum(Opcode.OP_1) + @as(u8, @intCast(value - 1)));
         return;
     }
 
@@ -253,7 +253,7 @@ fn appendOpcodeToken(bytes: *std.ArrayListUnmanaged(u8), allocator: std.mem.Allo
         if (std.mem.eql(u8, token, "NOP8")) break :blk Opcode.OP_RSHIFTNUM;
         break :blk null;
     } orelse return error.UnknownOpcode;
-    try bytes.append(allocator, @backingInt(op));
+    try bytes.append(allocator, @intFromEnum(op));
 }
 
 fn assembleScript(allocator: std.mem.Allocator, script_asm: []const u8) ![]u8 {

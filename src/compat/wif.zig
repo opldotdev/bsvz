@@ -1,17 +1,23 @@
+//! WIF (Wallet Import Format) private key encoding and decoding.
+
 const std = @import("std");
 const crypto = @import("../crypto/lib.zig");
 const primitives = @import("../primitives/lib.zig");
 
+/// WIF-specific decode failures; base58 and key errors propagate unchanged.
 pub const Error = error{
     InvalidWifPayload,
     InvalidNetworkPrefix,
 };
 
+/// Decoded WIF: network, private key and compression flag.
 pub const Wif = struct {
     network: primitives.network.Network,
     private_key: crypto.PrivateKey,
     compressed: bool,
 
+    /// Encode as base58check; the temporary payload is zeroized.
+    /// Caller frees the result.
     pub fn encode(self: Wif, allocator: std.mem.Allocator) ![]u8 {
         const payload_len: usize = if (self.compressed) 34 else 33;
         var payload: [34]u8 = undefined;
@@ -23,6 +29,7 @@ pub const Wif = struct {
     }
 };
 
+/// Encode a private key as WIF. Caller frees the result.
 pub fn encode(
     allocator: std.mem.Allocator,
     network: primitives.network.Network,
@@ -36,6 +43,7 @@ pub fn encode(
     }).encode(allocator);
 }
 
+/// Decode a WIF string. `allocator` is only used for scratch memory.
 pub fn decode(allocator: std.mem.Allocator, text: []const u8) !Wif {
     const payload = try primitives.base58.decodeCheck(allocator, text);
     defer allocator.free(payload);

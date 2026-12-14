@@ -1,7 +1,10 @@
+//! AES-CBC encryption with PKCS#7 padding (AES-128 and AES-256).
+
 const std = @import("std");
 
 const aes = std.crypto.core.aes;
 
+/// Errors returned by the CBC helpers: bad key size, bad IV size, or malformed padding.
 pub const Error = error{
     InvalidKeyLength,
     InvalidIvLength,
@@ -10,6 +13,7 @@ pub const Error = error{
 
 const BlockLen = 16;
 
+/// Pads `data` to an AES block boundary with PKCS#7. Allocates the result; caller frees.
 pub fn pkcs7Pad(allocator: std.mem.Allocator, data: []const u8) ![]u8 {
     const padding = BlockLen - (data.len % BlockLen);
     const out = try allocator.alloc(u8, data.len + padding);
@@ -18,6 +22,7 @@ pub fn pkcs7Pad(allocator: std.mem.Allocator, data: []const u8) ![]u8 {
     return out;
 }
 
+/// Validates and strips PKCS#7 padding. The returned slice aliases `data`.
 pub fn pkcs7Unpad(data: []const u8) Error![]const u8 {
     if (data.len == 0 or data.len % BlockLen != 0) return error.InvalidPadding;
     const padding = data[data.len - 1];
@@ -29,6 +34,8 @@ pub fn pkcs7Unpad(data: []const u8) Error![]const u8 {
     return data[0..start];
 }
 
+/// Encrypts `data` with AES-CBC and PKCS#7 padding; key must be 16 or 32 bytes and `iv` 16 bytes.
+/// When `concat_iv` is true the IV is prepended to the output. Allocates; caller frees.
 pub fn aesCbcEncrypt(
     allocator: std.mem.Allocator,
     data: []const u8,
@@ -66,6 +73,8 @@ pub fn aesCbcEncrypt(
     return out;
 }
 
+/// Decrypts AES-CBC ciphertext and removes PKCS#7 padding; key must be 16 or 32 bytes and `iv` 16 bytes.
+/// Allocates; caller frees. Returns `error.InvalidPadding` on malformed padding.
 pub fn aesCbcDecrypt(
     allocator: std.mem.Allocator,
     data: []const u8,

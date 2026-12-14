@@ -1,31 +1,41 @@
+//! Bitcoin-style 32-byte hashes with display-order hex conversion and hashing helpers.
+
 const std = @import("std");
 
 const crypto_hash = @import("../crypto/hash.zig");
 
+/// Size of a hash in bytes.
 pub const HashSize = 32;
+/// Size of a hash hex string (two characters per byte).
 pub const MaxHashStringSize = HashSize * 2;
 
+/// Errors from hex hash decoding.
 pub const DecodeError = error{
     HashStrTooLong,
     InvalidHex,
 };
 
+/// A 32-byte hash; hex conversion reverses to Bitcoin display order.
 pub const Hash = struct {
     bytes: [HashSize]u8,
 
+    /// Returns the all-zero hash.
     pub fn zero() Hash {
         return .{ .bytes = @as([HashSize]u8, @splat(0)) };
     }
 
+    /// Byte equality between two hashes (not constant time).
     pub fn eql(self: Hash, other: Hash) bool {
         return std.mem.eql(u8, &self.bytes, &other.bytes);
     }
 
+    /// Copies exactly `HashSize` bytes into the hash; rejects other lengths.
     pub fn setBytes(self: *Hash, new_bytes: []const u8) !void {
         if (new_bytes.len != HashSize) return error.InvalidHex;
         @memcpy(&self.bytes, new_bytes);
     }
 
+    /// Writes the reversed (display-order) lowercase hex into `out` and returns it.
     pub fn toHex(self: Hash, out: *[MaxHashStringSize]u8) []const u8 {
         var tmp = self.bytes;
         reverseInPlace(&tmp);
@@ -34,6 +44,7 @@ pub const Hash = struct {
         return out[0..MaxHashStringSize];
     }
 
+    /// Parses a display-order hex hash (short strings are left-padded with zeros).
     pub fn fromHex(hex_str: []const u8) !Hash {
         var h = Hash.zero();
         try decode(&h, hex_str);
@@ -41,22 +52,27 @@ pub const Hash = struct {
     }
 };
 
+/// Single SHA-256, returning raw bytes.
 pub fn hashB(data: []const u8) [HashSize]u8 {
     return crypto_hash.sha256(data).bytes;
 }
 
+/// Single SHA-256, returning a `Hash`.
 pub fn hashH(data: []const u8) Hash {
     return .{ .bytes = crypto_hash.sha256(data).bytes };
 }
 
+/// Double SHA-256 (Bitcoin hash256), returning raw bytes.
 pub fn doubleHashB(data: []const u8) [HashSize]u8 {
     return crypto_hash.hash256(data).bytes;
 }
 
+/// Double SHA-256 (Bitcoin hash256), returning a `Hash`.
 pub fn doubleHashH(data: []const u8) Hash {
     return .{ .bytes = crypto_hash.hash256(data).bytes };
 }
 
+/// Decodes display-order hex into `dst` (reversing byte order). Accepts odd-length input.
 pub fn decode(dst: *Hash, src: []const u8) DecodeError!void {
     if (src.len > MaxHashStringSize) return error.HashStrTooLong;
 

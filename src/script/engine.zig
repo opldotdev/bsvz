@@ -1,3 +1,4 @@
+//! Script execution engine: opcode dispatch, stack machine and final checks.
 const std = @import("std");
 const context = @import("context.zig");
 const crypto = @import("../crypto/lib.zig");
@@ -14,6 +15,7 @@ const Input = @import("../transaction/input.zig").Input;
 const Output = @import("../transaction/output.zig").Output;
 const Transaction = @import("../transaction/transaction.zig").Transaction;
 
+/// Engine errors: script, sighash, script-number and allocation failures.
 pub const Error = errors.ScriptError || sighash.Error || num.Error || error{
     OutOfMemory,
 };
@@ -36,13 +38,20 @@ const sequence_locktime_disabled: u32 = 1 << 31;
 const sequence_locktime_is_seconds: u32 = 1 << 22;
 const sequence_locktime_mask: u32 = 0x0000_ffff;
 
+/// Execution context re-exported from `context.zig`.
 pub const ExecutionContext = context.ExecutionContext;
+/// Execution flags re-exported from `context.zig`.
 pub const ExecutionFlags = context.ExecutionFlags;
+/// VM state re-exported from `context.zig`.
 pub const ExecutionState = context.ExecutionState;
+/// Execution result re-exported from `context.zig`.
 pub const ExecutionResult = context.ExecutionResult;
+/// Execution trace re-exported from `context.zig`.
 pub const ExecutionTrace = context.ExecutionTrace;
+/// Script phase re-exported from `context.zig`.
 pub const ScriptPhase = context.ScriptPhase;
 
+/// CastToBool: false for empty, all-zero and negative zero (0x80) items.
 pub fn isTruthy(item: []const u8) bool {
     if (item.len == 0) return false;
 
@@ -55,25 +64,30 @@ pub fn isTruthy(item: []const u8) bool {
     return false;
 }
 
+/// Parses raw bytes into script chunks; caller frees the slice.
 pub fn parseScript(allocator: std.mem.Allocator, bytes: []const u8) Error![]chunk.ScriptChunk {
     return parser.parseAlloc(allocator, Script.init(bytes));
 }
 
+/// Serializes chunks back into script bytes; caller frees.
 pub fn serializeScript(allocator: std.mem.Allocator, chunks: []const chunk.ScriptChunk) Error![]u8 {
     return parser.serializeAlloc(allocator, chunks);
 }
 
+/// Whether the script is push-only.
 pub fn isPushOnly(script: Script) Error!bool {
     return parser.isPushOnly(script);
 }
 
+/// Whether the script is a P2SH scriptPubKey (`OP_HASH160 <20 bytes> OP_EQUAL`).
 pub fn isPayToScriptHash(script: Script) bool {
     return script.bytes.len == 23 and
-        script.bytes[0] == @backingInt(opcode.Opcode.OP_HASH160) and
+        script.bytes[0] == @intFromEnum(opcode.Opcode.OP_HASH160) and
         script.bytes[1] == 0x14 and
-        script.bytes[22] == @backingInt(opcode.Opcode.OP_EQUAL);
+        script.bytes[22] == @intFromEnum(opcode.Opcode.OP_EQUAL);
 }
 
+/// Executes a script as a locking script; caller deinits the returned state.
 pub fn executeScript(ctx: ExecutionContext, script: Script) Error!ExecutionResult {
     var state: ExecutionState = .{};
     errdefer state.deinit(ctx.allocator);
@@ -87,14 +101,17 @@ pub fn executeScript(ctx: ExecutionContext, script: Script) Error!ExecutionResul
     };
 }
 
+/// Executes an unlocking script into `state`; caller owns the state.
 pub fn executeUnlockingScript(ctx: ExecutionContext, state: *ExecutionState, script: Script) Error!void {
     try executeIntoState(ctx, state, .unlocking, script, null);
 }
 
+/// Executes a locking script into `state`; caller owns the state.
 pub fn executeLockingScript(ctx: ExecutionContext, state: *ExecutionState, script: Script) Error!void {
     try executeIntoState(ctx, state, .locking, script, null);
 }
 
+/// Like `executeUnlockingScript` but records each opcode in `trace`.
 pub fn executeUnlockingScriptTraced(
     ctx: ExecutionContext,
     state: *ExecutionState,
@@ -104,6 +121,7 @@ pub fn executeUnlockingScriptTraced(
     try executeIntoState(ctx, state, .unlocking, script, trace);
 }
 
+/// Like `executeLockingScript` but records each opcode in `trace`.
 pub fn executeLockingScriptTraced(
     ctx: ExecutionContext,
     state: *ExecutionState,
@@ -113,6 +131,7 @@ pub fn executeLockingScriptTraced(
     try executeIntoState(ctx, state, .locking, script, trace);
 }
 
+/// Runs unlocking then locking script and checks the final stack truthiness.
 pub fn verifyScripts(ctx: ExecutionContext, unlocking_script: Script, locking_script: Script) Error!bool {
     var state: ExecutionState = .{};
     defer state.deinit(ctx.allocator);
@@ -196,24 +215,24 @@ fn executeIntoState(
             continue;
         }
 
-        if (byte == @backingInt(opcode.Opcode.OP_0)) {
+        if (byte == @intFromEnum(opcode.Opcode.OP_0)) {
             if (execute) try pushBool(ctx, state, false);
             continue;
         }
 
-        if (byte == @backingInt(opcode.Opcode.OP_PUSHDATA1)) {
+        if (byte == @intFromEnum(opcode.Opcode.OP_PUSHDATA1)) {
             const len = try readPushLength(u8, script.bytes, &cursor);
             try handlePushData(ctx, state, script, &cursor, len, byte, execute);
             continue;
         }
 
-        if (byte == @backingInt(opcode.Opcode.OP_PUSHDATA2)) {
+        if (byte == @intFromEnum(opcode.Opcode.OP_PUSHDATA2)) {
             const len = try readPushLength(u16, script.bytes, &cursor);
             try handlePushData(ctx, state, script, &cursor, len, byte, execute);
             continue;
         }
 
-        if (byte == @backingInt(opcode.Opcode.OP_PUSHDATA4)) {
+        if (byte == @intFromEnum(opcode.Opcode.OP_PUSHDATA4)) {
             const len = try readPushLength(u32, script.bytes, &cursor);
             try handlePushData(ctx, state, script, &cursor, len, byte, execute);
             continue;
@@ -227,7 +246,7 @@ fn executeIntoState(
 
         // The node counts every opcode above OP_16, whether or not it is in
         // an executed branch (interpreter.cpp: `if (opcode > OP_16 && ...)`).
-        if (@backingInt(op) > @backingInt(opcode.Opcode.OP_16)) try countOp(ctx, state);
+        if (@intFromEnum(op) > @intFromEnum(opcode.Opcode.OP_16)) try countOp(ctx, state);
 
         switch (op) {
             .OP_IF, .OP_NOTIF => {
@@ -1096,20 +1115,20 @@ fn shiftBytes(allocator: std.mem.Allocator, data: []const u8, shift: usize, left
 }
 
 fn isMinimalPush(op_byte: u8, data: []const u8) bool {
-    if (data.len == 0) return op_byte == @backingInt(opcode.Opcode.OP_0);
+    if (data.len == 0) return op_byte == @intFromEnum(opcode.Opcode.OP_0);
 
     if (data.len == 1) {
         const value = data[0];
         if (value >= 1 and value <= 16) {
-            return op_byte == @backingInt(opcode.Opcode.OP_1) - 1 + value;
+            return op_byte == @intFromEnum(opcode.Opcode.OP_1) - 1 + value;
         }
-        if (value == 0x81) return op_byte == @backingInt(opcode.Opcode.OP_1NEGATE);
+        if (value == 0x81) return op_byte == @intFromEnum(opcode.Opcode.OP_1NEGATE);
     }
 
     if (data.len <= 75) return op_byte == data.len;
-    if (data.len <= std.math.maxInt(u8)) return op_byte == @backingInt(opcode.Opcode.OP_PUSHDATA1);
-    if (data.len <= std.math.maxInt(u16)) return op_byte == @backingInt(opcode.Opcode.OP_PUSHDATA2);
-    return op_byte == @backingInt(opcode.Opcode.OP_PUSHDATA4);
+    if (data.len <= std.math.maxInt(u8)) return op_byte == @intFromEnum(opcode.Opcode.OP_PUSHDATA1);
+    if (data.len <= std.math.maxInt(u16)) return op_byte == @intFromEnum(opcode.Opcode.OP_PUSHDATA2);
+    return op_byte == @intFromEnum(opcode.Opcode.OP_PUSHDATA4);
 }
 
 fn hashOp(allocator: std.mem.Allocator, op: opcode.Opcode, data: []const u8) Error![]u8 {
@@ -1519,7 +1538,7 @@ fn stripCodeSeparatorsAlloc(allocator: std.mem.Allocator, script_bytes: []const 
             continue;
         }
 
-        if (byte == @backingInt(opcode.Opcode.OP_PUSHDATA1)) {
+        if (byte == @intFromEnum(opcode.Opcode.OP_PUSHDATA1)) {
             if (script_bytes.len < cursor + 1) return error.InvalidPushData;
             const len = script_bytes[cursor];
             if (script_bytes.len < cursor + 1 + len) return error.InvalidPushData;
@@ -1530,7 +1549,7 @@ fn stripCodeSeparatorsAlloc(allocator: std.mem.Allocator, script_bytes: []const 
             continue;
         }
 
-        if (byte == @backingInt(opcode.Opcode.OP_PUSHDATA2)) {
+        if (byte == @intFromEnum(opcode.Opcode.OP_PUSHDATA2)) {
             if (script_bytes.len < cursor + 2) return error.InvalidPushData;
             const len = std.mem.readInt(u16, script_bytes[cursor..][0..2], .little);
             if (script_bytes.len < cursor + 2 + len) return error.InvalidPushData;
@@ -1541,7 +1560,7 @@ fn stripCodeSeparatorsAlloc(allocator: std.mem.Allocator, script_bytes: []const 
             continue;
         }
 
-        if (byte == @backingInt(opcode.Opcode.OP_PUSHDATA4)) {
+        if (byte == @intFromEnum(opcode.Opcode.OP_PUSHDATA4)) {
             if (script_bytes.len < cursor + 4) return error.InvalidPushData;
             const len = std.mem.readInt(u32, script_bytes[cursor..][0..4], .little);
             if (script_bytes.len < cursor + 4 + len) return error.InvalidPushData;
@@ -1552,7 +1571,7 @@ fn stripCodeSeparatorsAlloc(allocator: std.mem.Allocator, script_bytes: []const 
             continue;
         }
 
-        if (byte != @backingInt(opcode.Opcode.OP_CODESEPARATOR)) {
+        if (byte != @intFromEnum(opcode.Opcode.OP_CODESEPARATOR)) {
             try out.append(allocator, byte);
         }
     }
@@ -1565,22 +1584,22 @@ fn encodePushDataElement(allocator: std.mem.Allocator, data: []const u8) Error![
     defer bytes.deinit(allocator);
 
     if (data.len == 0) {
-        try bytes.append(allocator, @backingInt(opcode.Opcode.OP_0));
+        try bytes.append(allocator, @intFromEnum(opcode.Opcode.OP_0));
         return bytes.toOwnedSlice(allocator);
     }
 
     if (data.len <= 75) {
         try bytes.append(allocator, @intCast(data.len));
     } else if (data.len <= std.math.maxInt(u8)) {
-        try bytes.append(allocator, @backingInt(opcode.Opcode.OP_PUSHDATA1));
+        try bytes.append(allocator, @intFromEnum(opcode.Opcode.OP_PUSHDATA1));
         try bytes.append(allocator, @intCast(data.len));
     } else if (data.len <= std.math.maxInt(u16)) {
-        try bytes.append(allocator, @backingInt(opcode.Opcode.OP_PUSHDATA2));
+        try bytes.append(allocator, @intFromEnum(opcode.Opcode.OP_PUSHDATA2));
         var len_buf: [2]u8 = undefined;
         std.mem.writeInt(u16, &len_buf, @intCast(data.len), .little);
         try bytes.appendSlice(allocator, &len_buf);
     } else {
-        try bytes.append(allocator, @backingInt(opcode.Opcode.OP_PUSHDATA4));
+        try bytes.append(allocator, @intFromEnum(opcode.Opcode.OP_PUSHDATA4));
         var len_buf: [4]u8 = undefined;
         std.mem.writeInt(u32, &len_buf, @intCast(data.len), .little);
         try bytes.appendSlice(allocator, &len_buf);
@@ -1607,15 +1626,15 @@ fn findAndDeletePushData(
         if (byte >= 0x01 and byte <= 0x4b) {
             if (byte > script_bytes.len - cursor) return error.InvalidPushData;
             cursor += byte;
-        } else if (byte == @backingInt(opcode.Opcode.OP_PUSHDATA1)) {
+        } else if (byte == @intFromEnum(opcode.Opcode.OP_PUSHDATA1)) {
             const len = try readPushLength(u8, script_bytes, &cursor);
             if (script_bytes.len < cursor + len) return error.InvalidPushData;
             cursor += len;
-        } else if (byte == @backingInt(opcode.Opcode.OP_PUSHDATA2)) {
+        } else if (byte == @intFromEnum(opcode.Opcode.OP_PUSHDATA2)) {
             const len = try readPushLength(u16, script_bytes, &cursor);
             if (script_bytes.len < cursor + len) return error.InvalidPushData;
             cursor += len;
-        } else if (byte == @backingInt(opcode.Opcode.OP_PUSHDATA4)) {
+        } else if (byte == @intFromEnum(opcode.Opcode.OP_PUSHDATA4)) {
             const len = try readPushLength(u32, script_bytes, &cursor);
             if (script_bytes.len < cursor + len) return error.InvalidPushData;
             cursor += len;
@@ -1632,13 +1651,13 @@ fn findAndDeletePushData(
 
 fn buildTwoOfTwoLockingScript(pubkey_a: crypto.PublicKey, pubkey_b: crypto.PublicKey) [71]u8 {
     var out: [71]u8 = undefined;
-    out[0] = @backingInt(opcode.Opcode.OP_2);
+    out[0] = @intFromEnum(opcode.Opcode.OP_2);
     out[1] = 33;
     @memcpy(out[2..35], &pubkey_a.toCompressedSec1());
     out[35] = 33;
     @memcpy(out[36..69], &pubkey_b.toCompressedSec1());
-    out[69] = @backingInt(opcode.Opcode.OP_2);
-    out[70] = @backingInt(opcode.Opcode.OP_CHECKMULTISIG);
+    out[69] = @intFromEnum(opcode.Opcode.OP_2);
+    out[70] = @intFromEnum(opcode.Opcode.OP_CHECKMULTISIG);
     return out;
 }
 
@@ -1661,7 +1680,7 @@ fn buildMultisigUnlockingScript(
     }
 
     var bytes = try allocator.alloc(u8, total_len);
-    bytes[0] = @backingInt(opcode.Opcode.OP_0);
+    bytes[0] = @intFromEnum(opcode.Opcode.OP_0);
 
     var cursor: usize = 1;
     for (encoded_sigs.items) |encoded| {
@@ -1724,11 +1743,11 @@ fn runUnlockAndLock(
 test "engine executes arithmetic and boolean flow" {
     const allocator = std.testing.allocator;
     const script = Script.init(&[_]u8{
-        @backingInt(opcode.Opcode.OP_2),
-        @backingInt(opcode.Opcode.OP_3),
-        @backingInt(opcode.Opcode.OP_ADD),
-        @backingInt(opcode.Opcode.OP_5),
-        @backingInt(opcode.Opcode.OP_NUMEQUAL),
+        @intFromEnum(opcode.Opcode.OP_2),
+        @intFromEnum(opcode.Opcode.OP_3),
+        @intFromEnum(opcode.Opcode.OP_ADD),
+        @intFromEnum(opcode.Opcode.OP_5),
+        @intFromEnum(opcode.Opcode.OP_NUMEQUAL),
     });
 
     var result = try executeScript(.{ .allocator = allocator }, script);
@@ -1763,9 +1782,9 @@ test "engine executes arithmetic over script numbers larger than i64" {
     defer script_bytes.deinit(allocator);
     try script_bytes.appendSlice(allocator, left_push);
     try script_bytes.appendSlice(allocator, right_push);
-    try script_bytes.append(allocator, @backingInt(opcode.Opcode.OP_ADD));
+    try script_bytes.append(allocator, @intFromEnum(opcode.Opcode.OP_ADD));
     try script_bytes.appendSlice(allocator, expected_push);
-    try script_bytes.append(allocator, @backingInt(opcode.Opcode.OP_NUMEQUAL));
+    try script_bytes.append(allocator, @intFromEnum(opcode.Opcode.OP_NUMEQUAL));
 
     const script = Script.init(try script_bytes.toOwnedSlice(allocator));
     defer allocator.free(script.bytes);
@@ -1780,9 +1799,9 @@ test "engine supports critical byte ops" {
     const allocator = std.testing.allocator;
     const script = Script.init(&[_]u8{
         0x01,                                   0x2a,
-        @backingInt(opcode.Opcode.OP_1),        @backingInt(opcode.Opcode.OP_NUM2BIN),
-        @backingInt(opcode.Opcode.OP_SIZE),     @backingInt(opcode.Opcode.OP_1),
-        @backingInt(opcode.Opcode.OP_NUMEQUAL),
+        @intFromEnum(opcode.Opcode.OP_1),        @intFromEnum(opcode.Opcode.OP_NUM2BIN),
+        @intFromEnum(opcode.Opcode.OP_SIZE),     @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_NUMEQUAL),
     });
 
     var result = try executeScript(.{ .allocator = allocator }, script);
@@ -1813,10 +1832,10 @@ test "engine matches exact empty-input hash opcode vectors" {
 
         var script_bytes: std.ArrayListUnmanaged(u8) = .empty;
         defer script_bytes.deinit(allocator);
-        try script_bytes.append(allocator, @backingInt(opcode.Opcode.OP_0));
-        try script_bytes.append(allocator, @backingInt(case.op));
+        try script_bytes.append(allocator, @intFromEnum(opcode.Opcode.OP_0));
+        try script_bytes.append(allocator, @intFromEnum(case.op));
         try script_bytes.appendSlice(allocator, expected_push);
-        try script_bytes.append(allocator, @backingInt(opcode.Opcode.OP_EQUAL));
+        try script_bytes.append(allocator, @intFromEnum(opcode.Opcode.OP_EQUAL));
 
         const script = Script.init(try script_bytes.toOwnedSlice(allocator));
         defer allocator.free(script.bytes);
@@ -1841,7 +1860,7 @@ test "engine hash opcodes require a stack item" {
     inline for (ops) |op| {
         try std.testing.expectError(error.StackUnderflow, executeScript(.{
             .allocator = allocator,
-        }, Script.init(&[_]u8{@backingInt(op)})));
+        }, Script.init(&[_]u8{@intFromEnum(op)})));
     }
 }
 
@@ -1895,7 +1914,7 @@ test "engine matches go-sdk OP_LSHIFT vectors" {
         defer script_bytes.deinit(allocator);
         try script_bytes.appendSlice(allocator, initial_push);
         try script_bytes.appendSlice(allocator, shift_push);
-        try script_bytes.append(allocator, @backingInt(opcode.Opcode.OP_LSHIFT));
+        try script_bytes.append(allocator, @intFromEnum(opcode.Opcode.OP_LSHIFT));
 
         const script = Script.init(try script_bytes.toOwnedSlice(allocator));
         defer allocator.free(script.bytes);
@@ -1958,7 +1977,7 @@ test "engine matches go-sdk OP_RSHIFT vectors" {
         defer script_bytes.deinit(allocator);
         try script_bytes.appendSlice(allocator, initial_push);
         try script_bytes.appendSlice(allocator, shift_push);
-        try script_bytes.append(allocator, @backingInt(opcode.Opcode.OP_RSHIFT));
+        try script_bytes.append(allocator, @intFromEnum(opcode.Opcode.OP_RSHIFT));
 
         const script = Script.init(try script_bytes.toOwnedSlice(allocator));
         defer allocator.free(script.bytes);
@@ -1974,19 +1993,19 @@ test "engine matches go-sdk OP_RSHIFT vectors" {
 test "engine executes nested dispatch branches" {
     const allocator = std.testing.allocator;
     const select_first = Script.init(&[_]u8{
-        @backingInt(opcode.Opcode.OP_1),
-        @backingInt(opcode.Opcode.OP_DUP),
-        @backingInt(opcode.Opcode.OP_1),
-        @backingInt(opcode.Opcode.OP_NUMEQUAL),
-        @backingInt(opcode.Opcode.OP_IF),
-        @backingInt(opcode.Opcode.OP_DROP),
-        @backingInt(opcode.Opcode.OP_2),
-        @backingInt(opcode.Opcode.OP_ELSE),
-        @backingInt(opcode.Opcode.OP_DROP),
-        @backingInt(opcode.Opcode.OP_3),
-        @backingInt(opcode.Opcode.OP_ENDIF),
-        @backingInt(opcode.Opcode.OP_2),
-        @backingInt(opcode.Opcode.OP_NUMEQUAL),
+        @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_DUP),
+        @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_NUMEQUAL),
+        @intFromEnum(opcode.Opcode.OP_IF),
+        @intFromEnum(opcode.Opcode.OP_DROP),
+        @intFromEnum(opcode.Opcode.OP_2),
+        @intFromEnum(opcode.Opcode.OP_ELSE),
+        @intFromEnum(opcode.Opcode.OP_DROP),
+        @intFromEnum(opcode.Opcode.OP_3),
+        @intFromEnum(opcode.Opcode.OP_ENDIF),
+        @intFromEnum(opcode.Opcode.OP_2),
+        @intFromEnum(opcode.Opcode.OP_NUMEQUAL),
     });
 
     var first_result = try executeScript(.{ .allocator = allocator }, select_first);
@@ -1994,19 +2013,19 @@ test "engine executes nested dispatch branches" {
     try std.testing.expect(first_result.success);
 
     const select_second = Script.init(&[_]u8{
-        @backingInt(opcode.Opcode.OP_2),
-        @backingInt(opcode.Opcode.OP_DUP),
-        @backingInt(opcode.Opcode.OP_1),
-        @backingInt(opcode.Opcode.OP_NUMEQUAL),
-        @backingInt(opcode.Opcode.OP_IF),
-        @backingInt(opcode.Opcode.OP_DROP),
-        @backingInt(opcode.Opcode.OP_2),
-        @backingInt(opcode.Opcode.OP_ELSE),
-        @backingInt(opcode.Opcode.OP_DROP),
-        @backingInt(opcode.Opcode.OP_3),
-        @backingInt(opcode.Opcode.OP_ENDIF),
-        @backingInt(opcode.Opcode.OP_3),
-        @backingInt(opcode.Opcode.OP_NUMEQUAL),
+        @intFromEnum(opcode.Opcode.OP_2),
+        @intFromEnum(opcode.Opcode.OP_DUP),
+        @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_NUMEQUAL),
+        @intFromEnum(opcode.Opcode.OP_IF),
+        @intFromEnum(opcode.Opcode.OP_DROP),
+        @intFromEnum(opcode.Opcode.OP_2),
+        @intFromEnum(opcode.Opcode.OP_ELSE),
+        @intFromEnum(opcode.Opcode.OP_DROP),
+        @intFromEnum(opcode.Opcode.OP_3),
+        @intFromEnum(opcode.Opcode.OP_ENDIF),
+        @intFromEnum(opcode.Opcode.OP_3),
+        @intFromEnum(opcode.Opcode.OP_NUMEQUAL),
     });
 
     var second_result = try executeScript(.{ .allocator = allocator }, select_second);
@@ -2017,14 +2036,14 @@ test "engine executes nested dispatch branches" {
 test "engine matches go multiple else legacy and post-genesis behavior" {
     const allocator = std.testing.allocator;
     const multiple_else_false = Script.init(&[_]u8{
-        @backingInt(opcode.Opcode.OP_0),
-        @backingInt(opcode.Opcode.OP_IF),
-        @backingInt(opcode.Opcode.OP_0),
-        @backingInt(opcode.Opcode.OP_ELSE),
-        @backingInt(opcode.Opcode.OP_1),
-        @backingInt(opcode.Opcode.OP_ELSE),
-        @backingInt(opcode.Opcode.OP_0),
-        @backingInt(opcode.Opcode.OP_ENDIF),
+        @intFromEnum(opcode.Opcode.OP_0),
+        @intFromEnum(opcode.Opcode.OP_IF),
+        @intFromEnum(opcode.Opcode.OP_0),
+        @intFromEnum(opcode.Opcode.OP_ELSE),
+        @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_ELSE),
+        @intFromEnum(opcode.Opcode.OP_0),
+        @intFromEnum(opcode.Opcode.OP_ENDIF),
     });
 
     var legacy_false_result = try executeScript(.{
@@ -2040,14 +2059,14 @@ test "engine matches go multiple else legacy and post-genesis behavior" {
     }, multiple_else_false));
 
     const multiple_else_true = Script.init(&[_]u8{
-        @backingInt(opcode.Opcode.OP_1),
-        @backingInt(opcode.Opcode.OP_IF),
-        @backingInt(opcode.Opcode.OP_1),
-        @backingInt(opcode.Opcode.OP_ELSE),
-        @backingInt(opcode.Opcode.OP_0),
-        @backingInt(opcode.Opcode.OP_ELSE),
-        @backingInt(opcode.Opcode.OP_1),
-        @backingInt(opcode.Opcode.OP_ENDIF),
+        @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_IF),
+        @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_ELSE),
+        @intFromEnum(opcode.Opcode.OP_0),
+        @intFromEnum(opcode.Opcode.OP_ELSE),
+        @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_ENDIF),
     });
 
     var legacy_true_result = try executeScript(.{
@@ -2063,17 +2082,17 @@ test "engine matches go multiple else legacy and post-genesis behavior" {
     }, multiple_else_true));
 
     const multiple_else_add = Script.init(&[_]u8{
-        @backingInt(opcode.Opcode.OP_1),
-        @backingInt(opcode.Opcode.OP_IF),
-        @backingInt(opcode.Opcode.OP_1),
-        @backingInt(opcode.Opcode.OP_ELSE),
-        @backingInt(opcode.Opcode.OP_0),
-        @backingInt(opcode.Opcode.OP_ELSE),
-        @backingInt(opcode.Opcode.OP_1),
-        @backingInt(opcode.Opcode.OP_ENDIF),
-        @backingInt(opcode.Opcode.OP_ADD),
-        @backingInt(opcode.Opcode.OP_2),
-        @backingInt(opcode.Opcode.OP_EQUAL),
+        @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_IF),
+        @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_ELSE),
+        @intFromEnum(opcode.Opcode.OP_0),
+        @intFromEnum(opcode.Opcode.OP_ELSE),
+        @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_ENDIF),
+        @intFromEnum(opcode.Opcode.OP_ADD),
+        @intFromEnum(opcode.Opcode.OP_2),
+        @intFromEnum(opcode.Opcode.OP_EQUAL),
     });
 
     var legacy_add_result = try executeScript(.{
@@ -2092,15 +2111,15 @@ test "engine matches go multiple else legacy and post-genesis behavior" {
 test "engine supports skipped nested branches without executing side effects" {
     const allocator = std.testing.allocator;
     const script = Script.init(&[_]u8{
-        @backingInt(opcode.Opcode.OP_0),
-        @backingInt(opcode.Opcode.OP_IF),
-        @backingInt(opcode.Opcode.OP_1),
-        @backingInt(opcode.Opcode.OP_IF),
-        @backingInt(opcode.Opcode.OP_RETURN),
-        @backingInt(opcode.Opcode.OP_ENDIF),
-        @backingInt(opcode.Opcode.OP_ELSE),
-        @backingInt(opcode.Opcode.OP_1),
-        @backingInt(opcode.Opcode.OP_ENDIF),
+        @intFromEnum(opcode.Opcode.OP_0),
+        @intFromEnum(opcode.Opcode.OP_IF),
+        @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_IF),
+        @intFromEnum(opcode.Opcode.OP_RETURN),
+        @intFromEnum(opcode.Opcode.OP_ENDIF),
+        @intFromEnum(opcode.Opcode.OP_ELSE),
+        @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_ENDIF),
     });
 
     var result = try executeScript(.{ .allocator = allocator }, script);
@@ -2119,19 +2138,19 @@ test "engine can enforce minimal-if semantics" {
     }, Script.init(&[_]u8{
         0x01,
         0x02,
-        @backingInt(opcode.Opcode.OP_IF),
-        @backingInt(opcode.Opcode.OP_1),
-        @backingInt(opcode.Opcode.OP_ENDIF),
+        @intFromEnum(opcode.Opcode.OP_IF),
+        @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_ENDIF),
     })));
 
     var true_result = try executeScript(.{
         .allocator = allocator,
         .flags = .{ .minimal_if = true },
     }, Script.init(&[_]u8{
-        @backingInt(opcode.Opcode.OP_1),
-        @backingInt(opcode.Opcode.OP_IF),
-        @backingInt(opcode.Opcode.OP_1),
-        @backingInt(opcode.Opcode.OP_ENDIF),
+        @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_IF),
+        @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_ENDIF),
     }));
     defer true_result.deinit(allocator);
     try std.testing.expect(true_result.success);
@@ -2141,13 +2160,13 @@ test "engine supports altstack and deep stack access opcodes" {
     const allocator = std.testing.allocator;
 
     const altstack_script = Script.init(&[_]u8{
-        @backingInt(opcode.Opcode.OP_1),
-        @backingInt(opcode.Opcode.OP_TOALTSTACK),
-        @backingInt(opcode.Opcode.OP_2),
-        @backingInt(opcode.Opcode.OP_FROMALTSTACK),
-        @backingInt(opcode.Opcode.OP_ADD),
-        @backingInt(opcode.Opcode.OP_3),
-        @backingInt(opcode.Opcode.OP_NUMEQUAL),
+        @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_TOALTSTACK),
+        @intFromEnum(opcode.Opcode.OP_2),
+        @intFromEnum(opcode.Opcode.OP_FROMALTSTACK),
+        @intFromEnum(opcode.Opcode.OP_ADD),
+        @intFromEnum(opcode.Opcode.OP_3),
+        @intFromEnum(opcode.Opcode.OP_NUMEQUAL),
     });
 
     var altstack_result = try executeScript(.{ .allocator = allocator }, altstack_script);
@@ -2155,17 +2174,17 @@ test "engine supports altstack and deep stack access opcodes" {
     try std.testing.expect(altstack_result.success);
 
     const deep_stack_script = Script.init(&[_]u8{
-        @backingInt(opcode.Opcode.OP_1),
-        @backingInt(opcode.Opcode.OP_2),
-        @backingInt(opcode.Opcode.OP_3),
-        @backingInt(opcode.Opcode.OP_0),
-        @backingInt(opcode.Opcode.OP_PICK),
-        @backingInt(opcode.Opcode.OP_3),
-        @backingInt(opcode.Opcode.OP_NUMEQUALVERIFY),
-        @backingInt(opcode.Opcode.OP_2),
-        @backingInt(opcode.Opcode.OP_ROLL),
-        @backingInt(opcode.Opcode.OP_1),
-        @backingInt(opcode.Opcode.OP_NUMEQUAL),
+        @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_2),
+        @intFromEnum(opcode.Opcode.OP_3),
+        @intFromEnum(opcode.Opcode.OP_0),
+        @intFromEnum(opcode.Opcode.OP_PICK),
+        @intFromEnum(opcode.Opcode.OP_3),
+        @intFromEnum(opcode.Opcode.OP_NUMEQUALVERIFY),
+        @intFromEnum(opcode.Opcode.OP_2),
+        @intFromEnum(opcode.Opcode.OP_ROLL),
+        @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_NUMEQUAL),
     });
 
     var deep_stack_result = try executeScript(.{ .allocator = allocator }, deep_stack_script);
@@ -2366,7 +2385,7 @@ test "engine stack copy and permutation opcodes preserve exact byte order" {
             try appendEncodedPushForTest(allocator, &script_bytes, item);
         }
         for (case.ops) |op| {
-            try script_bytes.append(allocator, @backingInt(op));
+            try script_bytes.append(allocator, @intFromEnum(op));
         }
 
         var state = try executeLockingScriptToStateForTest(allocator, script_bytes.items);
@@ -2422,7 +2441,7 @@ test "engine stack opcodes fail at the exact underflow boundary" {
             try appendEncodedPushForTest(allocator, &script_bytes, item);
         }
         for (case.ops) |op| {
-            try script_bytes.append(allocator, @backingInt(op));
+            try script_bytes.append(allocator, @intFromEnum(op));
         }
 
         var state: ExecutionState = .{};
@@ -2536,13 +2555,13 @@ test "engine checkmultisig exits early before touching later invalid pubkeys" {
     invalid_pubkey[0] = 0x05;
 
     const locking_script_bytes = [_]u8{
-        @backingInt(opcode.Opcode.OP_2),
+        @intFromEnum(opcode.Opcode.OP_2),
         33,
     } ++ invalid_pubkey ++ [_]u8{
         33,
     } ++ public_key_a.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_2),
-        @backingInt(opcode.Opcode.OP_CHECKMULTISIG),
+        @intFromEnum(opcode.Opcode.OP_2),
+        @intFromEnum(opcode.Opcode.OP_CHECKMULTISIG),
     };
     const locking_script = Script.init(&locking_script_bytes);
 
@@ -2617,13 +2636,13 @@ test "engine checkmultisig errors on the first checked invalid pubkey under stri
     invalid_pubkey[0] = 0x05;
 
     const locking_script_bytes = [_]u8{
-        @backingInt(opcode.Opcode.OP_2),
+        @intFromEnum(opcode.Opcode.OP_2),
         33,
     } ++ public_key_a.toCompressedSec1() ++ [_]u8{
         33,
     } ++ invalid_pubkey ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_2),
-        @backingInt(opcode.Opcode.OP_CHECKMULTISIG),
+        @intFromEnum(opcode.Opcode.OP_2),
+        @intFromEnum(opcode.Opcode.OP_CHECKMULTISIG),
     };
     const locking_script = Script.init(&locking_script_bytes);
 
@@ -2738,7 +2757,7 @@ test "engine checkmultisig errors on the first checked malformed signature under
 
     var unlocking_bytes: std.ArrayListUnmanaged(u8) = .empty;
     defer unlocking_bytes.deinit(allocator);
-    try unlocking_bytes.append(allocator, @backingInt(opcode.Opcode.OP_1));
+    try unlocking_bytes.append(allocator, @intFromEnum(opcode.Opcode.OP_1));
     const valid_push = try encodePushDataElement(allocator, valid_sig_bytes);
     defer allocator.free(valid_push);
     try unlocking_bytes.appendSlice(allocator, valid_push);
@@ -2771,12 +2790,12 @@ test "engine checkmultisig not turns a malformed signature into true without der
     const public_key = try private_key.publicKey();
 
     const locking_script_bytes = [_]u8{
-        @backingInt(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_1),
         33,
     } ++ public_key.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_1),
-        @backingInt(opcode.Opcode.OP_CHECKMULTISIG),
-        @backingInt(opcode.Opcode.OP_NOT),
+        @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_CHECKMULTISIG),
+        @intFromEnum(opcode.Opcode.OP_NOT),
     };
     const locking_script = Script.init(&locking_script_bytes);
 
@@ -2805,7 +2824,7 @@ test "engine checkmultisig not turns a malformed signature into true without der
 
     var unlocking_bytes: std.ArrayListUnmanaged(u8) = .empty;
     defer unlocking_bytes.deinit(allocator);
-    try unlocking_bytes.append(allocator, @backingInt(opcode.Opcode.OP_1));
+    try unlocking_bytes.append(allocator, @intFromEnum(opcode.Opcode.OP_1));
     const invalid_push = try encodePushDataElement(allocator, &invalid_sig_bytes);
     defer allocator.free(invalid_push);
     try unlocking_bytes.appendSlice(allocator, invalid_push);
@@ -2846,12 +2865,12 @@ test "engine checkmultisig not treats an empty signature as false even with ders
     const public_key = try private_key.publicKey();
 
     const locking_script_bytes = [_]u8{
-        @backingInt(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_1),
         33,
     } ++ public_key.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_1),
-        @backingInt(opcode.Opcode.OP_CHECKMULTISIG),
-        @backingInt(opcode.Opcode.OP_NOT),
+        @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_CHECKMULTISIG),
+        @intFromEnum(opcode.Opcode.OP_NOT),
     };
     const locking_script = Script.init(&locking_script_bytes);
 
@@ -2877,8 +2896,8 @@ test "engine checkmultisig not treats an empty signature as false even with ders
     };
 
     const unlocking_script = Script.init(&[_]u8{
-        @backingInt(opcode.Opcode.OP_0),
-        @backingInt(opcode.Opcode.OP_0),
+        @intFromEnum(opcode.Opcode.OP_0),
+        @intFromEnum(opcode.Opcode.OP_0),
     });
 
     try std.testing.expect(try verifyScripts(.{
@@ -2911,11 +2930,11 @@ test "engine checkmultisig treats a malformed signature as false without dersig"
     const public_key = try private_key.publicKey();
 
     const locking_script_bytes = [_]u8{
-        @backingInt(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_1),
         33,
     } ++ public_key.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_1),
-        @backingInt(opcode.Opcode.OP_CHECKMULTISIG),
+        @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_CHECKMULTISIG),
     };
     const locking_script = Script.init(&locking_script_bytes);
 
@@ -2944,7 +2963,7 @@ test "engine checkmultisig treats a malformed signature as false without dersig"
 
     var unlocking_bytes: std.ArrayListUnmanaged(u8) = .empty;
     defer unlocking_bytes.deinit(allocator);
-    try unlocking_bytes.append(allocator, @backingInt(opcode.Opcode.OP_1));
+    try unlocking_bytes.append(allocator, @intFromEnum(opcode.Opcode.OP_1));
     const invalid_push = try encodePushDataElement(allocator, &invalid_sig_bytes);
     defer allocator.free(invalid_push);
     try unlocking_bytes.appendSlice(allocator, invalid_push);
@@ -2985,11 +3004,11 @@ test "engine checkmultisig treats an empty signature as false even with dersig" 
     const public_key = try private_key.publicKey();
 
     const locking_script_bytes = [_]u8{
-        @backingInt(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_1),
         33,
     } ++ public_key.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_1),
-        @backingInt(opcode.Opcode.OP_CHECKMULTISIG),
+        @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_CHECKMULTISIG),
     };
     const locking_script = Script.init(&locking_script_bytes);
 
@@ -3015,8 +3034,8 @@ test "engine checkmultisig treats an empty signature as false even with dersig" 
     };
 
     const unlocking_script = Script.init(&[_]u8{
-        @backingInt(opcode.Opcode.OP_0),
-        @backingInt(opcode.Opcode.OP_0),
+        @intFromEnum(opcode.Opcode.OP_0),
+        @intFromEnum(opcode.Opcode.OP_0),
     });
 
     try std.testing.expect(!(try verifyScripts(.{
@@ -3054,13 +3073,13 @@ test "engine checkmultisig ignores later hybrid pubkeys when an earlier key alre
     hybrid_pubkey[0] = 0x06;
 
     const locking_script_bytes = [_]u8{
-        @backingInt(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_1),
         65,
     } ++ hybrid_pubkey ++ [_]u8{
         33,
     } ++ public_key.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_2),
-        @backingInt(opcode.Opcode.OP_CHECKMULTISIG),
+        @intFromEnum(opcode.Opcode.OP_2),
+        @intFromEnum(opcode.Opcode.OP_CHECKMULTISIG),
     };
     const locking_script = Script.init(&locking_script_bytes);
 
@@ -3126,13 +3145,13 @@ test "engine checkmultisig errors on the first checked hybrid pubkey under stric
     hybrid_pubkey[0] = 0x06;
 
     const locking_script_bytes = [_]u8{
-        @backingInt(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_1),
         33,
     } ++ public_key.toCompressedSec1() ++ [_]u8{
         65,
     } ++ hybrid_pubkey ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_2),
-        @backingInt(opcode.Opcode.OP_CHECKMULTISIG),
+        @intFromEnum(opcode.Opcode.OP_2),
+        @intFromEnum(opcode.Opcode.OP_CHECKMULTISIG),
     };
     const locking_script = Script.init(&locking_script_bytes);
 
@@ -3193,11 +3212,11 @@ test "engine checkmultisig rejects illegal forkid under legacy strict policy" {
     const public_key = try private_key.publicKey();
 
     const locking_script_bytes = [_]u8{
-        @backingInt(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_1),
         33,
     } ++ public_key.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_1),
-        @backingInt(opcode.Opcode.OP_CHECKMULTISIG),
+        @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_CHECKMULTISIG),
     };
     const locking_script = Script.init(&locking_script_bytes);
 
@@ -3236,7 +3255,7 @@ test "engine checkmultisig rejects illegal forkid under legacy strict policy" {
 
     var unlocking_bytes: std.ArrayListUnmanaged(u8) = .empty;
     defer unlocking_bytes.deinit(allocator);
-    try unlocking_bytes.append(allocator, @backingInt(opcode.Opcode.OP_0));
+    try unlocking_bytes.append(allocator, @intFromEnum(opcode.Opcode.OP_0));
     const sig_push = try encodePushDataElement(allocator, checksig_bytes);
     defer allocator.free(sig_push);
     try unlocking_bytes.appendSlice(allocator, sig_push);
@@ -3267,12 +3286,12 @@ test "engine checkmultisig not accepts a forkid signature when forkid mode is en
     const public_key = try private_key.publicKey();
 
     const locking_script_bytes = [_]u8{
-        @backingInt(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_1),
         33,
     } ++ public_key.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_1),
-        @backingInt(opcode.Opcode.OP_CHECKMULTISIG),
-        @backingInt(opcode.Opcode.OP_NOT),
+        @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_CHECKMULTISIG),
+        @intFromEnum(opcode.Opcode.OP_NOT),
     };
     const locking_script = Script.init(&locking_script_bytes);
 
@@ -3301,7 +3320,7 @@ test "engine checkmultisig not accepts a forkid signature when forkid mode is en
 
     var unlocking_bytes: std.ArrayListUnmanaged(u8) = .empty;
     defer unlocking_bytes.deinit(allocator);
-    try unlocking_bytes.append(allocator, @backingInt(opcode.Opcode.OP_0));
+    try unlocking_bytes.append(allocator, @intFromEnum(opcode.Opcode.OP_0));
     const sig_push = try encodePushDataElement(allocator, &forkid_invalid_signature);
     defer allocator.free(sig_push);
     try unlocking_bytes.appendSlice(allocator, sig_push);
@@ -3344,15 +3363,15 @@ test "engine checkmultisig surfaces malformed signature before ordinary 2-of-3 f
     const public_key = try private_key.publicKey();
 
     const locking_script_bytes = [_]u8{
-        @backingInt(opcode.Opcode.OP_2),
+        @intFromEnum(opcode.Opcode.OP_2),
         33,
     } ++ public_key.toCompressedSec1() ++ [_]u8{
         33,
     } ++ public_key.toCompressedSec1() ++ [_]u8{
         33,
     } ++ public_key.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_3),
-        @backingInt(opcode.Opcode.OP_CHECKMULTISIG),
+        @intFromEnum(opcode.Opcode.OP_3),
+        @intFromEnum(opcode.Opcode.OP_CHECKMULTISIG),
     };
     const locking_script = Script.init(&locking_script_bytes);
 
@@ -3396,7 +3415,7 @@ test "engine checkmultisig surfaces malformed signature before ordinary 2-of-3 f
 
     var unlocking_bytes: std.ArrayListUnmanaged(u8) = .empty;
     defer unlocking_bytes.deinit(allocator);
-    try unlocking_bytes.append(allocator, @backingInt(opcode.Opcode.OP_0));
+    try unlocking_bytes.append(allocator, @intFromEnum(opcode.Opcode.OP_0));
     const valid_push = try encodePushDataElement(allocator, valid_sig_bytes);
     defer allocator.free(valid_push);
     try unlocking_bytes.appendSlice(allocator, valid_push);
@@ -3428,10 +3447,10 @@ test "engine legacy checksig removes pushed signature copies from script code wh
     const public_key = try private_key.publicKey();
 
     const script_code_bytes = [_]u8{
-        @backingInt(opcode.Opcode.OP_DROP),
+        @intFromEnum(opcode.Opcode.OP_DROP),
         33,
     } ++ public_key.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_CHECKSIG),
+        @intFromEnum(opcode.Opcode.OP_CHECKSIG),
     };
     const script_code = Script.init(&script_code_bytes);
 
@@ -3472,10 +3491,10 @@ test "engine legacy checksig removes pushed signature copies from script code wh
     var locking_bytes: std.ArrayListUnmanaged(u8) = .empty;
     defer locking_bytes.deinit(allocator);
     try locking_bytes.appendSlice(allocator, checksig_push);
-    try locking_bytes.append(allocator, @backingInt(opcode.Opcode.OP_DROP));
+    try locking_bytes.append(allocator, @intFromEnum(opcode.Opcode.OP_DROP));
     try locking_bytes.append(allocator, 33);
     try locking_bytes.appendSlice(allocator, &public_key.toCompressedSec1());
-    try locking_bytes.append(allocator, @backingInt(opcode.Opcode.OP_CHECKSIG));
+    try locking_bytes.append(allocator, @intFromEnum(opcode.Opcode.OP_CHECKSIG));
     const locking_script = Script.init(try locking_bytes.toOwnedSlice(allocator));
     defer allocator.free(locking_script.bytes);
 
@@ -3504,11 +3523,11 @@ test "engine enforces NULLDUMMY for checkmultisig when enabled" {
     const public_key = try private_key.publicKey();
 
     const locking_script_bytes = [_]u8{
-        @backingInt(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_1),
         33,
     } ++ public_key.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_1),
-        @backingInt(opcode.Opcode.OP_CHECKMULTISIG),
+        @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_CHECKMULTISIG),
     };
     const locking_script = Script.init(&locking_script_bytes);
 
@@ -3548,7 +3567,7 @@ test "engine enforces NULLDUMMY for checkmultisig when enabled" {
 
     var unlocking_bytes: std.ArrayListUnmanaged(u8) = .empty;
     defer unlocking_bytes.deinit(allocator);
-    try unlocking_bytes.append(allocator, @backingInt(opcode.Opcode.OP_1));
+    try unlocking_bytes.append(allocator, @intFromEnum(opcode.Opcode.OP_1));
     const sig_push = try encodePushDataElement(allocator, checksig_bytes);
     defer allocator.free(sig_push);
     try unlocking_bytes.appendSlice(allocator, sig_push);
@@ -3584,11 +3603,11 @@ test "engine multisig nullfail only trips on non-empty failing signatures" {
     const public_key = try private_key.publicKey();
 
     const locking_script_bytes = [_]u8{
-        @backingInt(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_1),
         33,
     } ++ public_key.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_1),
-        @backingInt(opcode.Opcode.OP_CHECKMULTISIG),
+        @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_CHECKMULTISIG),
     };
     const locking_script = Script.init(&locking_script_bytes);
 
@@ -3628,7 +3647,7 @@ test "engine multisig nullfail only trips on non-empty failing signatures" {
 
     var failing_unlocking_bytes: std.ArrayListUnmanaged(u8) = .empty;
     defer failing_unlocking_bytes.deinit(allocator);
-    try failing_unlocking_bytes.append(allocator, @backingInt(opcode.Opcode.OP_0));
+    try failing_unlocking_bytes.append(allocator, @intFromEnum(opcode.Opcode.OP_0));
     const sig_push = try encodePushDataElement(allocator, checksig_bytes);
     defer allocator.free(sig_push);
     try failing_unlocking_bytes.appendSlice(allocator, sig_push);
@@ -3654,8 +3673,8 @@ test "engine multisig nullfail only trips on non-empty failing signatures" {
     }, failing_unlocking_script, locking_script));
 
     const empty_unlocking_script = Script.init(&[_]u8{
-        @backingInt(opcode.Opcode.OP_0),
-        @backingInt(opcode.Opcode.OP_0),
+        @intFromEnum(opcode.Opcode.OP_0),
+        @intFromEnum(opcode.Opcode.OP_0),
     });
 
     try std.testing.expect(!(try verifyScripts(.{
@@ -3682,14 +3701,14 @@ test "engine multisig nullfail scans later signatures after checkmultisig-not fa
     const public_key_b = try private_key_b.publicKey();
 
     const locking_script_bytes = [_]u8{
-        @backingInt(opcode.Opcode.OP_2),
+        @intFromEnum(opcode.Opcode.OP_2),
         33,
     } ++ public_key_a.toCompressedSec1() ++ [_]u8{
         33,
     } ++ public_key_b.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_2),
-        @backingInt(opcode.Opcode.OP_CHECKMULTISIG),
-        @backingInt(opcode.Opcode.OP_NOT),
+        @intFromEnum(opcode.Opcode.OP_2),
+        @intFromEnum(opcode.Opcode.OP_CHECKMULTISIG),
+        @intFromEnum(opcode.Opcode.OP_NOT),
     };
     const locking_script = Script.init(&locking_script_bytes);
 
@@ -3718,8 +3737,8 @@ test "engine multisig nullfail scans later signatures after checkmultisig-not fa
 
     var unlocking_bytes: std.ArrayListUnmanaged(u8) = .empty;
     defer unlocking_bytes.deinit(allocator);
-    try unlocking_bytes.append(allocator, @backingInt(opcode.Opcode.OP_0));
-    try unlocking_bytes.append(allocator, @backingInt(opcode.Opcode.OP_0));
+    try unlocking_bytes.append(allocator, @intFromEnum(opcode.Opcode.OP_0));
+    try unlocking_bytes.append(allocator, @intFromEnum(opcode.Opcode.OP_0));
     const sig_push = try encodePushDataElement(allocator, &der_like_invalid_signature);
     defer allocator.free(sig_push);
     try unlocking_bytes.appendSlice(allocator, sig_push);
@@ -3769,14 +3788,14 @@ test "engine multisig nullfail ignores a nonzero dummy when nulldummy is disable
     const public_key_b = try private_key_b.publicKey();
 
     const locking_script_bytes = [_]u8{
-        @backingInt(opcode.Opcode.OP_2),
+        @intFromEnum(opcode.Opcode.OP_2),
         33,
     } ++ public_key_a.toCompressedSec1() ++ [_]u8{
         33,
     } ++ public_key_b.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_2),
-        @backingInt(opcode.Opcode.OP_CHECKMULTISIG),
-        @backingInt(opcode.Opcode.OP_NOT),
+        @intFromEnum(opcode.Opcode.OP_2),
+        @intFromEnum(opcode.Opcode.OP_CHECKMULTISIG),
+        @intFromEnum(opcode.Opcode.OP_NOT),
     };
     const locking_script = Script.init(&locking_script_bytes);
 
@@ -3802,9 +3821,9 @@ test "engine multisig nullfail ignores a nonzero dummy when nulldummy is disable
     };
 
     const unlocking_script = Script.init(&[_]u8{
-        @backingInt(opcode.Opcode.OP_1),
-        @backingInt(opcode.Opcode.OP_0),
-        @backingInt(opcode.Opcode.OP_0),
+        @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_0),
+        @intFromEnum(opcode.Opcode.OP_0),
     });
 
     try std.testing.expect(try verifyScripts(.{
@@ -3832,11 +3851,11 @@ test "engine multisig nulldummy takes precedence over nullfail" {
     const public_key = try private_key.publicKey();
 
     const locking_script_bytes = [_]u8{
-        @backingInt(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_1),
         33,
     } ++ public_key.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_1),
-        @backingInt(opcode.Opcode.OP_CHECKMULTISIG),
+        @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_CHECKMULTISIG),
     };
     const locking_script = Script.init(&locking_script_bytes);
 
@@ -3876,7 +3895,7 @@ test "engine multisig nulldummy takes precedence over nullfail" {
 
     var unlocking_bytes: std.ArrayListUnmanaged(u8) = .empty;
     defer unlocking_bytes.deinit(allocator);
-    try unlocking_bytes.append(allocator, @backingInt(opcode.Opcode.OP_1));
+    try unlocking_bytes.append(allocator, @intFromEnum(opcode.Opcode.OP_1));
     const sig_push = try encodePushDataElement(allocator, checksig_bytes);
     defer allocator.free(sig_push);
     try unlocking_bytes.appendSlice(allocator, sig_push);
@@ -3906,12 +3925,12 @@ test "engine checkmultisig not ignores nonzero dummy under nullfail when nulldum
     const public_key = try private_key.publicKey();
 
     const locking_script = Script.init(&[_]u8{
-        @backingInt(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_1),
         33,
     } ++ public_key.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_1),
-        @backingInt(opcode.Opcode.OP_CHECKMULTISIG),
-        @backingInt(opcode.Opcode.OP_NOT),
+        @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_CHECKMULTISIG),
+        @intFromEnum(opcode.Opcode.OP_NOT),
     });
 
     const tx = @import("../transaction/transaction.zig").Transaction{
@@ -3936,8 +3955,8 @@ test "engine checkmultisig not ignores nonzero dummy under nullfail when nulldum
     };
 
     const unlocking_script = Script.init(&[_]u8{
-        @backingInt(opcode.Opcode.OP_1),
-        @backingInt(opcode.Opcode.OP_0),
+        @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_0),
     });
 
     var flags = ExecutionFlags.legacyReference();
@@ -3975,12 +3994,12 @@ test "engine checkmultisig not reports nullfail before false but after nulldummy
     const public_key = try private_key.publicKey();
 
     const locking_script = Script.init(&[_]u8{
-        @backingInt(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_1),
         33,
     } ++ public_key.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_1),
-        @backingInt(opcode.Opcode.OP_CHECKMULTISIG),
-        @backingInt(opcode.Opcode.OP_NOT),
+        @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_CHECKMULTISIG),
+        @intFromEnum(opcode.Opcode.OP_NOT),
     });
 
     const tx = @import("../transaction/transaction.zig").Transaction{
@@ -4011,7 +4030,7 @@ test "engine checkmultisig not reports nullfail before false but after nulldummy
 
     var unlocking_bytes: std.ArrayListUnmanaged(u8) = .empty;
     defer unlocking_bytes.deinit(allocator);
-    try unlocking_bytes.append(allocator, @backingInt(opcode.Opcode.OP_1));
+    try unlocking_bytes.append(allocator, @intFromEnum(opcode.Opcode.OP_1));
     const malformed_push = try encodePushDataElement(allocator, &nonempty_invalid_signature);
     defer allocator.free(malformed_push);
     try unlocking_bytes.appendSlice(allocator, malformed_push);
@@ -4049,15 +4068,15 @@ test "engine allows more than 20 multisig pubkeys after genesis" {
     var script_bytes: std.ArrayListUnmanaged(u8) = .empty;
     defer script_bytes.deinit(allocator);
 
-    try script_bytes.append(allocator, @backingInt(opcode.Opcode.OP_0));
-    try script_bytes.append(allocator, @backingInt(opcode.Opcode.OP_0));
+    try script_bytes.append(allocator, @intFromEnum(opcode.Opcode.OP_0));
+    try script_bytes.append(allocator, @intFromEnum(opcode.Opcode.OP_0));
     for (0..21) |index| {
         try script_bytes.append(allocator, 0x01);
         try script_bytes.append(allocator, @intCast(index + 1));
     }
     try script_bytes.append(allocator, 0x01);
     try script_bytes.append(allocator, 21);
-    try script_bytes.append(allocator, @backingInt(opcode.Opcode.OP_CHECKMULTISIG));
+    try script_bytes.append(allocator, @intFromEnum(opcode.Opcode.OP_CHECKMULTISIG));
 
     const script = Script.init(try script_bytes.toOwnedSlice(allocator));
     defer allocator.free(script.bytes);
@@ -4082,11 +4101,11 @@ test "engine can require push-only unlocking scripts" {
         .allocator = allocator,
         .flags = .{ .sig_push_only = true },
     }, Script.init(&[_]u8{
-        @backingInt(opcode.Opcode.OP_1),
-        @backingInt(opcode.Opcode.OP_DUP),
+        @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_DUP),
     }), Script.init(&[_]u8{
-        @backingInt(opcode.Opcode.OP_1),
-        @backingInt(opcode.Opcode.OP_EQUAL),
+        @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_EQUAL),
     })));
 }
 
@@ -4104,13 +4123,13 @@ test "engine can enforce minimal push encodings only on executed branches" {
         .allocator = allocator,
         .flags = .{ .minimal_data = true },
     }, Script.init(&[_]u8{
-        @backingInt(opcode.Opcode.OP_0),
-        @backingInt(opcode.Opcode.OP_IF),
-        @backingInt(opcode.Opcode.OP_PUSHDATA1),
+        @intFromEnum(opcode.Opcode.OP_0),
+        @intFromEnum(opcode.Opcode.OP_IF),
+        @intFromEnum(opcode.Opcode.OP_PUSHDATA1),
         0x01,
         0x01,
-        @backingInt(opcode.Opcode.OP_ENDIF),
-        @backingInt(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_ENDIF),
+        @intFromEnum(opcode.Opcode.OP_1),
     }));
     defer result.deinit(allocator);
 
@@ -4125,7 +4144,7 @@ test "engine enforces minimal numeric encoding at arithmetic opcode boundaries" 
         .flags = .{ .minimal_data = true },
     }, Script.init(&[_]u8{
         0x03,                            0xFF,                              0x00, 0x00,
-        @backingInt(opcode.Opcode.OP_2), @backingInt(opcode.Opcode.OP_MUL),
+        @intFromEnum(opcode.Opcode.OP_2), @intFromEnum(opcode.Opcode.OP_MUL),
     })));
 
     try std.testing.expectError(error.MinimalData, executeScript(.{
@@ -4133,7 +4152,7 @@ test "engine enforces minimal numeric encoding at arithmetic opcode boundaries" 
         .flags = .{ .minimal_data = true },
     }, Script.init(&[_]u8{
         0x02,                              0x00,                               0x00,
-        @backingInt(opcode.Opcode.OP_NOT), @backingInt(opcode.Opcode.OP_DROP), @backingInt(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_NOT), @intFromEnum(opcode.Opcode.OP_DROP), @intFromEnum(opcode.Opcode.OP_1),
     })));
 }
 
@@ -4144,13 +4163,13 @@ test "engine enforces minimal numeric encoding for stack index opcodes" {
         .allocator = allocator,
         .flags = .{ .minimal_data = true },
     }, Script.init(&[_]u8{
-        @backingInt(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_1),
         0x02,
         0x00,
         0x00,
-        @backingInt(opcode.Opcode.OP_PICK),
-        @backingInt(opcode.Opcode.OP_DROP),
-        @backingInt(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_PICK),
+        @intFromEnum(opcode.Opcode.OP_DROP),
+        @intFromEnum(opcode.Opcode.OP_1),
     })));
 
     try std.testing.expectError(error.MinimalData, executeScript(.{
@@ -4158,7 +4177,7 @@ test "engine enforces minimal numeric encoding for stack index opcodes" {
         .flags = .{ .minimal_data = true },
     }, Script.init(&[_]u8{
         0x02,                               0x00,                               0x00,
-        @backingInt(opcode.Opcode.OP_1ADD), @backingInt(opcode.Opcode.OP_DROP), @backingInt(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_1ADD), @intFromEnum(opcode.Opcode.OP_DROP), @intFromEnum(opcode.Opcode.OP_1),
     })));
 }
 
@@ -4168,24 +4187,24 @@ test "engine can require a clean final stack" {
     try std.testing.expect(try verifyScripts(.{
         .allocator = allocator,
     }, Script.init(&[_]u8{}), Script.init(&[_]u8{
-        @backingInt(opcode.Opcode.OP_1),
-        @backingInt(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_1),
     })));
 
     try std.testing.expectError(error.CleanStack, verifyScripts(.{
         .allocator = allocator,
         .flags = .{ .clean_stack = true },
     }, Script.init(&[_]u8{}), Script.init(&[_]u8{
-        @backingInt(opcode.Opcode.OP_1),
-        @backingInt(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_1),
     })));
 
     try std.testing.expectError(error.CleanStack, executeScript(.{
         .allocator = allocator,
         .flags = .{ .clean_stack = true },
     }, Script.init(&[_]u8{
-        @backingInt(opcode.Opcode.OP_1),
-        @backingInt(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_1),
     })));
 }
 
@@ -4196,10 +4215,10 @@ test "engine matches the go-sdk nop/codeseparator sanity row" {
         .allocator = allocator,
         .flags = .{ .strict_encoding = true },
     }, Script.init(&[_]u8{
-        @backingInt(opcode.Opcode.OP_NOP),
+        @intFromEnum(opcode.Opcode.OP_NOP),
     }), Script.init(&[_]u8{
-        @backingInt(opcode.Opcode.OP_CODESEPARATOR),
-        @backingInt(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_CODESEPARATOR),
+        @intFromEnum(opcode.Opcode.OP_1),
     })));
 }
 
@@ -4208,21 +4227,21 @@ test "engine surfaces malformed control flow and bounds errors" {
 
     try std.testing.expectError(error.UnbalancedConditionals, executeScript(.{
         .allocator = allocator,
-    }, Script.init(&[_]u8{@backingInt(opcode.Opcode.OP_ENDIF)})));
+    }, Script.init(&[_]u8{@intFromEnum(opcode.Opcode.OP_ENDIF)})));
 
     try std.testing.expectError(error.UnbalancedConditionals, executeScript(.{
         .allocator = allocator,
     }, Script.init(&[_]u8{
-        @backingInt(opcode.Opcode.OP_1),
-        @backingInt(opcode.Opcode.OP_IF),
-        @backingInt(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_IF),
+        @intFromEnum(opcode.Opcode.OP_1),
     })));
 
     try std.testing.expectError(error.InvalidSplitPosition, executeScript(.{
         .allocator = allocator,
     }, Script.init(&[_]u8{
         0x02,                            0xaa,                                0xbb,
-        @backingInt(opcode.Opcode.OP_3), @backingInt(opcode.Opcode.OP_SPLIT),
+        @intFromEnum(opcode.Opcode.OP_3), @intFromEnum(opcode.Opcode.OP_SPLIT),
     })));
 }
 
@@ -4233,7 +4252,7 @@ test "engine byte and splice ops preserve exact boundary semantics" {
     defer cat_script.deinit(allocator);
     try appendEncodedPushForTest(allocator, &cat_script, "ab");
     try appendEncodedPushForTest(allocator, &cat_script, "cd");
-    try cat_script.append(allocator, @backingInt(opcode.Opcode.OP_CAT));
+    try cat_script.append(allocator, @intFromEnum(opcode.Opcode.OP_CAT));
 
     var cat_state = try executeLockingScriptToStateForTest(allocator, cat_script.items);
     defer cat_state.deinit(allocator);
@@ -4242,8 +4261,8 @@ test "engine byte and splice ops preserve exact boundary semantics" {
     var split_at_zero_script: std.ArrayListUnmanaged(u8) = .empty;
     defer split_at_zero_script.deinit(allocator);
     try appendEncodedPushForTest(allocator, &split_at_zero_script, "abc");
-    try split_at_zero_script.append(allocator, @backingInt(opcode.Opcode.OP_0));
-    try split_at_zero_script.append(allocator, @backingInt(opcode.Opcode.OP_SPLIT));
+    try split_at_zero_script.append(allocator, @intFromEnum(opcode.Opcode.OP_0));
+    try split_at_zero_script.append(allocator, @intFromEnum(opcode.Opcode.OP_SPLIT));
 
     var split_at_zero_state = try executeLockingScriptToStateForTest(allocator, split_at_zero_script.items);
     defer split_at_zero_state.deinit(allocator);
@@ -4252,8 +4271,8 @@ test "engine byte and splice ops preserve exact boundary semantics" {
     var split_at_len_script: std.ArrayListUnmanaged(u8) = .empty;
     defer split_at_len_script.deinit(allocator);
     try appendEncodedPushForTest(allocator, &split_at_len_script, "abc");
-    try split_at_len_script.append(allocator, @backingInt(opcode.Opcode.OP_3));
-    try split_at_len_script.append(allocator, @backingInt(opcode.Opcode.OP_SPLIT));
+    try split_at_len_script.append(allocator, @intFromEnum(opcode.Opcode.OP_3));
+    try split_at_len_script.append(allocator, @intFromEnum(opcode.Opcode.OP_SPLIT));
 
     var split_at_len_state = try executeLockingScriptToStateForTest(allocator, split_at_len_script.items);
     defer split_at_len_state.deinit(allocator);
@@ -4280,7 +4299,7 @@ test "engine numeric ops keep division modulo and range semantics exact" {
         defer script_bytes.deinit(allocator);
         try appendScriptNumPushForTest(allocator, &script_bytes, case.left);
         try appendScriptNumPushForTest(allocator, &script_bytes, case.right);
-        try script_bytes.append(allocator, @backingInt(opcode.Opcode.OP_DIV));
+        try script_bytes.append(allocator, @intFromEnum(opcode.Opcode.OP_DIV));
 
         var state = try executeLockingScriptToStateForTest(allocator, script_bytes.items);
         defer state.deinit(allocator);
@@ -4306,7 +4325,7 @@ test "engine numeric ops keep division modulo and range semantics exact" {
         defer script_bytes.deinit(allocator);
         try appendScriptNumPushForTest(allocator, &script_bytes, case.left);
         try appendScriptNumPushForTest(allocator, &script_bytes, case.right);
-        try script_bytes.append(allocator, @backingInt(opcode.Opcode.OP_MOD));
+        try script_bytes.append(allocator, @intFromEnum(opcode.Opcode.OP_MOD));
 
         var state = try executeLockingScriptToStateForTest(allocator, script_bytes.items);
         defer state.deinit(allocator);
@@ -4319,7 +4338,7 @@ test "engine numeric ops keep division modulo and range semantics exact" {
     defer min_script.deinit(allocator);
     try appendScriptNumPushForTest(allocator, &min_script, -5);
     try appendScriptNumPushForTest(allocator, &min_script, 2);
-    try min_script.append(allocator, @backingInt(opcode.Opcode.OP_MIN));
+    try min_script.append(allocator, @intFromEnum(opcode.Opcode.OP_MIN));
     var min_state = try executeLockingScriptToStateForTest(allocator, min_script.items);
     defer min_state.deinit(allocator);
     const min_expected = try encodeScriptNumBytesForTest(allocator, -5);
@@ -4330,7 +4349,7 @@ test "engine numeric ops keep division modulo and range semantics exact" {
     defer max_script.deinit(allocator);
     try appendScriptNumPushForTest(allocator, &max_script, -5);
     try appendScriptNumPushForTest(allocator, &max_script, 2);
-    try max_script.append(allocator, @backingInt(opcode.Opcode.OP_MAX));
+    try max_script.append(allocator, @intFromEnum(opcode.Opcode.OP_MAX));
     var max_state = try executeLockingScriptToStateForTest(allocator, max_script.items);
     defer max_state.deinit(allocator);
     const max_expected = try encodeScriptNumBytesForTest(allocator, 2);
@@ -4342,7 +4361,7 @@ test "engine numeric ops keep division modulo and range semantics exact" {
     try appendScriptNumPushForTest(allocator, &within_inclusive_lower, 3);
     try appendScriptNumPushForTest(allocator, &within_inclusive_lower, 3);
     try appendScriptNumPushForTest(allocator, &within_inclusive_lower, 5);
-    try within_inclusive_lower.append(allocator, @backingInt(opcode.Opcode.OP_WITHIN));
+    try within_inclusive_lower.append(allocator, @intFromEnum(opcode.Opcode.OP_WITHIN));
     var within_inclusive_lower_state = try executeLockingScriptToStateForTest(allocator, within_inclusive_lower.items);
     defer within_inclusive_lower_state.deinit(allocator);
     try expectExactStackItems(within_inclusive_lower_state.stack.items, &.{&[_]u8{0x01}});
@@ -4352,7 +4371,7 @@ test "engine numeric ops keep division modulo and range semantics exact" {
     try appendScriptNumPushForTest(allocator, &within_exclusive_upper, 5);
     try appendScriptNumPushForTest(allocator, &within_exclusive_upper, 3);
     try appendScriptNumPushForTest(allocator, &within_exclusive_upper, 5);
-    try within_exclusive_upper.append(allocator, @backingInt(opcode.Opcode.OP_WITHIN));
+    try within_exclusive_upper.append(allocator, @intFromEnum(opcode.Opcode.OP_WITHIN));
     var within_exclusive_upper_state = try executeLockingScriptToStateForTest(allocator, within_exclusive_upper.items);
     defer within_exclusive_upper_state.deinit(allocator);
     try expectExactStackItems(within_exclusive_upper_state.stack.items, &.{""});
@@ -4364,8 +4383,8 @@ test "engine treats OP_RETURN as post-genesis early success at top level" {
     var result = try executeScript(.{
         .allocator = allocator,
     }, Script.init(&[_]u8{
-        @backingInt(opcode.Opcode.OP_1),
-        @backingInt(opcode.Opcode.OP_RETURN),
+        @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_RETURN),
         0xba,
     }));
     defer result.deinit(allocator);
@@ -4375,8 +4394,8 @@ test "engine treats OP_RETURN as post-genesis early success at top level" {
     var false_result = try executeScript(.{
         .allocator = allocator,
     }, Script.init(&[_]u8{
-        @backingInt(opcode.Opcode.OP_0),
-        @backingInt(opcode.Opcode.OP_RETURN),
+        @intFromEnum(opcode.Opcode.OP_0),
+        @intFromEnum(opcode.Opcode.OP_RETURN),
         0xba,
     }));
     defer false_result.deinit(allocator);
@@ -4387,8 +4406,8 @@ test "engine treats OP_RETURN as post-genesis early success at top level" {
         .allocator = allocator,
         .flags = .{ .utxo_after_genesis = false },
     }, Script.init(&[_]u8{
-        @backingInt(opcode.Opcode.OP_1),
-        @backingInt(opcode.Opcode.OP_RETURN),
+        @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_RETURN),
     })));
 }
 
@@ -4399,18 +4418,18 @@ test "engine matches go top-level op_return tail handling rows" {
         .allocator = allocator,
         .flags = ExecutionFlags.legacyReference(),
     }, Script.init(&[_]u8{
-        @backingInt(opcode.Opcode.OP_1),
-        @backingInt(opcode.Opcode.OP_RETURN),
-        @backingInt(opcode.Opcode.OP_IF),
+        @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_RETURN),
+        @intFromEnum(opcode.Opcode.OP_IF),
     })));
 
     var return_if_result = try executeScript(.{
         .allocator = allocator,
         .flags = ExecutionFlags.postGenesisBsv(),
     }, Script.init(&[_]u8{
-        @backingInt(opcode.Opcode.OP_1),
-        @backingInt(opcode.Opcode.OP_RETURN),
-        @backingInt(opcode.Opcode.OP_IF),
+        @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_RETURN),
+        @intFromEnum(opcode.Opcode.OP_IF),
     }));
     defer return_if_result.deinit(allocator);
     try std.testing.expect(return_if_result.success);
@@ -4419,8 +4438,8 @@ test "engine matches go top-level op_return tail handling rows" {
         .allocator = allocator,
         .flags = ExecutionFlags.legacyReference(),
     }, Script.init(&[_]u8{
-        @backingInt(opcode.Opcode.OP_1),
-        @backingInt(opcode.Opcode.OP_RETURN),
+        @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_RETURN),
         0xba,
     })));
 
@@ -4428,8 +4447,8 @@ test "engine matches go top-level op_return tail handling rows" {
         .allocator = allocator,
         .flags = ExecutionFlags.postGenesisBsv(),
     }, Script.init(&[_]u8{
-        @backingInt(opcode.Opcode.OP_1),
-        @backingInt(opcode.Opcode.OP_RETURN),
+        @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_RETURN),
         0xba,
     }));
     defer return_bad_opcode_result.deinit(allocator);
@@ -4443,12 +4462,12 @@ test "engine ignores pushes after a post-genesis early return inside a condition
         .allocator = allocator,
         .flags = ExecutionFlags.postGenesisBsv(),
     }, Script.init(&[_]u8{
-        @backingInt(opcode.Opcode.OP_1),
-        @backingInt(opcode.Opcode.OP_IF),
-        @backingInt(opcode.Opcode.OP_RETURN),
+        @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_IF),
+        @intFromEnum(opcode.Opcode.OP_RETURN),
         0x01, // direct push
         0x01, // one truthy byte
-        @backingInt(opcode.Opcode.OP_ENDIF),
+        @intFromEnum(opcode.Opcode.OP_ENDIF),
     }));
     defer result.deinit(allocator);
 
@@ -4464,18 +4483,18 @@ test "engine enforces op and stack limits" {
         .allocator = allocator,
         .flags = .{ .max_ops = 1 },
     }, Script.init(&[_]u8{
-        @backingInt(opcode.Opcode.OP_1),
-        @backingInt(opcode.Opcode.OP_DUP),
-        @backingInt(opcode.Opcode.OP_DUP),
+        @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_DUP),
+        @intFromEnum(opcode.Opcode.OP_DUP),
     })));
 
     try std.testing.expectError(error.StackSizeLimitExceeded, executeScript(.{
         .allocator = allocator,
         .flags = .{ .max_stack_items = 2 },
     }, Script.init(&[_]u8{
-        @backingInt(opcode.Opcode.OP_1),
-        @backingInt(opcode.Opcode.OP_1),
-        @backingInt(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_1),
     })));
 }
 
@@ -4486,9 +4505,9 @@ test "engine enforces script element and script number length limits" {
         .allocator = allocator,
         .flags = .{ .max_script_size = 2 },
     }, Script.init(&[_]u8{
-        @backingInt(opcode.Opcode.OP_1),
-        @backingInt(opcode.Opcode.OP_1),
-        @backingInt(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_1),
     })));
 
     try std.testing.expectError(error.ElementTooBig, executeScript(.{
@@ -4502,13 +4521,13 @@ test "engine enforces script element and script number length limits" {
         .allocator = allocator,
         .flags = .{ .max_script_element_size = 1 },
     }, Script.init(&[_]u8{
-        @backingInt(opcode.Opcode.OP_0),
-        @backingInt(opcode.Opcode.OP_IF),
+        @intFromEnum(opcode.Opcode.OP_0),
+        @intFromEnum(opcode.Opcode.OP_IF),
         0x02,
         0xaa,
         0xbb,
-        @backingInt(opcode.Opcode.OP_ENDIF),
-        @backingInt(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_ENDIF),
+        @intFromEnum(opcode.Opcode.OP_1),
     })));
 
     try std.testing.expectError(error.NumberTooBig, executeScript(.{
@@ -4516,7 +4535,7 @@ test "engine enforces script element and script number length limits" {
         .flags = .{ .max_script_number_length = 4 },
     }, Script.init(&[_]u8{
         0x05,                               0x00, 0x00, 0x00, 0x80, 0x00,
-        @backingInt(opcode.Opcode.OP_1ADD),
+        @intFromEnum(opcode.Opcode.OP_1ADD),
     })));
 
     var bin2num_result = try executeScript(.{
@@ -4524,7 +4543,7 @@ test "engine enforces script element and script number length limits" {
         .flags = .{ .max_script_number_length = 1 },
     }, Script.init(&[_]u8{
         0x02,                                  0x01,                            0x00,
-        @backingInt(opcode.Opcode.OP_BIN2NUM), @backingInt(opcode.Opcode.OP_1), @backingInt(opcode.Opcode.OP_EQUAL),
+        @intFromEnum(opcode.Opcode.OP_BIN2NUM), @intFromEnum(opcode.Opcode.OP_1), @intFromEnum(opcode.Opcode.OP_EQUAL),
     }));
     defer bin2num_result.deinit(allocator);
     try std.testing.expect(bin2num_result.success);
@@ -4539,7 +4558,7 @@ test "engine can disable re-enabled BSV opcodes through flags" {
     }, Script.init(&[_]u8{
         0x01,                              0xaa,
         0x01,                              0xbb,
-        @backingInt(opcode.Opcode.OP_CAT),
+        @intFromEnum(opcode.Opcode.OP_CAT),
     })));
 }
 
@@ -4620,7 +4639,7 @@ test "engine treats malformed pubkeys as false unless strict pubkey policy is en
     const private_key = try crypto.PrivateKey.fromBytes(key_bytes);
     const public_key = try private_key.publicKey();
     const locking_script_bytes = [_]u8{
-        @backingInt(opcode.Opcode.OP_CHECKSIG),
+        @intFromEnum(opcode.Opcode.OP_CHECKSIG),
     };
     const previous_locking_script = Script.init(&locking_script_bytes);
 
@@ -4694,7 +4713,7 @@ test "engine treats malformed DER signatures as false unless DER policy is enabl
     const private_key = try crypto.PrivateKey.fromBytes(key_bytes);
     const public_key = try private_key.publicKey();
     const locking_script_bytes = [_]u8{
-        @backingInt(opcode.Opcode.OP_CHECKSIG),
+        @intFromEnum(opcode.Opcode.OP_CHECKSIG),
     };
     const previous_locking_script = Script.init(&locking_script_bytes);
 
@@ -4768,7 +4787,7 @@ test "engine checksig accepts a multi-byte sighash encoding when dersig is disab
     const private_key = try crypto.PrivateKey.fromBytes(key_bytes);
     const public_key = try private_key.publicKey();
     const previous_locking_script = Script.init(&[_]u8{
-        @backingInt(opcode.Opcode.OP_CHECKSIG),
+        @intFromEnum(opcode.Opcode.OP_CHECKSIG),
     });
 
     var tx = @import("../transaction/transaction.zig").Transaction{
@@ -4859,7 +4878,7 @@ test "engine checksig accepts a valid hybrid pubkey when strict encoding is disa
     hybrid_pubkey[0] = if ((hybrid_pubkey[64] & 1) != 0) 0x07 else 0x06;
 
     const previous_locking_script = Script.init(&[_]u8{
-        @backingInt(opcode.Opcode.OP_CHECKSIG),
+        @intFromEnum(opcode.Opcode.OP_CHECKSIG),
     });
 
     var tx = @import("../transaction/transaction.zig").Transaction{
@@ -4943,8 +4962,8 @@ test "engine checksig not treats an invalid hybrid pubkey as false unless strict
     invalid_hybrid_pubkey[0] = if ((invalid_hybrid_pubkey[64] & 1) != 0) 0x06 else 0x07;
 
     const previous_locking_script = Script.init(&[_]u8{
-        @backingInt(opcode.Opcode.OP_CHECKSIG),
-        @backingInt(opcode.Opcode.OP_NOT),
+        @intFromEnum(opcode.Opcode.OP_CHECKSIG),
+        @intFromEnum(opcode.Opcode.OP_NOT),
     });
 
     var tx = @import("../transaction/transaction.zig").Transaction{
@@ -5034,8 +5053,8 @@ test "engine checksig not accepts a forkid signature when forkid mode is enabled
     const private_key = try crypto.PrivateKey.fromBytes(key_bytes);
     const public_key = try private_key.publicKey();
     const previous_locking_script = Script.init(&[_]u8{
-        @backingInt(opcode.Opcode.OP_CHECKSIG),
-        @backingInt(opcode.Opcode.OP_NOT),
+        @intFromEnum(opcode.Opcode.OP_CHECKSIG),
+        @intFromEnum(opcode.Opcode.OP_NOT),
     });
 
     const tx = @import("../transaction/transaction.zig").Transaction{
@@ -5100,9 +5119,9 @@ test "engine checksig not matches go malformed-signature dersig matrix" {
     const allocator = std.testing.allocator;
 
     const previous_locking_script = Script.init(&[_]u8{
-        @backingInt(opcode.Opcode.OP_0),
-        @backingInt(opcode.Opcode.OP_CHECKSIG),
-        @backingInt(opcode.Opcode.OP_NOT),
+        @intFromEnum(opcode.Opcode.OP_0),
+        @intFromEnum(opcode.Opcode.OP_CHECKSIG),
+        @intFromEnum(opcode.Opcode.OP_NOT),
     });
 
     const tx = @import("../transaction/transaction.zig").Transaction{
@@ -5241,8 +5260,8 @@ test "engine checksig not matches go malformed-signature dersig matrix" {
 test "engine checksig not matches go invalid sighash-type row in legacy mode" {
     const allocator = std.testing.allocator;
     const previous_locking_script = Script.init(&[_]u8{
-        @backingInt(opcode.Opcode.OP_CHECKSIG),
-        @backingInt(opcode.Opcode.OP_NOT),
+        @intFromEnum(opcode.Opcode.OP_CHECKSIG),
+        @intFromEnum(opcode.Opcode.OP_NOT),
     });
 
     const tx = @import("../transaction/transaction.zig").Transaction{
@@ -5516,12 +5535,12 @@ test "engine checkmultisig not enforces low-S policy" {
     const public_key = try private_key.publicKey();
 
     const locking_script_bytes = [_]u8{
-        @backingInt(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_1),
         33,
     } ++ public_key.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_1),
-        @backingInt(opcode.Opcode.OP_CHECKMULTISIG),
-        @backingInt(opcode.Opcode.OP_NOT),
+        @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_CHECKMULTISIG),
+        @intFromEnum(opcode.Opcode.OP_NOT),
     };
     const locking_script = Script.init(&locking_script_bytes);
 
@@ -5577,7 +5596,7 @@ test "engine checkmultisig not enforces low-S policy" {
 
     var unlocking_bytes: std.ArrayListUnmanaged(u8) = .empty;
     defer unlocking_bytes.deinit(allocator);
-    try unlocking_bytes.append(allocator, @backingInt(opcode.Opcode.OP_0));
+    try unlocking_bytes.append(allocator, @intFromEnum(opcode.Opcode.OP_0));
     const sig_push = try encodePushDataElement(allocator, checksig_bytes);
     defer allocator.free(sig_push);
     try unlocking_bytes.appendSlice(allocator, sig_push);
@@ -5624,7 +5643,7 @@ test "engine honors op_codeseparator in checksig subscript" {
     const p2pkh_script = @import("templates/p2pkh.zig").encode(pubkey_hash);
 
     var locking_script_bytes: [1 + p2pkh_script.len]u8 = undefined;
-    locking_script_bytes[0] = @backingInt(opcode.Opcode.OP_CODESEPARATOR);
+    locking_script_bytes[0] = @intFromEnum(opcode.Opcode.OP_CODESEPARATOR);
     @memcpy(locking_script_bytes[1..], &p2pkh_script);
     const locking_script = Script.init(&locking_script_bytes);
     const signing_subscript = Script.init(locking_script_bytes[1..]);
@@ -5679,23 +5698,23 @@ test "engine ignores codeseparator in an unexecuted legacy branch" {
     const public_key = try private_key.publicKey();
 
     const locking_script_bytes = [_]u8{
-        @backingInt(opcode.Opcode.OP_0),
-        @backingInt(opcode.Opcode.OP_IF),
-        @backingInt(opcode.Opcode.OP_CODESEPARATOR),
-        @backingInt(opcode.Opcode.OP_ENDIF),
+        @intFromEnum(opcode.Opcode.OP_0),
+        @intFromEnum(opcode.Opcode.OP_IF),
+        @intFromEnum(opcode.Opcode.OP_CODESEPARATOR),
+        @intFromEnum(opcode.Opcode.OP_ENDIF),
         33,
     } ++ public_key.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_CHECKSIG),
+        @intFromEnum(opcode.Opcode.OP_CHECKSIG),
     };
     const locking_script = Script.init(&locking_script_bytes);
 
     const signing_subscript_bytes = [_]u8{
-        @backingInt(opcode.Opcode.OP_0),
-        @backingInt(opcode.Opcode.OP_IF),
-        @backingInt(opcode.Opcode.OP_ENDIF),
+        @intFromEnum(opcode.Opcode.OP_0),
+        @intFromEnum(opcode.Opcode.OP_IF),
+        @intFromEnum(opcode.Opcode.OP_ENDIF),
         33,
     } ++ public_key.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_CHECKSIG),
+        @intFromEnum(opcode.Opcode.OP_CHECKSIG),
     };
     const signing_subscript = Script.init(&signing_subscript_bytes);
 
@@ -5765,41 +5784,41 @@ test "engine honors chained legacy codeseparator signing boundaries" {
     const locking_script_bytes = [_]u8{
         33,
     } ++ public_key_a.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_CHECKSIGVERIFY),
-        @backingInt(opcode.Opcode.OP_CODESEPARATOR),
+        @intFromEnum(opcode.Opcode.OP_CHECKSIGVERIFY),
+        @intFromEnum(opcode.Opcode.OP_CODESEPARATOR),
         33,
     } ++ public_key_b.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_CHECKSIGVERIFY),
-        @backingInt(opcode.Opcode.OP_CODESEPARATOR),
+        @intFromEnum(opcode.Opcode.OP_CHECKSIGVERIFY),
+        @intFromEnum(opcode.Opcode.OP_CODESEPARATOR),
         33,
     } ++ public_key_c.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_CHECKSIG),
+        @intFromEnum(opcode.Opcode.OP_CHECKSIG),
     };
     const locking_script = Script.init(&locking_script_bytes);
 
     const subscript_a_bytes = [_]u8{
         33,
     } ++ public_key_a.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_CHECKSIGVERIFY),
+        @intFromEnum(opcode.Opcode.OP_CHECKSIGVERIFY),
         33,
     } ++ public_key_b.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_CHECKSIGVERIFY),
+        @intFromEnum(opcode.Opcode.OP_CHECKSIGVERIFY),
         33,
     } ++ public_key_c.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_CHECKSIG),
+        @intFromEnum(opcode.Opcode.OP_CHECKSIG),
     };
     const subscript_b_bytes = [_]u8{
         33,
     } ++ public_key_b.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_CHECKSIGVERIFY),
+        @intFromEnum(opcode.Opcode.OP_CHECKSIGVERIFY),
         33,
     } ++ public_key_c.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_CHECKSIG),
+        @intFromEnum(opcode.Opcode.OP_CHECKSIG),
     };
     const subscript_c_bytes = [_]u8{
         33,
     } ++ public_key_c.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_CHECKSIG),
+        @intFromEnum(opcode.Opcode.OP_CHECKSIG),
     };
     const subscript_a = Script.init(&subscript_a_bytes);
     const subscript_b = Script.init(&subscript_b_bytes);
@@ -5922,36 +5941,36 @@ test "engine codeseparator wrong final signature yields a clean false result" {
     const locking_script_bytes = [_]u8{
         33,
     } ++ public_key_a.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_CHECKSIGVERIFY),
-        @backingInt(opcode.Opcode.OP_CODESEPARATOR),
+        @intFromEnum(opcode.Opcode.OP_CHECKSIGVERIFY),
+        @intFromEnum(opcode.Opcode.OP_CODESEPARATOR),
         33,
     } ++ public_key_b.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_CHECKSIGVERIFY),
-        @backingInt(opcode.Opcode.OP_CODESEPARATOR),
+        @intFromEnum(opcode.Opcode.OP_CHECKSIGVERIFY),
+        @intFromEnum(opcode.Opcode.OP_CODESEPARATOR),
         33,
     } ++ public_key_c.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_CHECKSIG),
+        @intFromEnum(opcode.Opcode.OP_CHECKSIG),
     };
     const locking_script = Script.init(&locking_script_bytes);
 
     const subscript_a_bytes = [_]u8{
         33,
     } ++ public_key_a.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_CHECKSIGVERIFY),
+        @intFromEnum(opcode.Opcode.OP_CHECKSIGVERIFY),
         33,
     } ++ public_key_b.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_CHECKSIGVERIFY),
+        @intFromEnum(opcode.Opcode.OP_CHECKSIGVERIFY),
         33,
     } ++ public_key_c.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_CHECKSIG),
+        @intFromEnum(opcode.Opcode.OP_CHECKSIG),
     };
     const subscript_b_bytes = [_]u8{
         33,
     } ++ public_key_b.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_CHECKSIGVERIFY),
+        @intFromEnum(opcode.Opcode.OP_CHECKSIGVERIFY),
         33,
     } ++ public_key_c.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_CHECKSIG),
+        @intFromEnum(opcode.Opcode.OP_CHECKSIG),
     };
     const subscript_a = Script.init(&subscript_a_bytes);
     const subscript_b = Script.init(&subscript_b_bytes);
@@ -6049,33 +6068,33 @@ test "engine codeseparator wrong middle signature fails at checksigverify" {
     const locking_script_bytes = [_]u8{
         33,
     } ++ public_key_a.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_CHECKSIGVERIFY),
-        @backingInt(opcode.Opcode.OP_CODESEPARATOR),
+        @intFromEnum(opcode.Opcode.OP_CHECKSIGVERIFY),
+        @intFromEnum(opcode.Opcode.OP_CODESEPARATOR),
         33,
     } ++ public_key_b.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_CHECKSIGVERIFY),
-        @backingInt(opcode.Opcode.OP_CODESEPARATOR),
+        @intFromEnum(opcode.Opcode.OP_CHECKSIGVERIFY),
+        @intFromEnum(opcode.Opcode.OP_CODESEPARATOR),
         33,
     } ++ public_key_c.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_CHECKSIG),
+        @intFromEnum(opcode.Opcode.OP_CHECKSIG),
     };
     const locking_script = Script.init(&locking_script_bytes);
 
     const subscript_a_bytes = [_]u8{
         33,
     } ++ public_key_a.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_CHECKSIGVERIFY),
+        @intFromEnum(opcode.Opcode.OP_CHECKSIGVERIFY),
         33,
     } ++ public_key_b.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_CHECKSIGVERIFY),
+        @intFromEnum(opcode.Opcode.OP_CHECKSIGVERIFY),
         33,
     } ++ public_key_c.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_CHECKSIG),
+        @intFromEnum(opcode.Opcode.OP_CHECKSIG),
     };
     const subscript_c_bytes = [_]u8{
         33,
     } ++ public_key_c.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_CHECKSIG),
+        @intFromEnum(opcode.Opcode.OP_CHECKSIG),
     };
     const subscript_a = Script.init(&subscript_a_bytes);
     const subscript_c = Script.init(&subscript_c_bytes);
@@ -6167,46 +6186,46 @@ test "engine codeseparator can ignore a leading verified prelude in legacy mode"
     const public_key_c = try private_key_c.publicKey();
 
     const locking_script_bytes = [_]u8{
-        @backingInt(opcode.Opcode.OP_1),
-        @backingInt(opcode.Opcode.OP_VERIFY),
-        @backingInt(opcode.Opcode.OP_CODESEPARATOR),
+        @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_VERIFY),
+        @intFromEnum(opcode.Opcode.OP_CODESEPARATOR),
         33,
     } ++ public_key_a.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_CHECKSIGVERIFY),
-        @backingInt(opcode.Opcode.OP_CODESEPARATOR),
+        @intFromEnum(opcode.Opcode.OP_CHECKSIGVERIFY),
+        @intFromEnum(opcode.Opcode.OP_CODESEPARATOR),
         33,
     } ++ public_key_b.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_CHECKSIGVERIFY),
-        @backingInt(opcode.Opcode.OP_CODESEPARATOR),
+        @intFromEnum(opcode.Opcode.OP_CHECKSIGVERIFY),
+        @intFromEnum(opcode.Opcode.OP_CODESEPARATOR),
         33,
     } ++ public_key_c.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_CHECKSIG),
+        @intFromEnum(opcode.Opcode.OP_CHECKSIG),
     };
     const locking_script = Script.init(&locking_script_bytes);
 
     const subscript_a_bytes = [_]u8{
         33,
     } ++ public_key_a.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_CHECKSIGVERIFY),
+        @intFromEnum(opcode.Opcode.OP_CHECKSIGVERIFY),
         33,
     } ++ public_key_b.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_CHECKSIGVERIFY),
+        @intFromEnum(opcode.Opcode.OP_CHECKSIGVERIFY),
         33,
     } ++ public_key_c.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_CHECKSIG),
+        @intFromEnum(opcode.Opcode.OP_CHECKSIG),
     };
     const subscript_b_bytes = [_]u8{
         33,
     } ++ public_key_b.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_CHECKSIGVERIFY),
+        @intFromEnum(opcode.Opcode.OP_CHECKSIGVERIFY),
         33,
     } ++ public_key_c.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_CHECKSIG),
+        @intFromEnum(opcode.Opcode.OP_CHECKSIG),
     };
     const subscript_c_bytes = [_]u8{
         33,
     } ++ public_key_c.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_CHECKSIG),
+        @intFromEnum(opcode.Opcode.OP_CHECKSIG),
     };
     const subscript_a = Script.init(&subscript_a_bytes);
     const subscript_b = Script.init(&subscript_b_bytes);
@@ -6301,46 +6320,46 @@ test "engine codeseparator can isolate middle prelude to the final signature in 
     const locking_script_bytes = [_]u8{
         33,
     } ++ public_key_a.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_CHECKSIGVERIFY),
-        @backingInt(opcode.Opcode.OP_CODESEPARATOR),
-        @backingInt(opcode.Opcode.OP_1),
-        @backingInt(opcode.Opcode.OP_VERIFY),
-        @backingInt(opcode.Opcode.OP_CODESEPARATOR),
+        @intFromEnum(opcode.Opcode.OP_CHECKSIGVERIFY),
+        @intFromEnum(opcode.Opcode.OP_CODESEPARATOR),
+        @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_VERIFY),
+        @intFromEnum(opcode.Opcode.OP_CODESEPARATOR),
         33,
     } ++ public_key_b.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_CHECKSIGVERIFY),
-        @backingInt(opcode.Opcode.OP_CODESEPARATOR),
+        @intFromEnum(opcode.Opcode.OP_CHECKSIGVERIFY),
+        @intFromEnum(opcode.Opcode.OP_CODESEPARATOR),
         33,
     } ++ public_key_c.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_CHECKSIG),
+        @intFromEnum(opcode.Opcode.OP_CHECKSIG),
     };
     const locking_script = Script.init(&locking_script_bytes);
 
     const subscript_a_bytes = [_]u8{
         33,
     } ++ public_key_a.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_CHECKSIGVERIFY),
-        @backingInt(opcode.Opcode.OP_1),
-        @backingInt(opcode.Opcode.OP_VERIFY),
+        @intFromEnum(opcode.Opcode.OP_CHECKSIGVERIFY),
+        @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_VERIFY),
         33,
     } ++ public_key_b.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_CHECKSIGVERIFY),
+        @intFromEnum(opcode.Opcode.OP_CHECKSIGVERIFY),
         33,
     } ++ public_key_c.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_CHECKSIG),
+        @intFromEnum(opcode.Opcode.OP_CHECKSIG),
     };
     const subscript_b_bytes = [_]u8{
         33,
     } ++ public_key_b.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_CHECKSIGVERIFY),
+        @intFromEnum(opcode.Opcode.OP_CHECKSIGVERIFY),
         33,
     } ++ public_key_c.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_CHECKSIG),
+        @intFromEnum(opcode.Opcode.OP_CHECKSIG),
     };
     const subscript_c_bytes = [_]u8{
         33,
     } ++ public_key_c.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_CHECKSIG),
+        @intFromEnum(opcode.Opcode.OP_CHECKSIG),
     };
     const subscript_a = Script.init(&subscript_a_bytes);
     const subscript_b = Script.init(&subscript_b_bytes);
@@ -6435,30 +6454,30 @@ test "engine codeseparator wrong first signature fails at the first checksigveri
     const locking_script_bytes = [_]u8{
         33,
     } ++ public_key_a.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_CHECKSIGVERIFY),
-        @backingInt(opcode.Opcode.OP_CODESEPARATOR),
+        @intFromEnum(opcode.Opcode.OP_CHECKSIGVERIFY),
+        @intFromEnum(opcode.Opcode.OP_CODESEPARATOR),
         33,
     } ++ public_key_b.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_CHECKSIGVERIFY),
-        @backingInt(opcode.Opcode.OP_CODESEPARATOR),
+        @intFromEnum(opcode.Opcode.OP_CHECKSIGVERIFY),
+        @intFromEnum(opcode.Opcode.OP_CODESEPARATOR),
         33,
     } ++ public_key_c.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_CHECKSIG),
+        @intFromEnum(opcode.Opcode.OP_CHECKSIG),
     };
     const locking_script = Script.init(&locking_script_bytes);
 
     const subscript_b_bytes = [_]u8{
         33,
     } ++ public_key_b.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_CHECKSIGVERIFY),
+        @intFromEnum(opcode.Opcode.OP_CHECKSIGVERIFY),
         33,
     } ++ public_key_c.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_CHECKSIG),
+        @intFromEnum(opcode.Opcode.OP_CHECKSIG),
     };
     const subscript_c_bytes = [_]u8{
         33,
     } ++ public_key_c.toCompressedSec1() ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_CHECKSIG),
+        @intFromEnum(opcode.Opcode.OP_CHECKSIG),
     };
     const subscript_b = Script.init(&subscript_b_bytes);
     const subscript_c = Script.init(&subscript_c_bytes);
@@ -6536,55 +6555,55 @@ test "engine codeseparator wrong first signature fails at the first checksigveri
 test "legacy scriptCode strips remaining op_codeseparators after the active boundary" {
     const allocator = std.testing.allocator;
     const script = Script.init(&[_]u8{
-        @backingInt(opcode.Opcode.OP_1),
-        @backingInt(opcode.Opcode.OP_CODESEPARATOR),
-        @backingInt(opcode.Opcode.OP_2),
-        @backingInt(opcode.Opcode.OP_CODESEPARATOR),
-        @backingInt(opcode.Opcode.OP_3),
-        @backingInt(opcode.Opcode.OP_CHECKSIG),
+        @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_CODESEPARATOR),
+        @intFromEnum(opcode.Opcode.OP_2),
+        @intFromEnum(opcode.Opcode.OP_CODESEPARATOR),
+        @intFromEnum(opcode.Opcode.OP_3),
+        @intFromEnum(opcode.Opcode.OP_CHECKSIG),
     });
 
     const script_code = try buildScriptCode(allocator, script, 2, &.{}, true);
     defer allocator.free(script_code.bytes);
 
     try std.testing.expectEqualSlices(u8, &[_]u8{
-        @backingInt(opcode.Opcode.OP_2),
-        @backingInt(opcode.Opcode.OP_3),
-        @backingInt(opcode.Opcode.OP_CHECKSIG),
+        @intFromEnum(opcode.Opcode.OP_2),
+        @intFromEnum(opcode.Opcode.OP_3),
+        @intFromEnum(opcode.Opcode.OP_CHECKSIG),
     }, script_code.bytes);
 }
 
 test "forkid scriptCode preserves later op_codeseparators after the active boundary" {
     const allocator = std.testing.allocator;
     const script = Script.init(&[_]u8{
-        @backingInt(opcode.Opcode.OP_1),
-        @backingInt(opcode.Opcode.OP_CODESEPARATOR),
-        @backingInt(opcode.Opcode.OP_2),
-        @backingInt(opcode.Opcode.OP_CODESEPARATOR),
-        @backingInt(opcode.Opcode.OP_3),
-        @backingInt(opcode.Opcode.OP_CHECKSIG),
+        @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_CODESEPARATOR),
+        @intFromEnum(opcode.Opcode.OP_2),
+        @intFromEnum(opcode.Opcode.OP_CODESEPARATOR),
+        @intFromEnum(opcode.Opcode.OP_3),
+        @intFromEnum(opcode.Opcode.OP_CHECKSIG),
     });
 
     const script_code = try buildScriptCode(allocator, script, 2, &.{}, false);
     defer allocator.free(script_code.bytes);
 
     try std.testing.expectEqualSlices(u8, &[_]u8{
-        @backingInt(opcode.Opcode.OP_2),
-        @backingInt(opcode.Opcode.OP_CODESEPARATOR),
-        @backingInt(opcode.Opcode.OP_3),
-        @backingInt(opcode.Opcode.OP_CHECKSIG),
+        @intFromEnum(opcode.Opcode.OP_2),
+        @intFromEnum(opcode.Opcode.OP_CODESEPARATOR),
+        @intFromEnum(opcode.Opcode.OP_3),
+        @intFromEnum(opcode.Opcode.OP_CHECKSIG),
     }, script_code.bytes);
 }
 
 test "engine multisig uses per-signature scriptCode normalization" {
     const allocator = std.testing.allocator;
     const script = Script.init(&[_]u8{
-        @backingInt(opcode.Opcode.OP_1),
-        @backingInt(opcode.Opcode.OP_CODESEPARATOR),
-        @backingInt(opcode.Opcode.OP_2),
-        @backingInt(opcode.Opcode.OP_CODESEPARATOR),
-        @backingInt(opcode.Opcode.OP_3),
-        @backingInt(opcode.Opcode.OP_CHECKMULTISIG),
+        @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_CODESEPARATOR),
+        @intFromEnum(opcode.Opcode.OP_2),
+        @intFromEnum(opcode.Opcode.OP_CODESEPARATOR),
+        @intFromEnum(opcode.Opcode.OP_3),
+        @intFromEnum(opcode.Opcode.OP_CHECKMULTISIG),
     });
     const legacy_sig = [_]u8{ 0x30, 0x06, 0x02, 0x01, 0x01, 0x02, 0x01, 0x01, @intCast(sighash.SigHashType.all) };
     const forkid_sig = [_]u8{ 0x30, 0x06, 0x02, 0x01, 0x01, 0x02, 0x01, 0x01, @intCast(sighash.SigHashType.all | sighash.SigHashType.forkid) };
@@ -6614,9 +6633,9 @@ test "engine multisig uses per-signature scriptCode normalization" {
         &forkid_script_code_bytes,
     );
     try std.testing.expectEqualSlices(u8, &[_]u8{
-        @backingInt(opcode.Opcode.OP_2),
-        @backingInt(opcode.Opcode.OP_3),
-        @backingInt(opcode.Opcode.OP_CHECKMULTISIG),
+        @intFromEnum(opcode.Opcode.OP_2),
+        @intFromEnum(opcode.Opcode.OP_3),
+        @intFromEnum(opcode.Opcode.OP_CHECKMULTISIG),
     }, legacy_code.bytes);
 
     const forkid_code = try multisigScriptCodeForSignature(
@@ -6631,10 +6650,10 @@ test "engine multisig uses per-signature scriptCode normalization" {
         &forkid_script_code_bytes,
     );
     try std.testing.expectEqualSlices(u8, &[_]u8{
-        @backingInt(opcode.Opcode.OP_2),
-        @backingInt(opcode.Opcode.OP_CODESEPARATOR),
-        @backingInt(opcode.Opcode.OP_3),
-        @backingInt(opcode.Opcode.OP_CHECKMULTISIG),
+        @intFromEnum(opcode.Opcode.OP_2),
+        @intFromEnum(opcode.Opcode.OP_CODESEPARATOR),
+        @intFromEnum(opcode.Opcode.OP_3),
+        @intFromEnum(opcode.Opcode.OP_CHECKMULTISIG),
     }, forkid_code.bytes);
 }
 
@@ -6652,7 +6671,7 @@ test "engine verifies checkmultisig through an active codeseparator in legacy an
     const public_key_b = try private_key_b.publicKey();
 
     const multisig_tail = buildTwoOfTwoLockingScript(public_key_a, public_key_b);
-    const locking_script_bytes = [_]u8{@backingInt(opcode.Opcode.OP_CODESEPARATOR)} ++ multisig_tail;
+    const locking_script_bytes = [_]u8{@intFromEnum(opcode.Opcode.OP_CODESEPARATOR)} ++ multisig_tail;
     const locking_script = Script.init(&locking_script_bytes);
     const subscript = Script.init(locking_script_bytes[1..]);
 
@@ -6753,7 +6772,7 @@ test "engine treats equivalent pushdata forms equally at 75-byte and 255-byte bo
     var script_75 = try allocator.alloc(u8, 1 + 1 + data_75.len + 1 + data_75.len + 1);
     defer allocator.free(script_75);
     var cursor_75: usize = 0;
-    script_75[cursor_75] = @backingInt(opcode.Opcode.OP_PUSHDATA1);
+    script_75[cursor_75] = @intFromEnum(opcode.Opcode.OP_PUSHDATA1);
     cursor_75 += 1;
     script_75[cursor_75] = data_75.len;
     cursor_75 += 1;
@@ -6763,7 +6782,7 @@ test "engine treats equivalent pushdata forms equally at 75-byte and 255-byte bo
     cursor_75 += 1;
     @memcpy(script_75[cursor_75 .. cursor_75 + data_75.len], &data_75);
     cursor_75 += data_75.len;
-    script_75[cursor_75] = @backingInt(opcode.Opcode.OP_EQUAL);
+    script_75[cursor_75] = @intFromEnum(opcode.Opcode.OP_EQUAL);
 
     var result_75 = try executeScript(.{
         .allocator = allocator,
@@ -6775,19 +6794,19 @@ test "engine treats equivalent pushdata forms equally at 75-byte and 255-byte bo
     var script_255 = try allocator.alloc(u8, 3 + data_255.len + 2 + data_255.len + 1);
     defer allocator.free(script_255);
     var cursor_255: usize = 0;
-    script_255[cursor_255] = @backingInt(opcode.Opcode.OP_PUSHDATA2);
+    script_255[cursor_255] = @intFromEnum(opcode.Opcode.OP_PUSHDATA2);
     cursor_255 += 1;
     std.mem.writeInt(u16, script_255[cursor_255..][0..2], @intCast(data_255.len), .little);
     cursor_255 += 2;
     @memcpy(script_255[cursor_255 .. cursor_255 + data_255.len], &data_255);
     cursor_255 += data_255.len;
-    script_255[cursor_255] = @backingInt(opcode.Opcode.OP_PUSHDATA1);
+    script_255[cursor_255] = @intFromEnum(opcode.Opcode.OP_PUSHDATA1);
     cursor_255 += 1;
     script_255[cursor_255] = @intCast(data_255.len);
     cursor_255 += 1;
     @memcpy(script_255[cursor_255 .. cursor_255 + data_255.len], &data_255);
     cursor_255 += data_255.len;
-    script_255[cursor_255] = @backingInt(opcode.Opcode.OP_EQUAL);
+    script_255[cursor_255] = @intFromEnum(opcode.Opcode.OP_EQUAL);
 
     var result_255 = try executeScript(.{
         .allocator = allocator,
@@ -6826,9 +6845,9 @@ test "engine enforces active checklocktimeverify semantics in legacy reference m
     flags.verify_check_locktime = true;
 
     const success_script = Script.init(&[_]u8{
-        @backingInt(opcode.Opcode.OP_5),
-        @backingInt(opcode.Opcode.OP_CHECKLOCKTIMEVERIFY),
-        @backingInt(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_5),
+        @intFromEnum(opcode.Opcode.OP_CHECKLOCKTIMEVERIFY),
+        @intFromEnum(opcode.Opcode.OP_1),
     });
     var success = try executeScript(.{
         .allocator = allocator,
@@ -6840,9 +6859,9 @@ test "engine enforces active checklocktimeverify semantics in legacy reference m
     try std.testing.expect(success.success);
 
     const failure_script = Script.init(&[_]u8{
-        @backingInt(opcode.Opcode.OP_6),
-        @backingInt(opcode.Opcode.OP_CHECKLOCKTIMEVERIFY),
-        @backingInt(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_6),
+        @intFromEnum(opcode.Opcode.OP_CHECKLOCKTIMEVERIFY),
+        @intFromEnum(opcode.Opcode.OP_1),
     });
     try std.testing.expectError(error.UnsatisfiedLockTime, executeScript(.{
         .allocator = allocator,
@@ -6882,9 +6901,9 @@ test "engine enforces active checksequenceverify semantics in legacy reference m
     flags.verify_check_sequence = true;
 
     const success_script = Script.init(&[_]u8{
-        @backingInt(opcode.Opcode.OP_5),
-        @backingInt(opcode.Opcode.OP_CHECKSEQUENCEVERIFY),
-        @backingInt(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_5),
+        @intFromEnum(opcode.Opcode.OP_CHECKSEQUENCEVERIFY),
+        @intFromEnum(opcode.Opcode.OP_1),
     });
     var success = try executeScript(.{
         .allocator = allocator,
@@ -6896,9 +6915,9 @@ test "engine enforces active checksequenceverify semantics in legacy reference m
     try std.testing.expect(success.success);
 
     const failure_script = Script.init(&[_]u8{
-        @backingInt(opcode.Opcode.OP_11),
-        @backingInt(opcode.Opcode.OP_CHECKSEQUENCEVERIFY),
-        @backingInt(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_11),
+        @intFromEnum(opcode.Opcode.OP_CHECKSEQUENCEVERIFY),
+        @intFromEnum(opcode.Opcode.OP_1),
     });
     try std.testing.expectError(error.UnsatisfiedLockTime, executeScript(.{
         .allocator = allocator,
@@ -6938,9 +6957,9 @@ test "engine rejects negative checklocktimeverify operands" {
     flags.verify_check_locktime = true;
 
     const script = Script.init(&[_]u8{
-        @backingInt(opcode.Opcode.OP_1NEGATE),
-        @backingInt(opcode.Opcode.OP_CHECKLOCKTIMEVERIFY),
-        @backingInt(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_1NEGATE),
+        @intFromEnum(opcode.Opcode.OP_CHECKLOCKTIMEVERIFY),
+        @intFromEnum(opcode.Opcode.OP_1),
     });
 
     try std.testing.expectError(error.NegativeLockTime, executeScript(.{
@@ -6960,8 +6979,8 @@ test "engine enforces locktime type matching and finalized-input checks for chec
     defer allocator.free(mismatch_script_bytes);
     mismatch_script_bytes[0] = @intCast(timestamp_operand.len);
     @memcpy(mismatch_script_bytes[1 .. 1 + timestamp_operand.len], timestamp_operand);
-    mismatch_script_bytes[1 + timestamp_operand.len] = @backingInt(opcode.Opcode.OP_CHECKLOCKTIMEVERIFY);
-    mismatch_script_bytes[2 + timestamp_operand.len] = @backingInt(opcode.Opcode.OP_1);
+    mismatch_script_bytes[1 + timestamp_operand.len] = @intFromEnum(opcode.Opcode.OP_CHECKLOCKTIMEVERIFY);
+    mismatch_script_bytes[2 + timestamp_operand.len] = @intFromEnum(opcode.Opcode.OP_1);
     const mismatch_script = Script.init(mismatch_script_bytes);
 
     var inputs = [_]Input{
@@ -7005,9 +7024,9 @@ test "engine enforces locktime type matching and finalized-input checks for chec
         .lock_time = 0,
     };
     const finalized_script = Script.init(&[_]u8{
-        @backingInt(opcode.Opcode.OP_0),
-        @backingInt(opcode.Opcode.OP_CHECKLOCKTIMEVERIFY),
-        @backingInt(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_0),
+        @intFromEnum(opcode.Opcode.OP_CHECKLOCKTIMEVERIFY),
+        @intFromEnum(opcode.Opcode.OP_1),
     });
 
     try std.testing.expectError(error.UnsatisfiedLockTime, executeScript(.{
@@ -7030,8 +7049,8 @@ test "engine honors disabled-bit and version or type edge cases for checksequenc
     defer allocator.free(disabled_script_bytes);
     disabled_script_bytes[0] = @intCast(disabled_operand.len);
     @memcpy(disabled_script_bytes[1 .. 1 + disabled_operand.len], disabled_operand);
-    disabled_script_bytes[1 + disabled_operand.len] = @backingInt(opcode.Opcode.OP_CHECKSEQUENCEVERIFY);
-    disabled_script_bytes[2 + disabled_operand.len] = @backingInt(opcode.Opcode.OP_1);
+    disabled_script_bytes[1 + disabled_operand.len] = @intFromEnum(opcode.Opcode.OP_CHECKSEQUENCEVERIFY);
+    disabled_script_bytes[2 + disabled_operand.len] = @intFromEnum(opcode.Opcode.OP_1);
     const disabled_script = Script.init(disabled_script_bytes);
 
     var inputs = [_]Input{
@@ -7073,9 +7092,9 @@ test "engine honors disabled-bit and version or type edge cases for checksequenc
         .lock_time = 0,
     };
     const small_script = Script.init(&[_]u8{
-        @backingInt(opcode.Opcode.OP_5),
-        @backingInt(opcode.Opcode.OP_CHECKSEQUENCEVERIFY),
-        @backingInt(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_5),
+        @intFromEnum(opcode.Opcode.OP_CHECKSEQUENCEVERIFY),
+        @intFromEnum(opcode.Opcode.OP_1),
     });
 
     try std.testing.expectError(error.UnsatisfiedLockTime, executeScript(.{
@@ -7106,8 +7125,8 @@ test "engine honors disabled-bit and version or type edge cases for checksequenc
     defer allocator.free(mismatch_script_bytes);
     mismatch_script_bytes[0] = @intCast(time_operand.len);
     @memcpy(mismatch_script_bytes[1 .. 1 + time_operand.len], time_operand);
-    mismatch_script_bytes[1 + time_operand.len] = @backingInt(opcode.Opcode.OP_CHECKSEQUENCEVERIFY);
-    mismatch_script_bytes[2 + time_operand.len] = @backingInt(opcode.Opcode.OP_1);
+    mismatch_script_bytes[1 + time_operand.len] = @intFromEnum(opcode.Opcode.OP_CHECKSEQUENCEVERIFY);
+    mismatch_script_bytes[2 + time_operand.len] = @intFromEnum(opcode.Opcode.OP_1);
     const mismatch_script = Script.init(mismatch_script_bytes);
     const mismatch_tx = Transaction{
         .version = 2,
@@ -7154,9 +7173,9 @@ test "engine rejects negative checksequenceverify operands" {
     flags.verify_check_sequence = true;
 
     const script = Script.init(&[_]u8{
-        @backingInt(opcode.Opcode.OP_1NEGATE),
-        @backingInt(opcode.Opcode.OP_CHECKSEQUENCEVERIFY),
-        @backingInt(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_1NEGATE),
+        @intFromEnum(opcode.Opcode.OP_CHECKSEQUENCEVERIFY),
+        @intFromEnum(opcode.Opcode.OP_1),
     });
 
     try std.testing.expectError(error.NegativeLockTime, executeScript(.{
@@ -7201,8 +7220,8 @@ test "engine applies minimal-data rules to active checklocktimeverify operands" 
         0x02,
         0x01,
         0x00,
-        @backingInt(opcode.Opcode.OP_CHECKLOCKTIMEVERIFY),
-        @backingInt(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_CHECKLOCKTIMEVERIFY),
+        @intFromEnum(opcode.Opcode.OP_1),
     });
 
     try std.testing.expectError(error.MinimalData, executeScript(.{
@@ -7247,7 +7266,7 @@ test "chronicle op_ver pushes the transaction version as 4-byte little endian" {
         .tx = &tx,
         .input_index = 0,
         .flags = ExecutionFlags.postChronicleBsv(),
-    }, Script.init(&[_]u8{@backingInt(opcode.Opcode.OP_VER)}));
+    }, Script.init(&[_]u8{@intFromEnum(opcode.Opcode.OP_VER)}));
     defer result.deinit(allocator);
     try std.testing.expectEqualSlices(u8, &version_le, result.state.stack.items[0]);
 
@@ -7257,14 +7276,14 @@ test "chronicle op_ver pushes the transaction version as 4-byte little endian" {
         .tx = &tx,
         .input_index = 0,
         .flags = ExecutionFlags.postGenesisBsv(),
-    }, Script.init(&[_]u8{@backingInt(opcode.Opcode.OP_VER)})));
+    }, Script.init(&[_]u8{@intFromEnum(opcode.Opcode.OP_VER)})));
 
     // No transaction attached: cannot resolve the version.
     try std.testing.expectError(error.MissingTransactionContext, executeScript(.{
         .allocator = allocator,
         .input_index = 0,
         .flags = ExecutionFlags.postChronicleBsv(),
-    }, Script.init(&[_]u8{@backingInt(opcode.Opcode.OP_VER)})));
+    }, Script.init(&[_]u8{@intFromEnum(opcode.Opcode.OP_VER)})));
 }
 
 test "chronicle op_verif compares 4-byte little endian version for equality" {
@@ -7276,21 +7295,21 @@ test "chronicle op_verif compares 4-byte little endian version for equality" {
     const version_le = [_]u8{ 0x02, 0x00, 0x00, 0x00 };
     const match: u8 = 0x04; // pushdata of 4 bytes
     const script_match = [_]u8{ match, version_le[0], version_le[1], version_le[2], version_le[3] } ++
-        [_]u8{ @backingInt(opcode.Opcode.OP_VERIF), 0x51, @backingInt(opcode.Opcode.OP_ELSE), 0x00, @backingInt(opcode.Opcode.OP_ENDIF) };
+        [_]u8{ @intFromEnum(opcode.Opcode.OP_VERIF), 0x51, @intFromEnum(opcode.Opcode.OP_ELSE), 0x00, @intFromEnum(opcode.Opcode.OP_ENDIF) };
     var result = try executeScript(.{ .allocator = allocator, .tx = &tx, .input_index = 0, .flags = flags }, Script.init(&script_match));
     defer result.deinit(allocator);
     try std.testing.expect(result.state.stack.items.len > 0);
     try std.testing.expect(isTruthy(result.state.stack.items[result.state.stack.items.len - 1]));
 
     // Non-4-byte operand: VERIF must evaluate false (take ELSE).
-    const script_non4 = [_]u8{ 0x01, 0x02, @backingInt(opcode.Opcode.OP_VERIF), 0x00, @backingInt(opcode.Opcode.OP_ELSE), 0x51, @backingInt(opcode.Opcode.OP_ENDIF) };
+    const script_non4 = [_]u8{ 0x01, 0x02, @intFromEnum(opcode.Opcode.OP_VERIF), 0x00, @intFromEnum(opcode.Opcode.OP_ELSE), 0x51, @intFromEnum(opcode.Opcode.OP_ENDIF) };
     var result2 = try executeScript(.{ .allocator = allocator, .tx = &tx, .input_index = 0, .flags = flags }, Script.init(&script_non4));
     defer result2.deinit(allocator);
     try std.testing.expect(isTruthy(result2.state.stack.items[result2.state.stack.items.len - 1]));
 
     // VERNOTIF inverts: matching version takes the ELSE (false) branch.
     const script_vernotif = [_]u8{ match, version_le[0], version_le[1], version_le[2], version_le[3] } ++
-        [_]u8{ @backingInt(opcode.Opcode.OP_VERNOTIF), 0x00, @backingInt(opcode.Opcode.OP_ELSE), 0x51, @backingInt(opcode.Opcode.OP_ENDIF) };
+        [_]u8{ @intFromEnum(opcode.Opcode.OP_VERNOTIF), 0x00, @intFromEnum(opcode.Opcode.OP_ELSE), 0x51, @intFromEnum(opcode.Opcode.OP_ENDIF) };
     var result3 = try executeScript(.{ .allocator = allocator, .tx = &tx, .input_index = 0, .flags = flags }, Script.init(&script_vernotif));
     defer result3.deinit(allocator);
     try std.testing.expect(isTruthy(result3.state.stack.items[result3.state.stack.items.len - 1]));
@@ -7301,28 +7320,28 @@ test "chronicle op_verif compares 4-byte little endian version for equality" {
         .tx = &tx,
         .input_index = 0,
         .flags = ExecutionFlags.postGenesisBsv(),
-    }, Script.init(&[_]u8{ @backingInt(opcode.Opcode.OP_VERIF), 0x51, @backingInt(opcode.Opcode.OP_ENDIF) })));
+    }, Script.init(&[_]u8{ @intFromEnum(opcode.Opcode.OP_VERIF), 0x51, @intFromEnum(opcode.Opcode.OP_ENDIF) })));
 }
 
 test "chronicle op_substr matches the spec BSV Blockchain vector" {
     const allocator = std.testing.allocator;
     // Spec example: "BSV Blockchain" OP_4 OP_5 OP_SUBSTR -> "Block"
     const script = [_]u8{0x0e} ++ "BSV Blockchain"[0..] ++
-        [_]u8{ @backingInt(opcode.Opcode.OP_4), @backingInt(opcode.Opcode.OP_5), @backingInt(opcode.Opcode.OP_SUBSTR) };
+        [_]u8{ @intFromEnum(opcode.Opcode.OP_4), @intFromEnum(opcode.Opcode.OP_5), @intFromEnum(opcode.Opcode.OP_SUBSTR) };
 
     var result = try executeScript(.{ .allocator = allocator, .flags = ExecutionFlags.postChronicleBsv() }, Script.init(script[0..]));
     defer result.deinit(allocator);
     try std.testing.expectEqualStrings("Block", result.state.stack.items[0]);
 
     // Negative offset -> range error.
-    const bad_offset = [_]u8{ 0x01, 0x0e, @backingInt(opcode.Opcode.OP_1NEGATE), 0x01, 0x00, @backingInt(opcode.Opcode.OP_SUBSTR) };
+    const bad_offset = [_]u8{ 0x01, 0x0e, @intFromEnum(opcode.Opcode.OP_1NEGATE), 0x01, 0x00, @intFromEnum(opcode.Opcode.OP_SUBSTR) };
     try std.testing.expectError(error.InvalidNumberRange, executeScript(.{
         .allocator = allocator,
         .flags = ExecutionFlags.postChronicleBsv(),
     }, Script.init(&bad_offset)));
 
     // Length exceeding the source tail -> range error.
-    const len_overrun = [_]u8{ 0x02, 0x61, 0x61, @backingInt(opcode.Opcode.OP_1), 0x02, 0x00, 0x01, @backingInt(opcode.Opcode.OP_SUBSTR) };
+    const len_overrun = [_]u8{ 0x02, 0x61, 0x61, @intFromEnum(opcode.Opcode.OP_1), 0x02, 0x00, 0x01, @intFromEnum(opcode.Opcode.OP_SUBSTR) };
     try std.testing.expectError(error.InvalidNumberRange, executeScript(.{
         .allocator = allocator,
         .flags = ExecutionFlags.postChronicleBsv(),
@@ -7334,26 +7353,26 @@ test "chronicle op_left and op_right match the spec vectors" {
 
     // "BSV Blockchain" OP_3 OP_LEFT -> "BSV"
     const left_script = [_]u8{0x0e} ++ "BSV Blockchain"[0..] ++
-        [_]u8{ @backingInt(opcode.Opcode.OP_3), @backingInt(opcode.Opcode.OP_LEFT) };
+        [_]u8{ @intFromEnum(opcode.Opcode.OP_3), @intFromEnum(opcode.Opcode.OP_LEFT) };
     var left_result = try executeScript(.{ .allocator = allocator, .flags = ExecutionFlags.postChronicleBsv() }, Script.init(left_script[0..]));
     defer left_result.deinit(allocator);
     try std.testing.expectEqualStrings("BSV", left_result.state.stack.items[0]);
 
     // "BSV Blockchain" OP_5 OP_RIGHT -> "chain"
     const right_script = [_]u8{0x0e} ++ "BSV Blockchain"[0..] ++
-        [_]u8{ @backingInt(opcode.Opcode.OP_5), @backingInt(opcode.Opcode.OP_RIGHT) };
+        [_]u8{ @intFromEnum(opcode.Opcode.OP_5), @intFromEnum(opcode.Opcode.OP_RIGHT) };
     var right_result = try executeScript(.{ .allocator = allocator, .flags = ExecutionFlags.postChronicleBsv() }, Script.init(right_script[0..]));
     defer right_result.deinit(allocator);
     try std.testing.expectEqualStrings("chain", right_result.state.stack.items[0]);
 
     // Zero-length is allowed for LEFT/RIGHT.
-    const zero_script = [_]u8{ 0x02, 0x61, 0x61, 0x00, @backingInt(opcode.Opcode.OP_LEFT) };
+    const zero_script = [_]u8{ 0x02, 0x61, 0x61, 0x00, @intFromEnum(opcode.Opcode.OP_LEFT) };
     var zero_result = try executeScript(.{ .allocator = allocator, .flags = ExecutionFlags.postChronicleBsv() }, Script.init(&zero_script));
     defer zero_result.deinit(allocator);
     try std.testing.expectEqual(@as(usize, 0), zero_result.state.stack.items[0].len);
 
     // Negative length -> range error.
-    const neg_script = [_]u8{ 0x01, 0x61, @backingInt(opcode.Opcode.OP_1NEGATE), @backingInt(opcode.Opcode.OP_LEFT) };
+    const neg_script = [_]u8{ 0x01, 0x61, @intFromEnum(opcode.Opcode.OP_1NEGATE), @intFromEnum(opcode.Opcode.OP_LEFT) };
     try std.testing.expectError(error.InvalidNumberRange, executeScript(.{
         .allocator = allocator,
         .flags = ExecutionFlags.postChronicleBsv(),
@@ -7365,7 +7384,7 @@ test "chronicle op_lshiftnum and op_rshiftnum shift numbers preserving sign" {
     const flags = ExecutionFlags.postChronicleBsv();
 
     // 20 OP_2 LSHIFTNUM -> 80
-    const lsh = [_]u8{ 0x01, 0x14, @backingInt(opcode.Opcode.OP_2), @backingInt(opcode.Opcode.OP_LSHIFTNUM) };
+    const lsh = [_]u8{ 0x01, 0x14, @intFromEnum(opcode.Opcode.OP_2), @intFromEnum(opcode.Opcode.OP_LSHIFTNUM) };
     var lsh_result = try executeScript(.{ .allocator = allocator, .flags = flags }, Script.init(&lsh));
     defer lsh_result.deinit(allocator);
     var lsh_num = try num.ScriptNum.bin2num(allocator, lsh_result.state.stack.items[0]);
@@ -7373,7 +7392,7 @@ test "chronicle op_lshiftnum and op_rshiftnum shift numbers preserving sign" {
     try std.testing.expect(lsh_num.eql(&num.ScriptNum.fromInt(80)));
 
     // 20 OP_2 RSHIFTNUM -> 5
-    const rsh = [_]u8{ 0x01, 0x14, @backingInt(opcode.Opcode.OP_2), @backingInt(opcode.Opcode.OP_RSHIFTNUM) };
+    const rsh = [_]u8{ 0x01, 0x14, @intFromEnum(opcode.Opcode.OP_2), @intFromEnum(opcode.Opcode.OP_RSHIFTNUM) };
     var rsh_result = try executeScript(.{ .allocator = allocator, .flags = flags }, Script.init(&rsh));
     defer rsh_result.deinit(allocator);
     var rsh_num = try num.ScriptNum.bin2num(allocator, rsh_result.state.stack.items[0]);
@@ -7381,7 +7400,7 @@ test "chronicle op_lshiftnum and op_rshiftnum shift numbers preserving sign" {
     try std.testing.expect(rsh_num.eql(&num.ScriptNum.fromInt(5)));
 
     // -5 OP_1 RSHIFTNUM -> -2 (truncation toward zero, sign preserved)
-    const neg_rsh = [_]u8{ 0x01, 0x85, @backingInt(opcode.Opcode.OP_1), @backingInt(opcode.Opcode.OP_RSHIFTNUM) };
+    const neg_rsh = [_]u8{ 0x01, 0x85, @intFromEnum(opcode.Opcode.OP_1), @intFromEnum(opcode.Opcode.OP_RSHIFTNUM) };
     var neg_result = try executeScript(.{ .allocator = allocator, .flags = flags }, Script.init(&neg_rsh));
     defer neg_result.deinit(allocator);
     var neg_num = try num.ScriptNum.bin2num(allocator, neg_result.state.stack.items[0]);
@@ -7389,14 +7408,14 @@ test "chronicle op_lshiftnum and op_rshiftnum shift numbers preserving sign" {
     try std.testing.expect(neg_num.eql(&num.ScriptNum.fromInt(-2)));
 
     // Negative shift count -> range error.
-    const neg_shift = [_]u8{ 0x01, 0x14, @backingInt(opcode.Opcode.OP_1NEGATE), @backingInt(opcode.Opcode.OP_LSHIFTNUM) };
+    const neg_shift = [_]u8{ 0x01, 0x14, @intFromEnum(opcode.Opcode.OP_1NEGATE), @intFromEnum(opcode.Opcode.OP_LSHIFTNUM) };
     try std.testing.expectError(error.InvalidNumberRange, executeScript(.{
         .allocator = allocator,
         .flags = flags,
     }, Script.init(&neg_shift)));
 
     // Pre-Chronicle these bytes behave as NOPs (not shifts).
-    const pre = [_]u8{ 0x01, 0x14, @backingInt(opcode.Opcode.OP_2), @backingInt(opcode.Opcode.OP_LSHIFTNUM), 0x51 };
+    const pre = [_]u8{ 0x01, 0x14, @intFromEnum(opcode.Opcode.OP_2), @intFromEnum(opcode.Opcode.OP_LSHIFTNUM), 0x51 };
     var pre_result = try executeScript(.{ .allocator = allocator, .flags = ExecutionFlags.postGenesisBsv() }, Script.init(&pre));
     defer pre_result.deinit(allocator);
     // Stack: 20, 2 (LSHIFTNUM was a NOP), 1 -> top is 1 (truthy).
@@ -7408,7 +7427,7 @@ test "chronicle op_lshiftnum and op_rshiftnum shift numbers preserving sign" {
     try std.testing.expectError(error.DiscourageUpgradableNops, executeScript(.{
         .allocator = allocator,
         .flags = discouraged,
-    }, Script.init(&[_]u8{ @backingInt(opcode.Opcode.OP_1), @backingInt(opcode.Opcode.OP_LSHIFTNUM) })));
+    }, Script.init(&[_]u8{ @intFromEnum(opcode.Opcode.OP_1), @intFromEnum(opcode.Opcode.OP_LSHIFTNUM) })));
 }
 
 test "chronicle op_lshiftnum enforces the script number length cap" {
@@ -7417,14 +7436,14 @@ test "chronicle op_lshiftnum enforces the script number length cap" {
     capped.max_script_number_length = 4;
 
     // 1 << 40 needs 6 bytes: exceeds the 4-byte cap.
-    const script = [_]u8{ 0x01, 0x01, 0x01, 0x28, @backingInt(opcode.Opcode.OP_LSHIFTNUM) };
+    const script = [_]u8{ 0x01, 0x01, 0x01, 0x28, @intFromEnum(opcode.Opcode.OP_LSHIFTNUM) };
     try std.testing.expectError(error.NumberTooBig, executeScript(.{
         .allocator = allocator,
         .flags = capped,
     }, Script.init(script[0..])));
 
     // Within the cap: 1 << 8 = 256 needs 2 bytes.
-    const ok_script = [_]u8{ 0x01, 0x01, 0x01, 0x08, @backingInt(opcode.Opcode.OP_LSHIFTNUM) };
+    const ok_script = [_]u8{ 0x01, 0x01, 0x01, 0x08, @intFromEnum(opcode.Opcode.OP_LSHIFTNUM) };
     var result = try executeScript(.{ .allocator = allocator, .flags = capped }, Script.init(&ok_script));
     defer result.deinit(allocator);
     var shifted = try num.ScriptNum.bin2num(allocator, result.state.stack.items[0]);
@@ -7437,7 +7456,7 @@ test "chronicle op_2mul and op_2div double and halve the stack number" {
     const flags = ExecutionFlags.postChronicleBsv();
 
     // 21 OP_2MUL -> 42
-    const mul = [_]u8{ 0x01, 0x15, @backingInt(opcode.Opcode.OP_2MUL) };
+    const mul = [_]u8{ 0x01, 0x15, @intFromEnum(opcode.Opcode.OP_2MUL) };
     var mul_result = try executeScript(.{ .allocator = allocator, .flags = flags }, Script.init(&mul));
     defer mul_result.deinit(allocator);
     var mul_num = try num.ScriptNum.bin2num(allocator, mul_result.state.stack.items[0]);
@@ -7445,7 +7464,7 @@ test "chronicle op_2mul and op_2div double and halve the stack number" {
     try std.testing.expect(mul_num.eql(&num.ScriptNum.fromInt(42)));
 
     // -7 OP_2DIV -> -3 (truncation toward zero)
-    const div = [_]u8{ 0x01, 0x87, @backingInt(opcode.Opcode.OP_2DIV) };
+    const div = [_]u8{ 0x01, 0x87, @intFromEnum(opcode.Opcode.OP_2DIV) };
     var div_result = try executeScript(.{ .allocator = allocator, .flags = flags }, Script.init(&div));
     defer div_result.deinit(allocator);
     var div_num = try num.ScriptNum.bin2num(allocator, div_result.state.stack.items[0]);
@@ -7456,13 +7475,13 @@ test "chronicle op_2mul and op_2div double and halve the stack number" {
     try std.testing.expectError(error.DisabledOpcode, executeScript(.{
         .allocator = allocator,
         .flags = ExecutionFlags.postGenesisBsv(),
-    }, Script.init(&[_]u8{@backingInt(opcode.Opcode.OP_2MUL)})));
+    }, Script.init(&[_]u8{@intFromEnum(opcode.Opcode.OP_2MUL)})));
 
     // Pre-genesis: disabled opcode.
     try std.testing.expectError(error.DisabledOpcode, executeScript(.{
         .allocator = allocator,
         .flags = ExecutionFlags.legacyReference(),
-    }, Script.init(&[_]u8{@backingInt(opcode.Opcode.OP_2MUL)})));
+    }, Script.init(&[_]u8{@intFromEnum(opcode.Opcode.OP_2MUL)})));
 }
 
 test "chronicle malleability rules relax for version > 1 transactions and stay for version 1" {
@@ -7514,7 +7533,7 @@ test "chronicle minimal-if relaxes for version 2 transactions" {
     flags.minimal_if = true;
 
     // Push 0x05 0x00 (non-minimal true) then IF: minimal_if requires 0x01.
-    const nonminimal_if = Script.init(&[_]u8{ 0x02, 0x05, 0x00, @backingInt(opcode.Opcode.OP_IF), 0x51, @backingInt(opcode.Opcode.OP_ENDIF) });
+    const nonminimal_if = Script.init(&[_]u8{ 0x02, 0x05, 0x00, @intFromEnum(opcode.Opcode.OP_IF), 0x51, @intFromEnum(opcode.Opcode.OP_ENDIF) });
 
     // Version 2: relaxed.
     var r2 = try executeScript(.{ .allocator = allocator, .tx = &tx_v2, .input_index = 0, .flags = flags }, nonminimal_if);
@@ -7558,7 +7577,7 @@ test "engine signs unlocking-script CHECKSIG against the unlocking script pre-Ch
     var script_code_bytes: [35]u8 = undefined;
     script_code_bytes[0] = 33;
     @memcpy(script_code_bytes[1..34], &pubkey_sec1);
-    script_code_bytes[34] = @backingInt(opcode.Opcode.OP_CHECKSIG);
+    script_code_bytes[34] = @intFromEnum(opcode.Opcode.OP_CHECKSIG);
     const script_code = Script.init(&script_code_bytes);
 
     const digest = try sighash.digest(allocator, &tx, 0, script_code, 0, sighash.SigHashType.all);
@@ -7573,7 +7592,7 @@ test "engine signs unlocking-script CHECKSIG against the unlocking script pre-Ch
     try unlocking.appendSlice(allocator, sig_bytes);
     try unlocking.append(allocator, 33);
     try unlocking.appendSlice(allocator, &pubkey_sec1);
-    try unlocking.append(allocator, @backingInt(opcode.Opcode.OP_CHECKSIG));
+    try unlocking.append(allocator, @intFromEnum(opcode.Opcode.OP_CHECKSIG));
 
     var state: ExecutionState = .{};
     defer state.deinit(allocator);
@@ -7591,7 +7610,7 @@ test "engine signs unlocking-script CHECKSIG against the unlocking script pre-Ch
     // the signature above still covers the normalized suffix.
     var unlocking_codesep: std.ArrayListUnmanaged(u8) = .empty;
     defer unlocking_codesep.deinit(allocator);
-    try unlocking_codesep.append(allocator, @backingInt(opcode.Opcode.OP_CODESEPARATOR));
+    try unlocking_codesep.append(allocator, @intFromEnum(opcode.Opcode.OP_CODESEPARATOR));
     try unlocking_codesep.appendSlice(allocator, unlocking.items);
 
     var codesep_state: ExecutionState = .{};
@@ -7612,11 +7631,11 @@ test "engine counts ops in untaken branches and for else/endif" {
 
     var buf: std.ArrayListUnmanaged(u8) = .empty;
     defer buf.deinit(allocator);
-    try buf.append(allocator, @backingInt(opcode.Opcode.OP_0));
-    try buf.append(allocator, @backingInt(opcode.Opcode.OP_IF));
-    for (0..10) |_| try buf.append(allocator, @backingInt(opcode.Opcode.OP_NOP));
-    try buf.append(allocator, @backingInt(opcode.Opcode.OP_ENDIF));
-    try buf.append(allocator, @backingInt(opcode.Opcode.OP_1));
+    try buf.append(allocator, @intFromEnum(opcode.Opcode.OP_0));
+    try buf.append(allocator, @intFromEnum(opcode.Opcode.OP_IF));
+    for (0..10) |_| try buf.append(allocator, @intFromEnum(opcode.Opcode.OP_NOP));
+    try buf.append(allocator, @intFromEnum(opcode.Opcode.OP_ENDIF));
+    try buf.append(allocator, @intFromEnum(opcode.Opcode.OP_1));
 
     try std.testing.expectError(error.OpCountLimitExceeded, executeScript(.{
         .allocator = allocator,
@@ -7628,11 +7647,11 @@ test "engine counts ops in untaken branches and for else/endif" {
         .allocator = allocator,
         .flags = .{ .max_ops = 2 },
     }, Script.init(&[_]u8{
-        @backingInt(opcode.Opcode.OP_0),
-        @backingInt(opcode.Opcode.OP_IF),
-        @backingInt(opcode.Opcode.OP_ELSE),
-        @backingInt(opcode.Opcode.OP_ENDIF),
-        @backingInt(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_0),
+        @intFromEnum(opcode.Opcode.OP_IF),
+        @intFromEnum(opcode.Opcode.OP_ELSE),
+        @intFromEnum(opcode.Opcode.OP_ENDIF),
+        @intFromEnum(opcode.Opcode.OP_1),
     })));
 }
 
@@ -7643,14 +7662,14 @@ test "engine counts CHECKMULTISIG keys against the op limit" {
 
     var buf: std.ArrayListUnmanaged(u8) = .empty;
     defer buf.deinit(allocator);
-    try buf.append(allocator, @backingInt(opcode.Opcode.OP_0)); // dummy
-    try buf.append(allocator, @backingInt(opcode.Opcode.OP_0)); // zero signatures
+    try buf.append(allocator, @intFromEnum(opcode.Opcode.OP_0)); // dummy
+    try buf.append(allocator, @intFromEnum(opcode.Opcode.OP_0)); // zero signatures
     for (0..10) |_| {
         try buf.append(allocator, dummy_pubkey.len);
         try buf.appendSlice(allocator, &dummy_pubkey);
     }
-    try buf.append(allocator, @backingInt(opcode.Opcode.OP_10)); // key count
-    try buf.append(allocator, @backingInt(opcode.Opcode.OP_CHECKMULTISIG));
+    try buf.append(allocator, @intFromEnum(opcode.Opcode.OP_10)); // key count
+    try buf.append(allocator, @intFromEnum(opcode.Opcode.OP_CHECKMULTISIG));
 
     try std.testing.expectError(error.OpCountLimitExceeded, executeScript(.{
         .allocator = allocator,
@@ -7665,13 +7684,13 @@ test "engine applies the op limit per script" {
     const ctx: ExecutionContext = .{ .allocator = allocator, .flags = .{ .max_ops = 3 } };
 
     try executeUnlockingScript(ctx, &state, Script.init(&[_]u8{
-        @backingInt(opcode.Opcode.OP_NOP),
-        @backingInt(opcode.Opcode.OP_NOP),
+        @intFromEnum(opcode.Opcode.OP_NOP),
+        @intFromEnum(opcode.Opcode.OP_NOP),
     }));
     try executeLockingScript(ctx, &state, Script.init(&[_]u8{
-        @backingInt(opcode.Opcode.OP_NOP),
-        @backingInt(opcode.Opcode.OP_NOP),
-        @backingInt(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_NOP),
+        @intFromEnum(opcode.Opcode.OP_NOP),
+        @intFromEnum(opcode.Opcode.OP_1),
     }));
 }
 
@@ -7681,17 +7700,17 @@ test "engine limits the combined stack and altstack depth" {
         .allocator = allocator,
         .flags = .{ .max_stack_items = 2 },
     }, Script.init(&[_]u8{
-        @backingInt(opcode.Opcode.OP_1),
-        @backingInt(opcode.Opcode.OP_1),
-        @backingInt(opcode.Opcode.OP_TOALTSTACK),
-        @backingInt(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_TOALTSTACK),
+        @intFromEnum(opcode.Opcode.OP_1),
     })));
 }
 
 test "engine executes a PUSHDATA4 push" {
     const allocator = std.testing.allocator;
     var state = try executeLockingScriptToStateForTest(allocator, &[_]u8{
-        @backingInt(opcode.Opcode.OP_PUSHDATA4), 3, 0, 0, 0, 'a', 'b', 'c',
+        @intFromEnum(opcode.Opcode.OP_PUSHDATA4), 3, 0, 0, 0, 'a', 'b', 'c',
     });
     defer state.deinit(allocator);
     try std.testing.expectEqual(@as(usize, 1), state.stack.items.len);
@@ -7702,24 +7721,24 @@ test "engine executes OP_NOTIF branches" {
     const allocator = std.testing.allocator;
 
     var taken = try executeScript(.{ .allocator = allocator }, Script.init(&[_]u8{
-        @backingInt(opcode.Opcode.OP_0),
-        @backingInt(opcode.Opcode.OP_NOTIF),
-        @backingInt(opcode.Opcode.OP_1),
-        @backingInt(opcode.Opcode.OP_ELSE),
-        @backingInt(opcode.Opcode.OP_2),
-        @backingInt(opcode.Opcode.OP_ENDIF),
+        @intFromEnum(opcode.Opcode.OP_0),
+        @intFromEnum(opcode.Opcode.OP_NOTIF),
+        @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_ELSE),
+        @intFromEnum(opcode.Opcode.OP_2),
+        @intFromEnum(opcode.Opcode.OP_ENDIF),
     }));
     defer taken.deinit(allocator);
     try std.testing.expect(taken.success);
     try std.testing.expectEqualSlices(u8, &[_]u8{1}, taken.state.stack.items[0]);
 
     var not_taken = try executeScript(.{ .allocator = allocator }, Script.init(&[_]u8{
-        @backingInt(opcode.Opcode.OP_1),
-        @backingInt(opcode.Opcode.OP_NOTIF),
-        @backingInt(opcode.Opcode.OP_1),
-        @backingInt(opcode.Opcode.OP_ELSE),
-        @backingInt(opcode.Opcode.OP_2),
-        @backingInt(opcode.Opcode.OP_ENDIF),
+        @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_NOTIF),
+        @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_ELSE),
+        @intFromEnum(opcode.Opcode.OP_2),
+        @intFromEnum(opcode.Opcode.OP_ENDIF),
     }));
     defer not_taken.deinit(allocator);
     try std.testing.expect(not_taken.success);
@@ -7732,13 +7751,13 @@ test "engine executes CHECKMULTISIGVERIFY with zero signatures" {
     dummy_pubkey[0] = 0x02;
 
     var result = try executeScript(.{ .allocator = allocator }, Script.init(&[_]u8{
-        @backingInt(opcode.Opcode.OP_0), // dummy
-        @backingInt(opcode.Opcode.OP_0), // zero signatures
+        @intFromEnum(opcode.Opcode.OP_0), // dummy
+        @intFromEnum(opcode.Opcode.OP_0), // zero signatures
         33,
     } ++ dummy_pubkey ++ [_]u8{
-        @backingInt(opcode.Opcode.OP_1), // one key
-        @backingInt(opcode.Opcode.OP_CHECKMULTISIGVERIFY),
-        @backingInt(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_1), // one key
+        @intFromEnum(opcode.Opcode.OP_CHECKMULTISIGVERIFY),
+        @intFromEnum(opcode.Opcode.OP_1),
     }));
     defer result.deinit(allocator);
     try std.testing.expect(result.success);

@@ -1,3 +1,4 @@
+//! High-level script threads: execute scripts and verify unlocking/locking pairs.
 const std = @import("std");
 const context = @import("context.zig");
 const bytes = @import("bytes.zig");
@@ -6,27 +7,39 @@ const Script = @import("script.zig").Script;
 const Output = @import("../transaction/output.zig").Output;
 const Transaction = @import("../transaction/transaction.zig").Transaction;
 
+/// Engine error set.
 pub const Error = engine.Error;
+/// Execution context re-exported from `context.zig`.
 pub const ExecutionContext = context.ExecutionContext;
+/// Execution flags re-exported from `context.zig`.
 pub const ExecutionFlags = context.ExecutionFlags;
+/// VM state re-exported from `context.zig`.
 pub const ExecutionState = context.ExecutionState;
+/// Execution result re-exported from `context.zig`.
 pub const ExecutionResult = context.ExecutionResult;
+/// Execution trace re-exported from `context.zig`.
 pub const ExecutionTrace = context.ExecutionTrace;
+/// Script phase re-exported from `context.zig`.
 pub const ScriptPhase = context.ScriptPhase;
+/// Verification terminal re-exported from `context.zig`.
 pub const VerificationTerminal = context.VerificationTerminal;
+/// Compact verification result: success, false result or script error.
 pub const VerificationOutcome = union(enum) {
     success,
     false_result,
     script_error: Error,
 
+    /// Whether verification succeeded.
     pub fn ok(self: VerificationOutcome) bool {
         return self == .success;
     }
 
+    /// Tag name of the outcome.
     pub fn label(self: VerificationOutcome) []const u8 {
         return @tagName(self);
     }
 
+    /// Renders the outcome, including the error for script errors.
     pub fn writeDebug(self: VerificationOutcome, writer: anytype) !void {
         switch (self) {
             .success, .false_result => try writer.writeAll(self.label()),
@@ -35,6 +48,7 @@ pub const VerificationOutcome = union(enum) {
     }
 };
 
+/// Detailed verification result with terminal, phase, optional error and final state.
 pub const VerificationResult = struct {
     success: bool,
     terminal: VerificationTerminal,
@@ -42,15 +56,18 @@ pub const VerificationResult = struct {
     script_error: ?Error = null,
     state: ExecutionState,
 
+    /// Frees the owned final state.
     pub fn deinit(self: *VerificationResult, allocator: std.mem.Allocator) void {
         self.state.deinit(allocator);
     }
 
+    /// Returns the bool result, re-raising a stored script error.
     pub fn toLegacy(self: VerificationResult) Error!bool {
         if (self.script_error) |err| return err;
         return self.success;
     }
 
+    /// Collapses the result into a compact outcome.
     pub fn outcome(self: VerificationResult) VerificationOutcome {
         return switch (self.terminal) {
             .success => .success,
@@ -59,11 +76,13 @@ pub const VerificationResult = struct {
         };
     }
 
+    /// Returns the outcome and deinitializes the result.
     pub fn deinitToOutcome(self: *VerificationResult, allocator: std.mem.Allocator) VerificationOutcome {
         defer self.deinit(allocator);
         return self.outcome();
     }
 
+    /// Renders the result summary for debugging.
     pub fn writeDebug(self: VerificationResult, writer: anytype) !void {
         try writer.print(
             "VerificationResult(terminal={s}, phase={s}, success={}, stack={}, alt={}, cond={}",
@@ -83,33 +102,40 @@ pub const VerificationResult = struct {
     }
 };
 
+/// Traced execution output: result plus execution trace.
 pub const TracedExecutionResult = struct {
     result: ExecutionResult,
     trace: ExecutionTrace,
 
+    /// Frees the result state and the trace.
     pub fn deinit(self: *TracedExecutionResult, allocator: std.mem.Allocator) void {
         self.result.deinit(allocator);
         self.trace.deinit(allocator);
     }
 
+    /// Last captured trace step, if any.
     pub fn lastStep(self: *const TracedExecutionResult) ?*const context.TraceStep {
         return self.trace.lastStep();
     }
 };
 
+/// Verification result together with its execution trace.
 pub const TracedVerificationResult = struct {
     result: VerificationResult,
     trace: ExecutionTrace,
 
+    /// Frees the result state and the trace.
     pub fn deinit(self: *TracedVerificationResult, allocator: std.mem.Allocator) void {
         self.result.deinit(allocator);
         self.trace.deinit(allocator);
     }
 
+    /// Last captured trace step, if any.
     pub fn lastStep(self: *const TracedVerificationResult) ?*const context.TraceStep {
         return self.trace.lastStep();
     }
 
+    /// Last step when verification failed, null on success.
     pub fn failureStep(self: *const TracedVerificationResult) ?*const context.TraceStep {
         return switch (self.result.terminal) {
             .success => null,
@@ -117,15 +143,18 @@ pub const TracedVerificationResult = struct {
         };
     }
 
+    /// Collapses the result into a compact outcome.
     pub fn outcome(self: TracedVerificationResult) VerificationOutcome {
         return self.result.outcome();
     }
 
+    /// Returns the outcome and deinitializes result and trace.
     pub fn deinitToOutcome(self: *TracedVerificationResult, allocator: std.mem.Allocator) VerificationOutcome {
         defer self.deinit(allocator);
         return self.outcome();
     }
 
+    /// Renders the result and trace for debugging.
     pub fn writeDebug(self: TracedVerificationResult, writer: anytype) !void {
         try self.result.writeDebug(writer);
         try writer.writeByte('\n');
@@ -133,18 +162,22 @@ pub const TracedVerificationResult = struct {
     }
 };
 
+/// Reusable VM thread; owns its state until the state is handed to a result.
 pub const ScriptThread = struct {
     ctx: ExecutionContext,
     state: ExecutionState = .{},
 
+    /// Creates a thread with empty state.
     pub fn init(ctx: ExecutionContext) ScriptThread {
         return .{ .ctx = ctx };
     }
 
+    /// Frees the thread's remaining state.
     pub fn deinit(self: *ScriptThread) void {
         self.state.deinit(self.ctx.allocator);
     }
 
+    /// Executes a script and transfers state ownership to the result.
     pub fn executeScript(self: *ScriptThread, script: Script) Error!ExecutionResult {
         errdefer self.state.deinit(self.ctx.allocator);
         try engine.executeLockingScript(self.ctx, &self.state, script);
@@ -155,6 +188,7 @@ pub const ScriptThread = struct {
         };
     }
 
+    /// Like `executeScript` but also records an execution trace.
     pub fn executeScriptTraced(self: *ScriptThread, script: Script) Error!TracedExecutionResult {
         var trace: ExecutionTrace = .{};
         errdefer trace.deinit(self.ctx.allocator);
@@ -170,16 +204,19 @@ pub const ScriptThread = struct {
         };
     }
 
+    /// Verifies an unlocking/locking pair, returning the bool result.
     pub fn verifyPair(self: *ScriptThread, unlocking_script: Script, locking_script: Script) Error!bool {
         var result = self.verifyPairDetailed(unlocking_script, locking_script);
         defer result.deinit(self.ctx.allocator);
         return result.toLegacy();
     }
 
+    /// Verifies a pair and returns the detailed result; caller deinits.
     pub fn verifyPairDetailed(self: *ScriptThread, unlocking_script: Script, locking_script: Script) VerificationResult {
         return self.verifyPairImpl(unlocking_script, locking_script, false, null);
     }
 
+    /// Verifies a pair and records an execution trace.
     pub fn verifyPairTraced(self: *ScriptThread, unlocking_script: Script, locking_script: Script) TracedVerificationResult {
         var trace: ExecutionTrace = .{};
         return .{
@@ -188,6 +225,7 @@ pub const ScriptThread = struct {
         };
     }
 
+    /// Verifies a pair, optionally executing legacy P2SH redeem scripts.
     pub fn verifyPairWithLegacyP2SH(
         self: *ScriptThread,
         unlocking_script: Script,
@@ -199,6 +237,7 @@ pub const ScriptThread = struct {
         return result.toLegacy();
     }
 
+    /// Detailed variant of `verifyPairWithLegacyP2SH`.
     pub fn verifyPairWithLegacyP2SHDetailed(
         self: *ScriptThread,
         unlocking_script: Script,
@@ -329,22 +368,26 @@ pub const ScriptThread = struct {
     }
 };
 
+/// Executes a script as a locking script; caller deinits the returned state.
 pub fn executeScript(ctx: ExecutionContext, script: Script) Error!ExecutionResult {
     var thread = ScriptThread.init(ctx);
     return thread.executeScript(script);
 }
 
+/// Executes a script and records an execution trace.
 pub fn executeScriptTraced(ctx: ExecutionContext, script: Script) Error!TracedExecutionResult {
     var thread = ScriptThread.init(ctx);
     return thread.executeScriptTraced(script);
 }
 
+/// Verifies an unlocking/locking pair, returning the bool result.
 pub fn verifyScripts(ctx: ExecutionContext, unlocking_script: Script, locking_script: Script) Error!bool {
     var result = verifyScriptsDetailed(ctx, unlocking_script, locking_script);
     defer result.deinit(ctx.allocator);
     return result.toLegacy();
 }
 
+/// Verifies a pair, optionally executing legacy P2SH redeem scripts.
 pub fn verifyScriptsWithLegacyP2SH(
     ctx: ExecutionContext,
     unlocking_script: Script,
@@ -356,6 +399,7 @@ pub fn verifyScriptsWithLegacyP2SH(
     return result.toLegacy();
 }
 
+/// Verifies a pair with optional legacy P2SH and returns a compact outcome.
 pub fn verifyScriptsWithLegacyP2SHOutcome(
     ctx: ExecutionContext,
     unlocking_script: Script,
@@ -366,6 +410,7 @@ pub fn verifyScriptsWithLegacyP2SHOutcome(
     return result.deinitToOutcome(ctx.allocator);
 }
 
+/// Verifies a pair and returns a compact outcome.
 pub fn verifyScriptsOutcome(
     ctx: ExecutionContext,
     unlocking_script: Script,
@@ -375,11 +420,13 @@ pub fn verifyScriptsOutcome(
     return result.deinitToOutcome(ctx.allocator);
 }
 
+/// Maps a legacy bool-or-error verification result to an outcome.
 pub fn verificationOutcome(result: Error!bool) VerificationOutcome {
     const verified = result catch |err| return .{ .script_error = err };
     return if (verified) .success else .false_result;
 }
 
+/// Verifies a pair and returns the detailed result; caller deinits.
 pub fn verifyScriptsDetailed(
     ctx: ExecutionContext,
     unlocking_script: Script,
@@ -390,6 +437,7 @@ pub fn verifyScriptsDetailed(
     return thread.verifyPairDetailed(unlocking_script, locking_script);
 }
 
+/// Detailed variant of `verifyScriptsWithLegacyP2SH`.
 pub fn verifyScriptsWithLegacyP2SHDetailed(
     ctx: ExecutionContext,
     unlocking_script: Script,
@@ -401,6 +449,7 @@ pub fn verifyScriptsWithLegacyP2SHDetailed(
     return thread.verifyPairWithLegacyP2SHDetailed(unlocking_script, locking_script, enable_legacy_p2sh);
 }
 
+/// Verifies a pair and records an execution trace.
 pub fn verifyScriptsTraced(
     ctx: ExecutionContext,
     unlocking_script: Script,
@@ -411,6 +460,8 @@ pub fn verifyScriptsTraced(
     return thread.verifyPairTraced(unlocking_script, locking_script);
 }
 
+/// Verifies against the executable part of a full locking script (state suffix
+/// after OP_RETURN is kept in the context but not executed).
 pub fn verifyExecutableScripts(
     ctx: ExecutionContext,
     unlocking_script: Script,
@@ -421,6 +472,7 @@ pub fn verifyExecutableScripts(
     return result.toLegacy();
 }
 
+/// Like `verifyExecutableScripts` with optional legacy P2SH execution.
 pub fn verifyExecutableScriptsWithLegacyP2SH(
     ctx: ExecutionContext,
     unlocking_script: Script,
@@ -432,6 +484,7 @@ pub fn verifyExecutableScriptsWithLegacyP2SH(
     return result.toLegacy();
 }
 
+/// Executable-script verification collapsed to a compact outcome.
 pub fn verifyExecutableScriptsOutcome(
     ctx: ExecutionContext,
     unlocking_script: Script,
@@ -441,6 +494,7 @@ pub fn verifyExecutableScriptsOutcome(
     return result.deinitToOutcome(ctx.allocator);
 }
 
+/// Executable-script verification with legacy P2SH, as a compact outcome.
 pub fn verifyExecutableScriptsWithLegacyP2SHOutcome(
     ctx: ExecutionContext,
     unlocking_script: Script,
@@ -451,6 +505,7 @@ pub fn verifyExecutableScriptsWithLegacyP2SHOutcome(
     return result.deinitToOutcome(ctx.allocator);
 }
 
+/// Detailed executable-script verification; caller deinits the result.
 pub fn verifyExecutableScriptsDetailed(
     ctx: ExecutionContext,
     unlocking_script: Script,
@@ -465,6 +520,7 @@ pub fn verifyExecutableScriptsDetailed(
     return thread.verifyPairDetailed(unlocking_script, executable_locking_script);
 }
 
+/// Detailed executable-script verification with legacy P2SH.
 pub fn verifyExecutableScriptsWithLegacyP2SHDetailed(
     ctx: ExecutionContext,
     unlocking_script: Script,
@@ -480,6 +536,7 @@ pub fn verifyExecutableScriptsWithLegacyP2SHDetailed(
     return thread.verifyPairWithLegacyP2SHDetailed(unlocking_script, executable_locking_script, enable_legacy_p2sh);
 }
 
+/// Executable-script verification with an execution trace.
 pub fn verifyExecutableScriptsTraced(
     ctx: ExecutionContext,
     unlocking_script: Script,
@@ -501,6 +558,7 @@ pub fn verifyExecutableScriptsTraced(
     };
 }
 
+/// Executable-script verification with legacy P2SH and an execution trace.
 pub fn verifyExecutableScriptsWithLegacyP2SHTraced(
     ctx: ExecutionContext,
     unlocking_script: Script,
@@ -557,6 +615,7 @@ fn stackTopTruthy(state: *const ExecutionState) bool {
     return engine.isTruthy(state.stack.items[state.stack.items.len - 1]);
 }
 
+/// Verifies a spend against a previous output, returning the bool result.
 pub fn verifyPrevoutSpend(
     allocator: std.mem.Allocator,
     tx: *const Transaction,
@@ -571,6 +630,7 @@ pub fn verifyPrevoutSpend(
     );
 }
 
+/// Like `verifyPrevoutSpend` with optional legacy P2SH execution.
 pub fn verifyPrevoutSpendWithLegacyP2SH(
     allocator: std.mem.Allocator,
     tx: *const Transaction,
@@ -587,6 +647,7 @@ pub fn verifyPrevoutSpendWithLegacyP2SH(
     );
 }
 
+/// Verifies a prevout spend and returns a compact outcome.
 pub fn verifyPrevoutSpendOutcome(
     allocator: std.mem.Allocator,
     tx: *const Transaction,
@@ -601,6 +662,7 @@ pub fn verifyPrevoutSpendOutcome(
     );
 }
 
+/// Prevout spend verification with legacy P2SH, as a compact outcome.
 pub fn verifyPrevoutSpendWithLegacyP2SHOutcome(
     allocator: std.mem.Allocator,
     tx: *const Transaction,
@@ -617,6 +679,7 @@ pub fn verifyPrevoutSpendWithLegacyP2SHOutcome(
     );
 }
 
+/// Detailed prevout spend verification; caller deinits the result.
 pub fn verifyPrevoutSpendDetailed(
     allocator: std.mem.Allocator,
     tx: *const Transaction,
@@ -631,6 +694,7 @@ pub fn verifyPrevoutSpendDetailed(
     );
 }
 
+/// Detailed prevout spend verification with legacy P2SH.
 pub fn verifyPrevoutSpendWithLegacyP2SHDetailed(
     allocator: std.mem.Allocator,
     tx: *const Transaction,
@@ -647,6 +711,7 @@ pub fn verifyPrevoutSpendWithLegacyP2SHDetailed(
     );
 }
 
+/// Prevout spend verification with an execution trace.
 pub fn verifyPrevoutSpendTraced(
     allocator: std.mem.Allocator,
     tx: *const Transaction,
@@ -661,6 +726,7 @@ pub fn verifyPrevoutSpendTraced(
     );
 }
 
+/// Prevout spend verification with legacy P2SH and an execution trace.
 pub fn verifyPrevoutSpendWithLegacyP2SHTraced(
     allocator: std.mem.Allocator,
     tx: *const Transaction,
@@ -699,8 +765,8 @@ test "thread verifyExecutableScripts trims state suffix for execution but preser
     try std.testing.expect(try verifyExecutableScripts(.{
         .allocator = allocator,
     }, Script.init(&[_]u8{}), Script.init(&[_]u8{
-        @backingInt(@import("opcode.zig").Opcode.OP_1),
-        @backingInt(@import("opcode.zig").Opcode.OP_RETURN),
+        @intFromEnum(@import("opcode.zig").Opcode.OP_1),
+        @intFromEnum(@import("opcode.zig").Opcode.OP_RETURN),
         0x01,
         0x2a,
     })));
@@ -721,7 +787,7 @@ test "thread verifyScriptsDetailed ignores stale previous locking script context
     const locking_script_bytes = p2pkh.encode(pubkey_hash);
     const locking_script = Script.init(&locking_script_bytes);
     const stale_script = Script.init(&[_]u8{
-        @backingInt(@import("opcode.zig").Opcode.OP_0),
+        @intFromEnum(@import("opcode.zig").Opcode.OP_0),
     });
 
     var tx = Transaction{
@@ -775,11 +841,11 @@ test "thread verifyPair clears altstack between unlocking and locking scripts" {
     try std.testing.expectError(error.AltStackUnderflow, verifyScripts(.{
         .allocator = allocator,
     }, Script.init(&[_]u8{
-        @backingInt(@import("opcode.zig").Opcode.OP_1),
-        @backingInt(@import("opcode.zig").Opcode.OP_TOALTSTACK),
+        @intFromEnum(@import("opcode.zig").Opcode.OP_1),
+        @intFromEnum(@import("opcode.zig").Opcode.OP_TOALTSTACK),
     }), Script.init(&[_]u8{
-        @backingInt(@import("opcode.zig").Opcode.OP_FROMALTSTACK),
-        @backingInt(@import("opcode.zig").Opcode.OP_1),
+        @intFromEnum(@import("opcode.zig").Opcode.OP_FROMALTSTACK),
+        @intFromEnum(@import("opcode.zig").Opcode.OP_1),
     })));
 }
 
@@ -788,7 +854,7 @@ test "thread executeScript transfers state ownership to result" {
 
     var thread = ScriptThread.init(.{ .allocator = allocator });
     var result = try thread.executeScript(Script.init(&[_]u8{
-        @backingInt(@import("opcode.zig").Opcode.OP_1),
+        @intFromEnum(@import("opcode.zig").Opcode.OP_1),
     }));
     defer result.deinit(allocator);
 
@@ -802,7 +868,7 @@ test "thread verifyScriptsDetailed reports final false results without throwing"
     var result = verifyScriptsDetailed(.{
         .allocator = allocator,
     }, Script.init(&[_]u8{}), Script.init(&[_]u8{
-        @backingInt(@import("opcode.zig").Opcode.OP_0),
+        @intFromEnum(@import("opcode.zig").Opcode.OP_0),
     }));
     defer result.deinit(allocator);
 
@@ -820,7 +886,7 @@ test "thread verifyScriptsOutcome collapses owned detailed results" {
         verifyScriptsOutcome(
             .{ .allocator = allocator },
             Script.init(&[_]u8{}),
-            Script.init(&[_]u8{@backingInt(@import("opcode.zig").Opcode.OP_0)}),
+            Script.init(&[_]u8{@intFromEnum(@import("opcode.zig").Opcode.OP_0)}),
         ),
     );
 }
@@ -831,7 +897,7 @@ test "thread verifyScriptsDetailed reports script errors with owned state" {
     var result = verifyScriptsDetailed(.{
         .allocator = allocator,
     }, Script.init(&[_]u8{}), Script.init(&[_]u8{
-        @backingInt(@import("opcode.zig").Opcode.OP_FROMALTSTACK),
+        @intFromEnum(@import("opcode.zig").Opcode.OP_FROMALTSTACK),
     }));
     defer result.deinit(allocator);
 
@@ -847,7 +913,7 @@ test "thread verifyExecutableScriptsDetailed preserves code-part parse failures 
     var result = verifyExecutableScriptsDetailed(.{
         .allocator = allocator,
     }, Script.init(&[_]u8{}), Script.init(&[_]u8{
-        @backingInt(@import("opcode.zig").Opcode.OP_PUSHDATA1),
+        @intFromEnum(@import("opcode.zig").Opcode.OP_PUSHDATA1),
     }));
     defer result.deinit(allocator);
 
@@ -863,16 +929,16 @@ test "thread verifyScriptsTraced captures opcode snapshots before terminal failu
     var traced = verifyScriptsTraced(.{
         .allocator = allocator,
     }, Script.init(&[_]u8{}), Script.init(&[_]u8{
-        @backingInt(@import("opcode.zig").Opcode.OP_1),
-        @backingInt(@import("opcode.zig").Opcode.OP_FROMALTSTACK),
+        @intFromEnum(@import("opcode.zig").Opcode.OP_1),
+        @intFromEnum(@import("opcode.zig").Opcode.OP_FROMALTSTACK),
     }));
     defer traced.deinit(allocator);
 
     try std.testing.expectEqual(VerificationTerminal.script_error, traced.result.terminal);
     try std.testing.expectEqual(@as(usize, 2), traced.trace.steps.items.len);
     try std.testing.expectEqual(ScriptPhase.locking, traced.trace.steps.items[0].phase);
-    try std.testing.expectEqual(@as(u8, @backingInt(@import("opcode.zig").Opcode.OP_1)), traced.trace.steps.items[0].opcode_byte);
-    try std.testing.expectEqual(@as(u8, @backingInt(@import("opcode.zig").Opcode.OP_FROMALTSTACK)), traced.trace.steps.items[1].opcode_byte);
+    try std.testing.expectEqual(@as(u8, @intFromEnum(@import("opcode.zig").Opcode.OP_1)), traced.trace.steps.items[0].opcode_byte);
+    try std.testing.expectEqual(@as(u8, @intFromEnum(@import("opcode.zig").Opcode.OP_FROMALTSTACK)), traced.trace.steps.items[1].opcode_byte);
     try std.testing.expectEqual(@as(usize, 1), traced.trace.steps.items[1].stack.len);
     try std.testing.expectEqual(@as(?*const context.TraceStep, &traced.trace.steps.items[1]), traced.lastStep());
     try std.testing.expectEqual(@as(?*const context.TraceStep, &traced.trace.steps.items[1]), traced.failureStep());
@@ -921,7 +987,7 @@ test "thread verifyPrevoutSpendDetailed uses previous output directly" {
             .{
                 .satoshis = 1,
                 .locking_script = Script.init(&[_]u8{
-                    @backingInt(@import("opcode.zig").Opcode.OP_0),
+                    @intFromEnum(@import("opcode.zig").Opcode.OP_0),
                 }),
             },
         },
@@ -959,7 +1025,7 @@ test "thread verifyPrevoutSpendOutcome exposes compact results directly" {
             .{
                 .satoshis = 1,
                 .locking_script = Script.init(&[_]u8{
-                    @backingInt(@import("opcode.zig").Opcode.OP_0),
+                    @intFromEnum(@import("opcode.zig").Opcode.OP_0),
                 }),
             },
         },
@@ -1013,7 +1079,7 @@ test "thread legacy P2SH verifies CHECKSIG inside the redeem script" {
     var redeem: [35]u8 = undefined;
     redeem[0] = 33;
     @memcpy(redeem[1..34], &pubkey_sec1);
-    redeem[34] = @backingInt(@import("opcode.zig").Opcode.OP_CHECKSIG);
+    redeem[34] = @intFromEnum(@import("opcode.zig").Opcode.OP_CHECKSIG);
 
     const digest = try sighash.digest(allocator, &tx, 0, Script.init(&redeem), 1_000, sighash.SigHashType.all);
     const der = try private_key.signDigest256(digest.bytes);
@@ -1024,10 +1090,10 @@ test "thread legacy P2SH verifies CHECKSIG inside the redeem script" {
     // P2SH locking script: OP_HASH160 <hash160(redeem)> OP_EQUAL
     const redeem_hash = hash.hash160(&redeem).bytes;
     var locking: [23]u8 = undefined;
-    locking[0] = @backingInt(@import("opcode.zig").Opcode.OP_HASH160);
+    locking[0] = @intFromEnum(@import("opcode.zig").Opcode.OP_HASH160);
     locking[1] = 20;
     @memcpy(locking[2..22], &redeem_hash);
-    locking[22] = @backingInt(@import("opcode.zig").Opcode.OP_EQUAL);
+    locking[22] = @intFromEnum(@import("opcode.zig").Opcode.OP_EQUAL);
 
     var unlocking: std.ArrayListUnmanaged(u8) = .empty;
     defer unlocking.deinit(allocator);
@@ -1052,8 +1118,8 @@ test "thread checks the size of the full locking script, not just the executable
 
     const locking = try allocator.alloc(u8, flags.max_script_size + 1);
     defer allocator.free(locking);
-    @memset(locking, @backingInt(@import("opcode.zig").Opcode.OP_1));
-    locking[0] = @backingInt(@import("opcode.zig").Opcode.OP_RETURN);
+    @memset(locking, @intFromEnum(@import("opcode.zig").Opcode.OP_1));
+    locking[0] = @intFromEnum(@import("opcode.zig").Opcode.OP_RETURN);
 
     const tx = Transaction{
         .version = 1,

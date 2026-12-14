@@ -1,3 +1,4 @@
+//! Interpreter facade: verifies unlocking/locking script pairs through the thread API.
 const std = @import("std");
 const thread = @import("thread.zig");
 const Script = @import("script.zig").Script;
@@ -6,13 +7,20 @@ const OutPoint = @import("../transaction/outpoint.zig").OutPoint;
 const Output = @import("../transaction/output.zig").Output;
 const Transaction = @import("../transaction/transaction.zig").Transaction;
 
+/// Error set from the script engine.
 pub const Error = thread.Error;
+/// Which script is executing during verification.
 pub const ScriptPhase = thread.ScriptPhase;
+/// Final outcome category of a verification.
 pub const VerificationTerminal = thread.VerificationTerminal;
+/// Compact verification result (success, false result or script error).
 pub const VerificationOutcome = thread.VerificationOutcome;
+/// Detailed verification result with terminal, phase and final state.
 pub const VerificationResult = thread.VerificationResult;
+/// Verification result together with its execution trace.
 pub const TracedVerificationResult = thread.TracedVerificationResult;
 
+/// Inputs for verifying a spend against a locking script.
 pub const P2pkhSpendContext = struct {
     allocator: std.mem.Allocator,
     tx: *const Transaction,
@@ -23,6 +31,7 @@ pub const P2pkhSpendContext = struct {
     enable_legacy_p2sh: bool = false,
 };
 
+/// Inputs for verifying a spend against a previous output.
 pub const PrevoutSpendContext = struct {
     allocator: std.mem.Allocator,
     tx: *const Transaction,
@@ -32,12 +41,14 @@ pub const PrevoutSpendContext = struct {
     enable_legacy_p2sh: bool = false,
 };
 
+/// Returns true when the scripts verify; script errors propagate.
 pub fn verify(ctx: P2pkhSpendContext) Error!bool {
     var result = verifyDetailed(ctx);
     defer result.deinit(ctx.allocator);
     return result.toLegacy();
 }
 
+/// Verifies and collapses the result to a compact outcome.
 pub fn verifyOutcome(ctx: P2pkhSpendContext) VerificationOutcome {
     return thread.verifyExecutableScriptsWithLegacyP2SHOutcome(
         .forSpend(ctx.allocator, ctx.tx, ctx.input_index, ctx.previous_satoshis),
@@ -47,6 +58,7 @@ pub fn verifyOutcome(ctx: P2pkhSpendContext) VerificationOutcome {
     );
 }
 
+/// Verifies and returns the full result with final state; caller deinits.
 pub fn verifyDetailed(ctx: P2pkhSpendContext) VerificationResult {
     return thread.verifyExecutableScriptsWithLegacyP2SHDetailed(
         .forSpend(ctx.allocator, ctx.tx, ctx.input_index, ctx.previous_satoshis),
@@ -56,6 +68,7 @@ pub fn verifyDetailed(ctx: P2pkhSpendContext) VerificationResult {
     );
 }
 
+/// Like `verifyDetailed` but also records an execution trace.
 pub fn verifyTraced(ctx: P2pkhSpendContext) TracedVerificationResult {
     return thread.verifyExecutableScriptsWithLegacyP2SHTraced(
         .forSpend(ctx.allocator, ctx.tx, ctx.input_index, ctx.previous_satoshis),
@@ -65,6 +78,7 @@ pub fn verifyTraced(ctx: P2pkhSpendContext) TracedVerificationResult {
     );
 }
 
+/// Returns true when the spend verifies against the previous output.
 pub fn verifyPrevout(ctx: PrevoutSpendContext) Error!bool {
     return thread.verifyPrevoutSpendWithLegacyP2SH(
         ctx.allocator,
@@ -76,6 +90,7 @@ pub fn verifyPrevout(ctx: PrevoutSpendContext) Error!bool {
     );
 }
 
+/// Verifies against the previous output and returns a compact outcome.
 pub fn verifyPrevoutOutcome(ctx: PrevoutSpendContext) VerificationOutcome {
     return thread.verifyPrevoutSpendWithLegacyP2SHOutcome(
         ctx.allocator,
@@ -87,6 +102,7 @@ pub fn verifyPrevoutOutcome(ctx: PrevoutSpendContext) VerificationOutcome {
     );
 }
 
+/// Verifies against the previous output and returns the full result.
 pub fn verifyPrevoutDetailed(ctx: PrevoutSpendContext) VerificationResult {
     return thread.verifyPrevoutSpendWithLegacyP2SHDetailed(
         ctx.allocator,
@@ -98,6 +114,7 @@ pub fn verifyPrevoutDetailed(ctx: PrevoutSpendContext) VerificationResult {
     );
 }
 
+/// Like `verifyPrevoutDetailed` but also records an execution trace.
 pub fn verifyPrevoutTraced(ctx: PrevoutSpendContext) TracedVerificationResult {
     return thread.verifyPrevoutSpendWithLegacyP2SHTraced(
         ctx.allocator,
@@ -127,7 +144,7 @@ test "interpreter verifyDetailed exposes structured false results" {
             .{
                 .satoshis = 1,
                 .locking_script = Script.init(&[_]u8{
-                    @backingInt(@import("opcode.zig").Opcode.OP_0),
+                    @intFromEnum(@import("opcode.zig").Opcode.OP_0),
                 }),
             },
         },
@@ -167,7 +184,7 @@ test "interpreter verifyOutcome exposes compact false results" {
             .{
                 .satoshis = 1,
                 .locking_script = Script.init(&[_]u8{
-                    @backingInt(@import("opcode.zig").Opcode.OP_0),
+                    @intFromEnum(@import("opcode.zig").Opcode.OP_0),
                 }),
             },
         },
@@ -202,7 +219,7 @@ test "interpreter verifyPrevoutDetailed exposes structured false results" {
             .{
                 .satoshis = 1,
                 .locking_script = Script.init(&[_]u8{
-                    @backingInt(@import("opcode.zig").Opcode.OP_0),
+                    @intFromEnum(@import("opcode.zig").Opcode.OP_0),
                 }),
             },
         },
@@ -241,7 +258,7 @@ test "interpreter verifyPrevoutOutcome exposes compact false results" {
             .{
                 .satoshis = 1,
                 .locking_script = Script.init(&[_]u8{
-                    @backingInt(@import("opcode.zig").Opcode.OP_0),
+                    @intFromEnum(@import("opcode.zig").Opcode.OP_0),
                 }),
             },
         },
@@ -262,12 +279,12 @@ test "interpreter verifyPrevout can explicitly execute legacy P2SH redeem script
     const hash = @import("../crypto/hash.zig");
     const Opcode = @import("opcode.zig").Opcode;
 
-    const redeem_script_bytes = [_]u8{@backingInt(Opcode.OP_0)};
+    const redeem_script_bytes = [_]u8{@intFromEnum(Opcode.OP_0)};
     const redeem_hash = hash.hash160(&redeem_script_bytes);
     const p2sh_locking_script = [_]u8{
-        @backingInt(Opcode.OP_HASH160),
+        @intFromEnum(Opcode.OP_HASH160),
         0x14,
-    } ++ redeem_hash.bytes ++ [_]u8{@backingInt(Opcode.OP_EQUAL)};
+    } ++ redeem_hash.bytes ++ [_]u8{@intFromEnum(Opcode.OP_EQUAL)};
     const unlocking_script_bytes = [_]u8{ 0x01, 0x00 };
 
     var tx = Transaction{
@@ -285,7 +302,7 @@ test "interpreter verifyPrevout can explicitly execute legacy P2SH redeem script
         .outputs = &[_]Output{
             .{
                 .satoshis = 1,
-                .locking_script = Script.init(&[_]u8{@backingInt(Opcode.OP_1)}),
+                .locking_script = Script.init(&[_]u8{@intFromEnum(Opcode.OP_1)}),
             },
         },
         .lock_time = 0,

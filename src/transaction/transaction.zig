@@ -1,12 +1,19 @@
+//! Legacy transaction model: serialization, parsing, cloning, txid and fee
+//! convenience wrappers.
+
 const std = @import("std");
 const crypto = @import("../crypto/lib.zig");
 const primitives = @import("../primitives/lib.zig");
+/// Transaction input (re-exported for convenience).
 pub const Input = @import("input.zig").Input;
+/// Transaction output (re-exported for convenience).
 pub const Output = @import("output.zig").Output;
 const MerklePath = @import("../spv/merkle_path.zig").MerklePath;
 const PathElement = @import("../spv/merkle_path.zig").PathElement;
 const fees = @import("fees.zig");
 
+/// Legacy transaction with an optional merkle path and ownership flags.
+/// `deinit` releases only what `owns_buffers`/`owns_merkle_path` allow.
 pub const Transaction = struct {
     version: i32,
     inputs: []const Input,
@@ -32,6 +39,7 @@ pub const Transaction = struct {
         };
     }
 
+    /// Length of the canonical legacy serialization in bytes.
     pub fn serializedLen(self: *const Transaction) usize {
         var len: usize = 4;
         len += primitives.varint.VarInt.encodedLen(self.inputs.len);
@@ -53,6 +61,8 @@ pub const Transaction = struct {
         return len;
     }
 
+    /// Serializes the transaction in the legacy format; the caller frees the
+    /// returned buffer.
     pub fn serialize(self: *const Transaction, allocator: std.mem.Allocator) ![]u8 {
         const len = self.serializedLen();
         var out = try allocator.alloc(u8, len);
@@ -91,12 +101,15 @@ pub const Transaction = struct {
         return out;
     }
 
+    /// Parses a hex-encoded transaction; the caller frees it with `deinit`.
     pub fn parseHex(allocator: std.mem.Allocator, hex_text: []const u8) !Transaction {
         const bytes = try primitives.hex.decode(allocator, hex_text);
         defer allocator.free(bytes);
         return try parse(allocator, bytes);
     }
 
+    /// Parses exactly one transaction from `bytes`; trailing bytes are
+    /// rejected with `InvalidEncoding`.
     pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) !Transaction {
         var cursor: usize = 0;
         var tx = try parseFromCursor(allocator, bytes, &cursor);
@@ -107,6 +120,11 @@ pub const Transaction = struct {
         return tx;
     }
 
+    /// Parses one transaction starting at `cursor` and advances it.
+    ///
+    /// Accepts the extended format that embeds source outputs. Fails with
+    /// `EndOfStream`, `InvalidAmount`, `NonCanonical` or `Overflow` on
+    /// malformed input; the caller owns the result.
     pub fn parseFromCursor(
         allocator: std.mem.Allocator,
         bytes: []const u8,
@@ -248,6 +266,8 @@ pub const Transaction = struct {
         };
     }
 
+    /// Releases the merkle path and buffers this transaction owns; borrowed
+    /// data is left untouched.
     pub fn deinit(self: Transaction, allocator: std.mem.Allocator) void {
         if (self.owns_merkle_path) {
             if (self.merkle_path) |mp| {
@@ -268,6 +288,7 @@ pub const Transaction = struct {
         allocator.free(self.outputs);
     }
 
+    /// Copies inputs and outputs but shares the merkle path (not owned).
     pub fn shallowClone(self: *const Transaction, allocator: std.mem.Allocator) !Transaction {
         return .{
             .version = self.version,
@@ -280,6 +301,7 @@ pub const Transaction = struct {
         };
     }
 
+    /// Deep copy, including a cloned merkle path when present.
     pub fn clone(self: *const Transaction, allocator: std.mem.Allocator) !Transaction {
         var copy = try self.shallowClone(allocator);
         if (self.merkle_path) |mp| {
@@ -289,34 +311,41 @@ pub const Transaction = struct {
         return copy;
     }
 
+    /// Double-SHA256 of the legacy serialization (the transaction id).
     pub fn txid(self: *const Transaction, allocator: std.mem.Allocator) !crypto.Hash256 {
         const serialized = try self.serialize(allocator);
         defer allocator.free(serialized);
         return crypto.hash.hash256(serialized);
     }
 
+    /// True when the single input spends the coinbase outpoint.
     pub fn isCoinbase(self: *const Transaction) bool {
         if (self.inputs.len != 1) return false;
         const input = self.inputs[0];
         return input.previous_outpoint.txid.eql(.zero()) and input.previous_outpoint.index == std.math.maxInt(u32);
     }
 
+    /// Sum of input source-output values; see `fees.totalInputSatoshis`.
     pub fn totalInputSatoshis(self: *const Transaction) !u64 {
         return fees.totalInputSatoshis(self);
     }
 
+    /// Sum of output values; see `fees.totalOutputSatoshis`.
     pub fn totalOutputSatoshis(self: *const Transaction) !u64 {
         return fees.totalOutputSatoshis(self);
     }
 
+    /// Inputs minus outputs; see `fees.getFee`.
     pub fn getFee(self: *const Transaction) !u64 {
         return fees.getFee(self);
     }
 
+    /// Applies `model` and distributes change; see `fees.fee`.
     pub fn applyFee(self: *Transaction, allocator: std.mem.Allocator, model: anytype, dist: fees.ChangeDistribution) !void {
         try fees.fee(self, allocator, model, dist);
     }
 
+    /// Hex encoding of the legacy serialization; the caller frees it.
     pub fn hex(self: *const Transaction, allocator: std.mem.Allocator) ![]u8 {
         const raw = try self.serialize(allocator);
         defer allocator.free(raw);
@@ -325,6 +354,8 @@ pub const Transaction = struct {
         return out;
     }
 
+    /// Serializes the extended format that embeds each input's source output;
+    /// the caller frees the returned buffer.
     pub fn serializeExtended(self: *const Transaction, allocator: std.mem.Allocator) ![]u8 {
         var len: usize = 4 + 6;
         len += primitives.varint.VarInt.encodedLen(self.inputs.len);
@@ -397,6 +428,7 @@ pub const Transaction = struct {
         return out;
     }
 
+    /// Hex encoding of `serializeExtended`; the caller frees it.
     pub fn extendedHex(self: *const Transaction, allocator: std.mem.Allocator) ![]u8 {
         const raw = try self.serializeExtended(allocator);
         defer allocator.free(raw);
@@ -413,6 +445,7 @@ fn cloneScriptSlice(allocator: std.mem.Allocator, bytes: []const u8) !@import(".
     };
 }
 
+/// Returns the source output attached to `input`, if any.
 pub fn sourceOutputForInput(input: *const Input) ?Output {
     return input.source_output;
 }

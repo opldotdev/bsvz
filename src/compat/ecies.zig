@@ -4,8 +4,11 @@ const std = @import("std");
 const ecies = @import("../crypto/ecies.zig");
 const ec = @import("../primitives/ec.zig");
 
+/// Errors from the underlying ECIES implementation.
 pub const Error = ecies.Error;
 
+/// Electrum (BIE1) encrypt. `from_priv` null uses a random ephemeral key;
+/// `no_key` omits the ephemeral pubkey. Caller frees the result.
 pub fn electrumEncryptAlloc(
     allocator: std.mem.Allocator,
     message: []const u8,
@@ -16,6 +19,7 @@ pub fn electrumEncryptAlloc(
     return ecies.electrumEncryptAlloc(allocator, message, to_pub.inner, if (from_priv) |k| k.inner else null, no_key);
 }
 
+/// Electrum (BIE1) decrypt. Caller frees the plaintext.
 pub fn electrumDecryptAlloc(
     allocator: std.mem.Allocator,
     encrypted: []const u8,
@@ -25,6 +29,8 @@ pub fn electrumDecryptAlloc(
     return ecies.electrumDecryptAlloc(allocator, encrypted, to_priv.inner, if (from_pub) |k| k.inner else null);
 }
 
+/// Bitcore ECIES encrypt with an explicit IV (null means the legacy zero IV).
+/// Caller frees the result.
 pub fn bitcoreEncryptAlloc(
     allocator: std.mem.Allocator,
     message: []const u8,
@@ -35,6 +41,7 @@ pub fn bitcoreEncryptAlloc(
     return ecies.bitcoreEncryptAlloc(allocator, message, to_pub.inner, if (from_priv) |k| k.inner else null, iv_in);
 }
 
+/// Bitcore ECIES encrypt with a random IV (recommended). Caller frees the result.
 pub fn bitcoreEncryptRandomIvAlloc(
     allocator: std.mem.Allocator,
     message: []const u8,
@@ -44,6 +51,7 @@ pub fn bitcoreEncryptRandomIvAlloc(
     return ecies.bitcoreEncryptRandomIvAlloc(allocator, message, to_pub.inner, if (from_priv) |k| k.inner else null);
 }
 
+/// Bitcore ECIES decrypt. Caller frees the plaintext.
 pub fn bitcoreDecryptAlloc(
     allocator: std.mem.Allocator,
     encrypted: []const u8,

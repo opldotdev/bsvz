@@ -1,5 +1,8 @@
+//! Merkle parent hashing for SPV proofs.
+
 const crypto = @import("../crypto/lib.zig");
 
+/// Double-SHA256 of the concatenated child hashes (`left || right`).
 pub fn MerkleTreeParent(left: crypto.Hash256, right: crypto.Hash256) crypto.Hash256 {
     var concat: [64]u8 = undefined;
     @memcpy(concat[0..32], &left.bytes);

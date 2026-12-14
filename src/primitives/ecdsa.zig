@@ -1,23 +1,29 @@
+//! ECDSA signatures over secp256k1: DER encoding, low-S normalization and digest verification.
+
 const std = @import("std");
 const secp256k1 = @import("../crypto/secp256k1.zig");
 const sig = @import("../crypto/signature.zig");
 
 const StdSig = std.crypto.sign.ecdsa.EcdsaSecp256k1Sha256oSha256.Signature;
 
+/// An ECDSA signature as big-endian `r` and `s` scalars.
 pub const Signature = struct {
     r: [32]u8,
     s: [32]u8,
 
+    /// Parses a DER-encoded ECDSA signature; returns `error.InvalidEncoding` when malformed.
     pub fn fromDer(der: []const u8) !Signature {
         const parsed = StdSig.fromDer(der) catch return error.InvalidEncoding;
         return .{ .r = parsed.r, .s = parsed.s };
     }
 
+    /// Encodes as DER into `out` and returns the encoded slice.
     pub fn toDer(self: Signature, out: *[sig.max_der_signature_len]u8) []const u8 {
         const parsed = StdSig{ .r = self.r, .s = self.s };
         return parsed.toDer(out);
     }
 
+    /// Encodes as DER with low-S normalization (Bitcoin canonical form).
     pub fn toDerCanonical(self: Signature, out: *[sig.max_der_signature_len]u8) []const u8 {
         const r = self.r;
         var s = self.s;
@@ -28,6 +34,7 @@ pub const Signature = struct {
         return parsed.toDer(out);
     }
 
+    /// Verifies the signature over a 32-byte digest against `pub_key` (low-S normalized first).
     pub fn verifyDigest(self: Signature, digest: [32]u8, pub_key: secp256k1.PublicKey) !bool {
         var buf: [sig.max_der_signature_len]u8 = undefined;
         const der = self.toDerCanonical(&buf);

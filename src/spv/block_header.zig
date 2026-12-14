@@ -9,6 +9,7 @@ const crypto = @import("../crypto/lib.zig");
 const primitives = @import("../primitives/lib.zig");
 const MerklePath = @import("merkle_path.zig").MerklePath;
 
+/// An 80-byte Bitcoin block header; integer fields are little-endian on the wire.
 pub const BlockHeader = struct {
     version: i32,
     previous_block: crypto.Hash256,
@@ -17,8 +18,11 @@ pub const BlockHeader = struct {
     bits: u32,
     nonce: u32,
 
+    /// Size of a serialized header in bytes.
     pub const serialized_len: usize = 80;
 
+    /// Parse a header from `bytes`; trailing bytes are ignored.
+    /// Returns `error.EndOfStream` when fewer than 80 bytes are available.
     pub fn parse(bytes: []const u8) !BlockHeader {
         if (bytes.len < serialized_len) return error.EndOfStream;
         return .{
@@ -31,6 +35,7 @@ pub const BlockHeader = struct {
         };
     }
 
+    /// Serialize to the canonical 80-byte wire format.
     pub fn serialize(self: BlockHeader) [serialized_len]u8 {
         var out: [serialized_len]u8 = undefined;
         std.mem.writeInt(i32, out[0..4], self.version, .little);

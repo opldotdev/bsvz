@@ -4,6 +4,7 @@ const util = @import("../util.zig");
 const ec = @import("../primitives/ec.zig");
 const DerSignature = @import("../crypto/signature.zig").DerSignature;
 
+/// Wire prefix bytes (`BB3\x01`).
 pub const version_bytes = [4]u8{ 0x42, 0x42, 0x33, 0x01 };
 
 /// Placeholder private key used when signing/verifying for "anyone" (go `PrivateKeyFromBytes([]byte{1})`).
@@ -78,6 +79,7 @@ pub fn signAlloc(
     return signAllocWithKeyId(allocator, message, signer, recipient, key_id);
 }
 
+/// Failures when parsing or verifying a BRC-77 signature.
 pub const VerifyError = error{
     VersionMismatch,
     RecipientRequired,

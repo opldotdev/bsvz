@@ -1,6 +1,8 @@
+//! Script byte helpers: concatenation, substrings and OP_RETURN state separation.
 const std = @import("std");
 const Script = @import("script.zig").Script;
 
+/// Allocates `left ++ right`; caller frees.
 pub fn cat(allocator: std.mem.Allocator, left: []const u8, right: []const u8) ![]u8 {
     var out = try allocator.alloc(u8, left.len + right.len);
     @memcpy(out[0..left.len], left);
@@ -8,12 +10,15 @@ pub fn cat(allocator: std.mem.Allocator, left: []const u8, right: []const u8) ![
     return out;
 }
 
+/// Allocates up to `len` bytes from `start`; caller frees.
 pub fn substr(allocator: std.mem.Allocator, bytes: []const u8, start: usize, len: usize) ![]u8 {
     if (start >= bytes.len) return allocator.alloc(u8, 0);
     const end = start + @min(len, bytes.len - start);
     return allocator.dupe(u8, bytes[start..end]);
 }
 
+/// Returns the offset of the first top-level OP_RETURN, skipping pushdata and
+/// conditionals; null when the script has none.
 pub fn findStateSeparatorOpReturnOffset(script: []const u8) error{InvalidPushData}!?usize {
     var cursor: usize = 0;
     var conditional_depth: usize = 0;
@@ -69,6 +74,7 @@ pub fn findStateSeparatorOpReturnOffset(script: []const u8) error{InvalidPushDat
     return null;
 }
 
+/// Returns the script bytes before the state-separator OP_RETURN (borrowed).
 pub fn executableCodePart(script: Script) error{InvalidPushData}!Script {
     const offset = try findStateSeparatorOpReturnOffset(script.bytes);
     return Script.init(if (offset) |value| script.bytes[0..value] else script.bytes);

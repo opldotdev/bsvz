@@ -1,7 +1,10 @@
+//! Transaction verification: scripts, merkle proofs and BEEF ancestry.
+
 const std = @import("std");
 const interpreter = @import("../script/interpreter.zig");
 const txmod = @import("../transaction/lib.zig");
 
+/// Errors from script interpretation plus SPV-specific failures.
 pub const Error = interpreter.Error || error{
     FeeTooLow,
     InvalidBeef,
@@ -11,12 +14,16 @@ pub const Error = interpreter.Error || error{
     ScriptVerificationFailed,
 };
 
+/// Chain tracker that accepts every root; only for tests and offline checks.
 pub const GullibleChainTracker = struct {
+    /// Always returns true; performs no chain validation.
     pub fn isValidRootForHeight(_: GullibleChainTracker, _: @import("../crypto/lib.zig").Hash256, _: u32) !bool {
         return true;
     }
 };
 
+/// Verify a transaction and its ancestry: merkle proofs, input scripts and an
+/// optional fee model. Returns true when everything checks out.
 pub fn verify(
     allocator: std.mem.Allocator,
     tx: *const txmod.Transaction,
@@ -92,6 +99,8 @@ pub fn verifyWithAncestry(
     return true;
 }
 
+/// Verify a BEEF envelope from `root_txid`: validates the envelope, then walks
+/// ancestors checking merkle proofs, scripts and the optional fee model.
 pub fn verifyBeef(
     allocator: std.mem.Allocator,
     beef: *const txmod.Beef,
@@ -155,6 +164,7 @@ pub fn verifyBeef(
     return true;
 }
 
+/// Verify only the input scripts of `tx`, accepting any merkle root.
 pub fn verifyScripts(allocator: std.mem.Allocator, tx: *const txmod.Transaction) !bool {
     return verify(allocator, tx, GullibleChainTracker{}, null);
 }

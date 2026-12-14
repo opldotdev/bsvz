@@ -1,17 +1,22 @@
+//! P2PKH address encoding and decoding (base58check).
+
 const std = @import("std");
 const crypto = @import("../crypto/lib.zig");
 const primitives = @import("../primitives/lib.zig");
 const script = @import("../script/lib.zig");
 
+/// Address-specific decode failures; base58 errors propagate unchanged.
 pub const Error = error{
     InvalidAddressPayload,
     InvalidNetworkPrefix,
 };
 
+/// Decoded P2PKH address: network plus the 20-byte public key hash.
 pub const P2pkhAddress = struct {
     network: primitives.network.Network,
     pubkey_hash: crypto.Hash160,
 
+    /// Encode as base58check. Caller frees the result.
     pub fn encode(self: P2pkhAddress, allocator: std.mem.Allocator) ![]u8 {
         var payload: [21]u8 = undefined;
         payload[0] = self.network.p2pkhPrefix();
@@ -19,11 +24,13 @@ pub const P2pkhAddress = struct {
         return primitives.base58.encodeCheck(allocator, &payload);
     }
 
+    /// Standard P2PKH locking script paying to this address.
     pub fn lockingScript(self: P2pkhAddress) [script.templates.p2pkh.locking_script_len]u8 {
         return script.templates.p2pkh.encode(self.pubkey_hash);
     }
 };
 
+/// Encode a public key hash as a P2PKH address. Caller frees the result.
 pub fn encodeP2pkh(
     allocator: std.mem.Allocator,
     network: primitives.network.Network,
@@ -35,6 +42,8 @@ pub fn encodeP2pkh(
     }).encode(allocator);
 }
 
+/// Hash `public_key` (compressed SEC1) and encode it as a P2PKH address.
+/// Caller frees the result.
 pub fn encodeP2pkhFromPublicKey(
     allocator: std.mem.Allocator,
     network: primitives.network.Network,
@@ -43,6 +52,8 @@ pub fn encodeP2pkhFromPublicKey(
     return encodeP2pkh(allocator, network, crypto.hash.hash160(&public_key.toCompressedSec1()));
 }
 
+/// Decode a base58check P2PKH address. `allocator` is only used for scratch
+/// memory; the returned value owns no memory.
 pub fn decodeP2pkh(allocator: std.mem.Allocator, address: []const u8) !P2pkhAddress {
     const payload = try primitives.base58.decodeCheck(allocator, address);
     defer allocator.free(payload);

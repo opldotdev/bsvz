@@ -8,6 +8,7 @@ const StaticStringMap = std.static_string_map.StaticStringMap;
 const HmacSha512 = std.crypto.auth.hmac.sha2.HmacSha512;
 const std_crypto_errors = @import("std").crypto.errors;
 
+/// BIP39 errors plus allocation and crypto-parameter errors.
 pub const Error = error{
     EntropyLengthInvalid,
     InvalidMnemonic,
@@ -42,6 +43,7 @@ const word_map: StaticStringMap(u16) = blk: {
     break :blk StaticStringMap(u16).initComptime(pairs);
 };
 
+/// English wordlist index for `word`, or null when it is not a BIP39 word.
 pub fn wordIndex(word: []const u8) ?u16 {
     return word_map.get(word);
 }
@@ -50,6 +52,8 @@ fn validateEntropyBits(bit_len: usize) Error!void {
     if (bit_len % 32 != 0 or bit_len < 128 or bit_len > 256) return error.EntropyLengthInvalid;
 }
 
+/// Generates `bit_size` bits (128..256, multiple of 32) of random entropy.
+/// Allocates; caller frees.
 pub fn newEntropy(allocator: std.mem.Allocator, bit_size: usize) Error![]u8 {
     try validateEntropyBits(bit_size);
     const n = bit_size / 8;
@@ -212,6 +216,7 @@ fn u512ToBeMinimal(x: u512, stack: *[64]u8) []const u8 {
     return stack[pos..64];
 }
 
+/// PBKDF2-HMAC-SHA512 seed (64 bytes) from mnemonic and passphrase; no checksum validation.
 pub fn newSeed(allocator: std.mem.Allocator, mnemonic: []const u8, passphrase: []const u8) Error![64]u8 {
     const salt = try std.fmt.allocPrint(allocator, "mnemonic{s}", .{passphrase});
     defer allocator.free(salt);
@@ -220,12 +225,14 @@ pub fn newSeed(allocator: std.mem.Allocator, mnemonic: []const u8, passphrase: [
     return dk;
 }
 
+/// Like `newSeed`, but validates the mnemonic (words and checksum) first.
 pub fn newSeedChecked(allocator: std.mem.Allocator, mnemonic: []const u8, passphrase: []const u8) Error![64]u8 {
     var scratch: [32]u8 = undefined;
     _ = try entropyFromMnemonicInto(mnemonic, &scratch);
     return newSeed(allocator, mnemonic, passphrase);
 }
 
+/// True when `mnemonic` has a valid word count, words and checksum.
 pub fn isMnemonicValid(mnemonic: []const u8) bool {
     var scratch: [32]u8 = undefined;
     _ = entropyFromMnemonicInto(mnemonic, &scratch) catch return false;

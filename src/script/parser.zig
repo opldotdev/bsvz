@@ -1,25 +1,32 @@
+//! Script parsing: chunk iteration, validation and serialization.
 const std = @import("std");
 const errors = @import("errors.zig");
 const chunk = @import("chunk.zig");
 const Opcode = @import("opcode.zig").Opcode;
 const Script = @import("script.zig").Script;
 
+/// Parser errors: malformed script or allocation failure.
 pub const Error = errors.ScriptError || error{OutOfMemory};
 
+/// Iterates script chunks, tracking conditionals and the top-level OP_RETURN tail.
 pub const ScriptIterator = struct {
     bytes: []const u8,
     cursor: usize = 0,
     conditional_depth: usize = 0,
     done: bool = false,
 
+    /// Starts iterating a script.
     pub fn init(script: Script) ScriptIterator {
         return .{ .bytes = script.bytes };
     }
 
+    /// Starts iterating raw script bytes.
     pub fn initBytes(bytes: []const u8) ScriptIterator {
         return .{ .bytes = bytes };
     }
 
+    /// Returns the next chunk or null at the end; a top-level OP_RETURN yields
+    /// the remaining bytes as raw `op_return_data`.
     pub fn next(self: *ScriptIterator) errors.ScriptError!?chunk.ScriptChunk {
         if (self.done or self.cursor >= self.bytes.len) return null;
 
@@ -49,7 +56,7 @@ pub const ScriptIterator = struct {
             return .{ .push_data = .{ .data = data, .encoding = .direct } };
         }
 
-        if (opcode_byte == @backingInt(Opcode.OP_PUSHDATA1)) {
+        if (opcode_byte == @intFromEnum(Opcode.OP_PUSHDATA1)) {
             if (self.cursor >= self.bytes.len) return error.InvalidPushData;
             const len = self.bytes[self.cursor];
             self.cursor += 1;
@@ -59,7 +66,7 @@ pub const ScriptIterator = struct {
             return .{ .push_data = .{ .data = data, .encoding = .OP_PUSHDATA1 } };
         }
 
-        if (opcode_byte == @backingInt(Opcode.OP_PUSHDATA2)) {
+        if (opcode_byte == @intFromEnum(Opcode.OP_PUSHDATA2)) {
             if (2 > self.bytes.len - self.cursor) return error.InvalidPushData;
             const len = std.mem.readInt(u16, self.bytes[self.cursor..][0..2], .little);
             self.cursor += 2;
@@ -69,7 +76,7 @@ pub const ScriptIterator = struct {
             return .{ .push_data = .{ .data = data, .encoding = .OP_PUSHDATA2 } };
         }
 
-        if (opcode_byte == @backingInt(Opcode.OP_PUSHDATA4)) {
+        if (opcode_byte == @intFromEnum(Opcode.OP_PUSHDATA4)) {
             if (4 > self.bytes.len - self.cursor) return error.InvalidPushData;
             const len32 = std.mem.readInt(u32, self.bytes[self.cursor..][0..4], .little);
             const len = std.math.cast(usize, len32) orelse return error.Overflow;
@@ -98,10 +105,12 @@ fn countChunks(script: Script) Error!usize {
     return count;
 }
 
+/// Validates that the script parses as a sequence of chunks.
 pub fn validate(script: Script) Error!void {
     _ = try countChunks(script);
 }
 
+/// Parses all chunks; caller frees the returned slice.
 pub fn parseAlloc(allocator: std.mem.Allocator, script: Script) Error![]chunk.ScriptChunk {
     var chunks: std.ArrayListUnmanaged(chunk.ScriptChunk) = .empty;
     errdefer chunks.deinit(allocator);
@@ -115,6 +124,7 @@ pub fn parseAlloc(allocator: std.mem.Allocator, script: Script) Error![]chunk.Sc
     return try chunks.toOwnedSlice(allocator);
 }
 
+/// Serialized byte length of parsed chunks.
 pub fn serializedLen(chunks: []const chunk.ScriptChunk) usize {
     var len: usize = 0;
     for (chunks) |item| {
@@ -134,6 +144,7 @@ pub fn serializedLen(chunks: []const chunk.ScriptChunk) usize {
     return len;
 }
 
+/// Serializes chunks back to script bytes; caller frees.
 pub fn serializeAlloc(allocator: std.mem.Allocator, chunks: []const chunk.ScriptChunk) Error![]u8 {
     var out = try allocator.alloc(u8, serializedLen(chunks));
     errdefer allocator.free(out);
@@ -172,7 +183,7 @@ pub fn serializeAlloc(allocator: std.mem.Allocator, chunks: []const chunk.Script
                 cursor += push.data.len;
             },
             .op_return_data => |data| {
-                out[cursor] = @backingInt(Opcode.OP_RETURN);
+                out[cursor] = @intFromEnum(Opcode.OP_RETURN);
                 cursor += 1;
                 @memcpy(out[cursor..][0..data.len], data);
                 cursor += data.len;
@@ -184,6 +195,7 @@ pub fn serializeAlloc(allocator: std.mem.Allocator, chunks: []const chunk.Script
     return out;
 }
 
+/// Whether the script contains only push operations.
 pub fn isPushOnly(script: Script) Error!bool {
     var iter = ScriptIterator.init(script);
     while (try iter.next()) |c| {
@@ -220,6 +232,7 @@ pub fn isPushOnly(script: Script) Error!bool {
     return true;
 }
 
+/// Whether the script contains OP_CODESEPARATOR.
 pub fn hasCodeSeparator(script: Script) Error!bool {
     var iter = ScriptIterator.init(script);
     while (try iter.next()) |c| {
@@ -259,8 +272,8 @@ test "parser roundtrips mixed push encodings" {
 test "parser treats top-level op_return tail as raw data like go-sdk" {
     const allocator = std.testing.allocator;
     const script = Script.init(&[_]u8{
-        @backingInt(Opcode.OP_RETURN),
-        @backingInt(Opcode.OP_PUSHDATA1),
+        @intFromEnum(Opcode.OP_RETURN),
+        @intFromEnum(Opcode.OP_PUSHDATA1),
         0x01,
     });
 
@@ -270,7 +283,7 @@ test "parser treats top-level op_return tail as raw data like go-sdk" {
     try std.testing.expectEqual(@as(usize, 1), chunks.len);
     try std.testing.expect(chunks[0] == .op_return_data);
     try std.testing.expectEqualSlices(u8, &[_]u8{
-        @backingInt(Opcode.OP_PUSHDATA1),
+        @intFromEnum(Opcode.OP_PUSHDATA1),
         0x01,
     }, chunks[0].op_return_data);
 
@@ -282,8 +295,8 @@ test "parser treats top-level op_return tail as raw data like go-sdk" {
 test "parser preserves malformed top-level op_return tail bytes verbatim" {
     const allocator = std.testing.allocator;
     const script = Script.init(&[_]u8{
-        @backingInt(Opcode.OP_RETURN),
-        @backingInt(Opcode.OP_PUSHDATA4),
+        @intFromEnum(Opcode.OP_RETURN),
+        @intFromEnum(Opcode.OP_PUSHDATA4),
         0x01,
         0x00,
     });
@@ -294,7 +307,7 @@ test "parser preserves malformed top-level op_return tail bytes verbatim" {
     try std.testing.expectEqual(@as(usize, 1), chunks.len);
     try std.testing.expect(chunks[0] == .op_return_data);
     try std.testing.expectEqualSlices(u8, &[_]u8{
-        @backingInt(Opcode.OP_PUSHDATA4),
+        @intFromEnum(Opcode.OP_PUSHDATA4),
         0x01,
         0x00,
     }, chunks[0].op_return_data);
@@ -308,7 +321,7 @@ test "parser still validates malformed pushdata before op_return" {
     const allocator = std.testing.allocator;
 
     try std.testing.expectError(error.InvalidPushData, parseAlloc(allocator, Script.init(&[_]u8{
-        @backingInt(Opcode.OP_PUSHDATA1),
+        @intFromEnum(Opcode.OP_PUSHDATA1),
         0x02,
         0xaa,
     })));
@@ -318,61 +331,61 @@ test "parser does not short-circuit nested op_return before malformed pushdata" 
     const allocator = std.testing.allocator;
 
     try std.testing.expectError(error.InvalidPushData, parseAlloc(allocator, Script.init(&[_]u8{
-        @backingInt(Opcode.OP_1),
-        @backingInt(Opcode.OP_IF),
-        @backingInt(Opcode.OP_RETURN),
-        @backingInt(Opcode.OP_PUSHDATA1),
+        @intFromEnum(Opcode.OP_1),
+        @intFromEnum(Opcode.OP_IF),
+        @intFromEnum(Opcode.OP_RETURN),
+        @intFromEnum(Opcode.OP_PUSHDATA1),
         0x03,
         0xaa,
-        @backingInt(Opcode.OP_ENDIF),
+        @intFromEnum(Opcode.OP_ENDIF),
     })));
 }
 
 test "isPushOnly rejects non-push opcodes and malformed pushes" {
     try std.testing.expect(try isPushOnly(Script.init(&[_]u8{ 0x51, 0x01, 0xaa })));
-    try std.testing.expect(!(try isPushOnly(Script.init(&[_]u8{@backingInt(Opcode.OP_DUP)}))));
+    try std.testing.expect(!(try isPushOnly(Script.init(&[_]u8{@intFromEnum(Opcode.OP_DUP)}))));
     try std.testing.expectError(error.InvalidPushData, isPushOnly(Script.init(&[_]u8{ 0x02, 0xaa })));
 }
 
 test "isPushOnly treats top-level op_return as non-push without parsing the tail" {
     try std.testing.expect(!(try isPushOnly(Script.init(&[_]u8{
-        @backingInt(Opcode.OP_RETURN),
-        @backingInt(Opcode.OP_DUP),
-        @backingInt(Opcode.OP_CODESEPARATOR),
-        @backingInt(Opcode.OP_PUSHDATA1),
+        @intFromEnum(Opcode.OP_RETURN),
+        @intFromEnum(Opcode.OP_DUP),
+        @intFromEnum(Opcode.OP_CODESEPARATOR),
+        @intFromEnum(Opcode.OP_PUSHDATA1),
     }))));
 }
 
 test "isPushOnly ignores malformed pushdata tails after top-level op_return" {
     try std.testing.expect(!(try isPushOnly(Script.init(&[_]u8{
-        @backingInt(Opcode.OP_RETURN),
-        @backingInt(Opcode.OP_PUSHDATA2),
+        @intFromEnum(Opcode.OP_RETURN),
+        @intFromEnum(Opcode.OP_PUSHDATA2),
         0x01,
     }))));
 }
 
 test "hasCodeSeparator detects separators and malformed pushdata" {
     try std.testing.expect(try hasCodeSeparator(Script.init(&[_]u8{
-        @backingInt(Opcode.OP_CODESEPARATOR),
-        @backingInt(Opcode.OP_DUP),
+        @intFromEnum(Opcode.OP_CODESEPARATOR),
+        @intFromEnum(Opcode.OP_DUP),
     })));
-    try std.testing.expect(!(try hasCodeSeparator(Script.init(&[_]u8{@backingInt(Opcode.OP_DUP)}))));
+    try std.testing.expect(!(try hasCodeSeparator(Script.init(&[_]u8{@intFromEnum(Opcode.OP_DUP)}))));
     try std.testing.expectError(error.InvalidPushData, hasCodeSeparator(Script.init(&[_]u8{ 0x02, 0xaa })));
 }
 
 test "hasCodeSeparator ignores trailing bytes after top-level op_return" {
     try std.testing.expect(!(try hasCodeSeparator(Script.init(&[_]u8{
-        @backingInt(Opcode.OP_RETURN),
-        @backingInt(Opcode.OP_CODESEPARATOR),
-        @backingInt(Opcode.OP_DUP),
-        @backingInt(Opcode.OP_PUSHDATA1),
+        @intFromEnum(Opcode.OP_RETURN),
+        @intFromEnum(Opcode.OP_CODESEPARATOR),
+        @intFromEnum(Opcode.OP_DUP),
+        @intFromEnum(Opcode.OP_PUSHDATA1),
     }))));
 }
 
 test "hasCodeSeparator ignores malformed pushdata tails after top-level op_return" {
     try std.testing.expect(!(try hasCodeSeparator(Script.init(&[_]u8{
-        @backingInt(Opcode.OP_RETURN),
-        @backingInt(Opcode.OP_PUSHDATA4),
+        @intFromEnum(Opcode.OP_RETURN),
+        @intFromEnum(Opcode.OP_PUSHDATA4),
         0x01,
         0x00,
         0x00,
@@ -383,14 +396,14 @@ test "parser rejects malformed pushdata length prefixes" {
     const allocator = std.testing.allocator;
 
     try std.testing.expectError(error.InvalidPushData, parseAlloc(allocator, Script.init(&[_]u8{
-        @backingInt(Opcode.OP_PUSHDATA1),
+        @intFromEnum(Opcode.OP_PUSHDATA1),
     })));
     try std.testing.expectError(error.InvalidPushData, parseAlloc(allocator, Script.init(&[_]u8{
-        @backingInt(Opcode.OP_PUSHDATA2),
+        @intFromEnum(Opcode.OP_PUSHDATA2),
         0x01,
     })));
     try std.testing.expectError(error.InvalidPushData, parseAlloc(allocator, Script.init(&[_]u8{
-        @backingInt(Opcode.OP_PUSHDATA4),
+        @intFromEnum(Opcode.OP_PUSHDATA4),
         0x01,
         0x00,
         0x00,
@@ -407,9 +420,9 @@ test "parser roundtrips pushdata boundary encodings" {
 
     const script = Script.init(
         &[_]u8{75} ++ direct_75 ++
-            [_]u8{ @backingInt(Opcode.OP_PUSHDATA1), 76 } ++ pushdata1_76 ++
-            [_]u8{ @backingInt(Opcode.OP_PUSHDATA1), 255 } ++ pushdata1_255 ++
-            [_]u8{ @backingInt(Opcode.OP_PUSHDATA2), 0x00, 0x01 } ++ pushdata2_256,
+            [_]u8{ @intFromEnum(Opcode.OP_PUSHDATA1), 76 } ++ pushdata1_76 ++
+            [_]u8{ @intFromEnum(Opcode.OP_PUSHDATA1), 255 } ++ pushdata1_255 ++
+            [_]u8{ @intFromEnum(Opcode.OP_PUSHDATA2), 0x00, 0x01 } ++ pushdata2_256,
     );
 
     const chunks = try parseAlloc(allocator, script);
@@ -429,18 +442,18 @@ test "parser rejects malformed pushdata payload truncation" {
     const allocator = std.testing.allocator;
 
     try std.testing.expectError(error.InvalidPushData, parseAlloc(allocator, Script.init(&[_]u8{
-        @backingInt(Opcode.OP_PUSHDATA1),
+        @intFromEnum(Opcode.OP_PUSHDATA1),
         0x02,
         0xaa,
     })));
     try std.testing.expectError(error.InvalidPushData, parseAlloc(allocator, Script.init(&[_]u8{
-        @backingInt(Opcode.OP_PUSHDATA2),
+        @intFromEnum(Opcode.OP_PUSHDATA2),
         0x02,
         0x00,
         0xaa,
     })));
     try std.testing.expectError(error.InvalidPushData, parseAlloc(allocator, Script.init(&[_]u8{
-        @backingInt(Opcode.OP_PUSHDATA4),
+        @intFromEnum(Opcode.OP_PUSHDATA4),
         0x02,
         0x00,
         0x00,

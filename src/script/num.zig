@@ -1,6 +1,8 @@
+//! Script numbers with an i64 fast path and an arbitrary-precision fallback.
 const std = @import("std");
 const big = std.math.big.int;
 
+/// Errors from script number decoding and arithmetic.
 pub const Error = error{
     Overflow,
     InvalidEncoding,
@@ -8,14 +10,18 @@ pub const Error = error{
     OutOfMemory,
 };
 
+/// Script number: `small` fits in i64, `big` holds a managed big integer.
 pub const ScriptNum = union(enum) {
     small: i64,
     big: big.Managed,
 
+    /// Creates a value from an i64 without allocating.
     pub fn fromInt(value: i64) ScriptNum {
         return .{ .small = value };
     }
 
+    /// Creates a value from an integer of any width, allocating for big values;
+    /// caller must `deinit` the result.
     pub fn fromValue(allocator: std.mem.Allocator, value: anytype) !ScriptNum {
         const T = @TypeOf(value);
         switch (@typeInfo(T)) {
@@ -32,6 +38,7 @@ pub const ScriptNum = union(enum) {
         }
     }
 
+    /// Deep-copies the value into `allocator`; caller must `deinit` the copy.
     pub fn clone(self: *const ScriptNum, allocator: std.mem.Allocator) !ScriptNum {
         return switch (self.*) {
             .small => |value| .{ .small = value },
@@ -39,6 +46,7 @@ pub const ScriptNum = union(enum) {
         };
     }
 
+    /// Releases big-integer storage and resets the value to zero.
     pub fn deinit(self: *ScriptNum) void {
         switch (self.*) {
             .small => {},
@@ -47,20 +55,24 @@ pub const ScriptNum = union(enum) {
         self.* = .{ .small = 0 };
     }
 
+    /// Decodes a sign-magnitude script number; caller must `deinit` the result.
     pub fn decodeOwned(allocator: std.mem.Allocator, bytes: []const u8) Error!ScriptNum {
         return decodeInternal(allocator, bytes, false);
     }
 
+    /// Like `decodeOwned` but rejects non-minimal encodings.
     pub fn decodeMinimalOwned(allocator: std.mem.Allocator, bytes: []const u8) Error!ScriptNum {
         return decodeInternal(allocator, bytes, true);
     }
 
+    /// Encodes an integer to minimal script-number bytes; caller frees.
     pub fn encode(allocator: std.mem.Allocator, value: anytype) ![]u8 {
         var script_num = try fromValue(allocator, value);
         defer script_num.deinit();
         return script_num.encodeOwned(allocator);
     }
 
+    /// Encodes to minimal script-number bytes; caller frees.
     pub fn encodeOwned(self: *const ScriptNum, allocator: std.mem.Allocator) ![]u8 {
         const negative = self.isNegative();
         const magnitude = try self.magnitudeBytes(allocator);
@@ -82,12 +94,14 @@ pub const ScriptNum = union(enum) {
         return out;
     }
 
+    /// Encodes an integer into exactly `size` bytes; caller frees.
     pub fn num2bin(allocator: std.mem.Allocator, value: anytype, size: usize) ![]u8 {
         var script_num = try fromValue(allocator, value);
         defer script_num.deinit();
         return script_num.num2binOwned(allocator, size);
     }
 
+    /// Encodes into exactly `size` bytes (OP_NUM2BIN semantics); caller frees.
     pub fn num2binOwned(self: *const ScriptNum, allocator: std.mem.Allocator, size: usize) ![]u8 {
         if (size == 0) {
             if (self.isZero()) return allocator.alloc(u8, 0);
@@ -109,10 +123,12 @@ pub const ScriptNum = union(enum) {
         return out;
     }
 
+    /// Decodes script-number bytes (alias of `decodeOwned`); caller must `deinit`.
     pub fn bin2num(allocator: std.mem.Allocator, bytes: []const u8) Error!ScriptNum {
         return decodeOwned(allocator, bytes);
     }
 
+    /// Whether the value is zero.
     pub fn isZero(self: *const ScriptNum) bool {
         return switch (self.*) {
             .small => |value| value == 0,
@@ -120,6 +136,7 @@ pub const ScriptNum = union(enum) {
         };
     }
 
+    /// Whether the value is negative (negative zero counts as zero).
     pub fn isNegative(self: *const ScriptNum) bool {
         return switch (self.*) {
             .small => |value| value < 0,
@@ -127,6 +144,7 @@ pub const ScriptNum = union(enum) {
         };
     }
 
+    /// Compares two values across the small/big representations.
     pub fn order(lhs: *const ScriptNum, rhs: *const ScriptNum) std.math.Order {
         return switch (lhs.*) {
             .small => |left_value| switch (rhs.*) {
@@ -140,10 +158,12 @@ pub const ScriptNum = union(enum) {
         };
     }
 
+    /// Numeric equality.
     pub fn eql(lhs: *const ScriptNum, rhs: *const ScriptNum) bool {
         return order(lhs, rhs) == .eq;
     }
 
+    /// Converts to a non-negative stack index, rejecting negatives and overflow.
     pub fn toIndex(self: *const ScriptNum) Error!usize {
         return switch (self.*) {
             .small => |value| blk: {
@@ -157,6 +177,7 @@ pub const ScriptNum = union(enum) {
         };
     }
 
+    /// Returns the negation; caller must `deinit` the result.
     pub fn negate(self: *const ScriptNum, allocator: std.mem.Allocator) !ScriptNum {
         return switch (self.*) {
             .small => |value| blk: {
@@ -175,6 +196,7 @@ pub const ScriptNum = union(enum) {
         };
     }
 
+    /// Returns the absolute value; caller must `deinit` the result.
     pub fn abs(self: *const ScriptNum, allocator: std.mem.Allocator) !ScriptNum {
         return switch (self.*) {
             .small => |value| blk: {
@@ -193,22 +215,27 @@ pub const ScriptNum = union(enum) {
         };
     }
 
+    /// Returns `lhs + rhs`; caller must `deinit` the result.
     pub fn add(lhs: *const ScriptNum, rhs: *const ScriptNum, allocator: std.mem.Allocator) !ScriptNum {
         return smallBinaryOp(lhs, rhs, .add, allocator) orelse try bigBinaryOp(lhs, rhs, .add, allocator);
     }
 
+    /// Returns `lhs - rhs`; caller must `deinit` the result.
     pub fn sub(lhs: *const ScriptNum, rhs: *const ScriptNum, allocator: std.mem.Allocator) !ScriptNum {
         return smallBinaryOp(lhs, rhs, .sub, allocator) orelse try bigBinaryOp(lhs, rhs, .sub, allocator);
     }
 
+    /// Returns `lhs * rhs`; caller must `deinit` the result.
     pub fn mul(lhs: *const ScriptNum, rhs: *const ScriptNum, allocator: std.mem.Allocator) !ScriptNum {
         return smallBinaryOp(lhs, rhs, .mul, allocator) orelse try bigBinaryOp(lhs, rhs, .mul, allocator);
     }
 
+    /// Returns `lhs / rhs` truncated toward zero; caller must `deinit` the result.
     pub fn divTrunc(lhs: *const ScriptNum, rhs: *const ScriptNum, allocator: std.mem.Allocator) !ScriptNum {
         return smallBinaryOp(lhs, rhs, .div_trunc, allocator) orelse try bigBinaryOp(lhs, rhs, .div_trunc, allocator);
     }
 
+    /// Returns the truncated remainder of `lhs / rhs`; caller must `deinit`.
     pub fn mod(lhs: *const ScriptNum, rhs: *const ScriptNum, allocator: std.mem.Allocator) !ScriptNum {
         return smallBinaryOp(lhs, rhs, .mod_trunc, allocator) orelse try bigBinaryOp(lhs, rhs, .mod_trunc, allocator);
     }

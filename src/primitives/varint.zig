@@ -1,9 +1,13 @@
+//! Bitcoin CompactSize (varint) parsing and encoding.
+
 const std = @import("std");
 
+/// A parsed CompactSize: the value and the number of bytes it occupied.
 pub const VarInt = struct {
     value: u64,
     len: usize,
 
+    /// Number of bytes needed to encode `value` (1, 3, 5 or 9).
     pub fn encodedLen(value: u64) usize {
         return switch (value) {
             0...0xfc => 1,
@@ -13,6 +17,7 @@ pub const VarInt = struct {
         };
     }
 
+    /// Parses a CompactSize from the start of `bytes`; returns `error.EndOfStream` when truncated.
     pub fn parse(bytes: []const u8) !VarInt {
         if (bytes.len == 0) return error.EndOfStream;
 
@@ -44,6 +49,8 @@ pub const VarInt = struct {
         return parsed;
     }
 
+    /// Encodes `value` into `out` and returns the number of bytes written.
+    /// Returns `error.EndOfStream` when `out` is too small.
     pub fn encodeInto(out: []u8, value: u64) !usize {
         const len = encodedLen(value);
         if (out.len < len) return error.EndOfStream;

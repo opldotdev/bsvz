@@ -1,14 +1,20 @@
+//! Fee helpers: input/output totals, effective fee, and change distribution
+//! across the change outputs of a transaction.
+
 const std = @import("std");
 const primitives = @import("../primitives/lib.zig");
 const util = @import("../util.zig");
 const Transaction = @import("transaction.zig").Transaction;
 const Output = @import("output.zig").Output;
 
+/// How leftover change is split between change outputs: `equal` divides it
+/// evenly (remainder to the first), `random` draws amounts uniformly.
 pub const ChangeDistribution = enum(u8) {
     equal = 1,
     random = 2,
 };
 
+/// Errors from fee computation and change distribution.
 pub const Error = error{
     EmptyPreviousOutput,
     InsufficientInputs,
@@ -17,6 +23,11 @@ pub const Error = error{
     Overflow,
 };
 
+/// Computes the fee and fills the change outputs of `tx` in place.
+///
+/// `model` must expose `computeFee(tx) !u64`. If change cannot cover every
+/// change output, those outputs are dropped and the fee is recomputed. Owned
+/// outputs are freed and replaced, so `tx` must own its output buffers.
 pub fn fee(tx: *Transaction, allocator: std.mem.Allocator, model: anytype, dist: ChangeDistribution) !void {
     const sats_in = try totalInputSatoshis(tx);
 
@@ -58,6 +69,8 @@ pub fn fee(tx: *Transaction, allocator: std.mem.Allocator, model: anytype, dist:
     }
 }
 
+/// Effective fee: input value minus output value.
+/// Fails with `InsufficientInputs` when outputs exceed inputs.
 pub fn getFee(tx: *const Transaction) !u64 {
     const total_in = try totalInputSatoshis(tx);
     const total_out = try totalOutputSatoshis(tx);
@@ -65,6 +78,8 @@ pub fn getFee(tx: *const Transaction) !u64 {
     return total_in - total_out;
 }
 
+/// Sum of the source-output values of all inputs.
+/// Fails with `EmptyPreviousOutput` when an input has no source output.
 pub fn totalInputSatoshis(tx: *const Transaction) !u64 {
     var total: u64 = 0;
     for (tx.inputs) |input| {
@@ -75,6 +90,7 @@ pub fn totalInputSatoshis(tx: *const Transaction) !u64 {
     return total;
 }
 
+/// Sum of all output values.
 pub fn totalOutputSatoshis(tx: *const Transaction) !u64 {
     var total: u64 = 0;
     for (tx.outputs) |out| {

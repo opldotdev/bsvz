@@ -64,8 +64,8 @@ test "go direct script rows: bin2num parity" {
         max_i32,
         &[_]u8{ 0xff, 0xff, 0xff, 0xff, 0x00 },
     }, &[_]u8{
-        @backingInt(bsvz.script.opcode.Opcode.OP_BIN2NUM),
-        @backingInt(bsvz.script.opcode.Opcode.OP_EQUAL),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_BIN2NUM),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_EQUAL),
     });
     defer allocator.free(oversized_hex);
     try harness.runCase(allocator, .{
@@ -80,8 +80,8 @@ test "go direct script rows: bin2num parity" {
         neg_max_i32,
         &[_]u8{ 0xff, 0xff, 0xff, 0x7f, 0x80 },
     }, &[_]u8{
-        @backingInt(bsvz.script.opcode.Opcode.OP_BIN2NUM),
-        @backingInt(bsvz.script.opcode.Opcode.OP_EQUAL),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_BIN2NUM),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_EQUAL),
     });
     defer allocator.free(noncanonical_max_hex);
     try harness.runCase(allocator, .{
@@ -96,8 +96,8 @@ test "go direct script rows: bin2num parity" {
         positive_983041,
         &[_]u8{ 0x01, 0x00, 0x0f, 0x00, 0x00 },
     }, &[_]u8{
-        @backingInt(bsvz.script.opcode.Opcode.OP_BIN2NUM),
-        @backingInt(bsvz.script.opcode.Opcode.OP_EQUAL),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_BIN2NUM),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_EQUAL),
     });
     defer allocator.free(significant_zero_hex);
     try harness.runCase(allocator, .{
@@ -112,8 +112,8 @@ test "go direct script rows: bin2num parity" {
         negative_983041,
         &[_]u8{ 0x01, 0x00, 0x0f, 0x00, 0x80 },
     }, &[_]u8{
-        @backingInt(bsvz.script.opcode.Opcode.OP_BIN2NUM),
-        @backingInt(bsvz.script.opcode.Opcode.OP_EQUAL),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_BIN2NUM),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_EQUAL),
     });
     defer allocator.free(significant_zero_negative_hex);
     try harness.runCase(allocator, .{
@@ -128,8 +128,8 @@ test "go direct script rows: bin2num parity" {
         one,
         &[_]u8{ 0x01, 0x00, 0x00, 0x00, 0x00 },
     }, &[_]u8{
-        @backingInt(bsvz.script.opcode.Opcode.OP_BIN2NUM),
-        @backingInt(bsvz.script.opcode.Opcode.OP_EQUAL),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_BIN2NUM),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_EQUAL),
     });
     defer allocator.free(one_hex);
     try runRows(allocator, flags, &[_]GoRow{
@@ -162,65 +162,65 @@ test "go direct script rows: bin2num canonical rows" {
     const zero_case = try scriptHexForPushesAndOps(allocator, &[_][]const u8{
         &[_]u8{},
     }, &[_]u8{
-        @backingInt(bsvz.script.opcode.Opcode.OP_BIN2NUM),
-        @backingInt(bsvz.script.opcode.Opcode.OP_0),
-        @backingInt(bsvz.script.opcode.Opcode.OP_EQUAL),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_BIN2NUM),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_0),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_EQUAL),
     });
     defer allocator.free(zero_case);
     const one_case = try scriptHexForPushesAndOps(allocator, &[_][]const u8{
         &[_]u8{0x01},
     }, &[_]u8{
-        @backingInt(bsvz.script.opcode.Opcode.OP_BIN2NUM),
-        @backingInt(bsvz.script.opcode.Opcode.OP_1),
-        @backingInt(bsvz.script.opcode.Opcode.OP_EQUAL),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_BIN2NUM),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_1),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_EQUAL),
     });
     defer allocator.free(one_case);
     const neg42_case = try scriptHexForPushesAndOps(allocator, &[_][]const u8{
         neg_forty_two,
         &[_]u8{ 0x2a, 0x80 },
     }, &[_]u8{
-        @backingInt(bsvz.script.opcode.Opcode.OP_BIN2NUM),
-        @backingInt(bsvz.script.opcode.Opcode.OP_EQUAL),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_BIN2NUM),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_EQUAL),
     });
     defer allocator.free(neg42_case);
     const noncanonical_zero_case = try scriptHexForPushesAndOps(allocator, &[_][]const u8{
         &[_]u8{0x00},
     }, &[_]u8{
-        @backingInt(bsvz.script.opcode.Opcode.OP_BIN2NUM),
-        @backingInt(bsvz.script.opcode.Opcode.OP_0),
-        @backingInt(bsvz.script.opcode.Opcode.OP_EQUAL),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_BIN2NUM),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_0),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_EQUAL),
     });
     defer allocator.free(noncanonical_zero_case);
     const max_i32_case = try scriptHexForPushesAndOps(allocator, &[_][]const u8{
         max_i32,
         &[_]u8{ 0xff, 0xff, 0xff, 0x7f },
     }, &[_]u8{
-        @backingInt(bsvz.script.opcode.Opcode.OP_BIN2NUM),
-        @backingInt(bsvz.script.opcode.Opcode.OP_EQUAL),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_BIN2NUM),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_EQUAL),
     });
     defer allocator.free(max_i32_case);
     const neg_max_i32_case = try scriptHexForPushesAndOps(allocator, &[_][]const u8{
         neg_max_i32,
         &[_]u8{ 0xff, 0xff, 0xff, 0xff },
     }, &[_]u8{
-        @backingInt(bsvz.script.opcode.Opcode.OP_BIN2NUM),
-        @backingInt(bsvz.script.opcode.Opcode.OP_EQUAL),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_BIN2NUM),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_EQUAL),
     });
     defer allocator.free(neg_max_i32_case);
     const oversized_max_case = try scriptHexForPushesAndOps(allocator, &[_][]const u8{
         max_i32,
         &[_]u8{ 0xff, 0xff, 0xff, 0xff, 0x00 },
     }, &[_]u8{
-        @backingInt(bsvz.script.opcode.Opcode.OP_BIN2NUM),
-        @backingInt(bsvz.script.opcode.Opcode.OP_EQUAL),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_BIN2NUM),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_EQUAL),
     });
     defer allocator.free(oversized_max_case);
     const noncanonical_neg_max_case = try scriptHexForPushesAndOps(allocator, &[_][]const u8{
         neg_max_i32,
         &[_]u8{ 0xff, 0xff, 0xff, 0x7f, 0x80 },
     }, &[_]u8{
-        @backingInt(bsvz.script.opcode.Opcode.OP_BIN2NUM),
-        @backingInt(bsvz.script.opcode.Opcode.OP_EQUAL),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_BIN2NUM),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_EQUAL),
     });
     defer allocator.free(noncanonical_neg_max_case);
 
@@ -264,104 +264,104 @@ test "go direct script rows: bin2num exact corpus rows" {
         pos_one,
         &[_]u8{ 0x01, 0x00, 0x00, 0x00, 0x00 },
     }, &[_]u8{
-        @backingInt(bsvz.script.opcode.Opcode.OP_BIN2NUM),
-        @backingInt(bsvz.script.opcode.Opcode.OP_EQUAL),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_BIN2NUM),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_EQUAL),
     });
     defer allocator.free(row833);
     const row834 = try scriptHexForPushesAndOps(allocator, &[_][]const u8{
         pos_254,
         &[_]u8{ 0xfe, 0x00, 0x00, 0x00, 0x00 },
     }, &[_]u8{
-        @backingInt(bsvz.script.opcode.Opcode.OP_BIN2NUM),
-        @backingInt(bsvz.script.opcode.Opcode.OP_EQUAL),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_BIN2NUM),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_EQUAL),
     });
     defer allocator.free(row834);
     const row835 = try scriptHexForPushesAndOps(allocator, &[_][]const u8{
         neg_five,
         &[_]u8{ 0x05, 0x00, 0x00, 0x00, 0x80 },
     }, &[_]u8{
-        @backingInt(bsvz.script.opcode.Opcode.OP_BIN2NUM),
-        @backingInt(bsvz.script.opcode.Opcode.OP_EQUAL),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_BIN2NUM),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_EQUAL),
     });
     defer allocator.free(row835);
     const row836 = try scriptHexForPushesAndOps(allocator, &[_][]const u8{
         pos_128,
         &[_]u8{ 0x80, 0x00, 0x00 },
     }, &[_]u8{
-        @backingInt(bsvz.script.opcode.Opcode.OP_BIN2NUM),
-        @backingInt(bsvz.script.opcode.Opcode.OP_EQUAL),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_BIN2NUM),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_EQUAL),
     });
     defer allocator.free(row836);
     const row837 = try scriptHexForPushesAndOps(allocator, &[_][]const u8{
         neg_128,
         &[_]u8{ 0x80, 0x00, 0x80 },
     }, &[_]u8{
-        @backingInt(bsvz.script.opcode.Opcode.OP_BIN2NUM),
-        @backingInt(bsvz.script.opcode.Opcode.OP_EQUAL),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_BIN2NUM),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_EQUAL),
     });
     defer allocator.free(row837);
     const row838 = try scriptHexForPushesAndOps(allocator, &[_][]const u8{
         pos_128,
         &[_]u8{ 0x80, 0x00 },
     }, &[_]u8{
-        @backingInt(bsvz.script.opcode.Opcode.OP_BIN2NUM),
-        @backingInt(bsvz.script.opcode.Opcode.OP_EQUAL),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_BIN2NUM),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_EQUAL),
     });
     defer allocator.free(row838);
     const row839 = try scriptHexForPushesAndOps(allocator, &[_][]const u8{
         neg_128,
         &[_]u8{ 0x80, 0x80 },
     }, &[_]u8{
-        @backingInt(bsvz.script.opcode.Opcode.OP_BIN2NUM),
-        @backingInt(bsvz.script.opcode.Opcode.OP_EQUAL),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_BIN2NUM),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_EQUAL),
     });
     defer allocator.free(row839);
     const row840 = try scriptHexForPushesAndOps(allocator, &[_][]const u8{
         pos_15,
         &[_]u8{ 0x0f, 0x00, 0x00 },
     }, &[_]u8{
-        @backingInt(bsvz.script.opcode.Opcode.OP_BIN2NUM),
-        @backingInt(bsvz.script.opcode.Opcode.OP_EQUAL),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_BIN2NUM),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_EQUAL),
     });
     defer allocator.free(row840);
     const row841 = try scriptHexForPushesAndOps(allocator, &[_][]const u8{
         neg_15,
         &[_]u8{ 0x0f, 0x00, 0x80 },
     }, &[_]u8{
-        @backingInt(bsvz.script.opcode.Opcode.OP_BIN2NUM),
-        @backingInt(bsvz.script.opcode.Opcode.OP_EQUAL),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_BIN2NUM),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_EQUAL),
     });
     defer allocator.free(row841);
     const row842 = try scriptHexForPushesAndOps(allocator, &[_][]const u8{
         pos_15,
         &[_]u8{ 0x0f, 0x00 },
     }, &[_]u8{
-        @backingInt(bsvz.script.opcode.Opcode.OP_BIN2NUM),
-        @backingInt(bsvz.script.opcode.Opcode.OP_EQUAL),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_BIN2NUM),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_EQUAL),
     });
     defer allocator.free(row842);
     const row843 = try scriptHexForPushesAndOps(allocator, &[_][]const u8{
         neg_15,
         &[_]u8{ 0x0f, 0x80 },
     }, &[_]u8{
-        @backingInt(bsvz.script.opcode.Opcode.OP_BIN2NUM),
-        @backingInt(bsvz.script.opcode.Opcode.OP_EQUAL),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_BIN2NUM),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_EQUAL),
     });
     defer allocator.free(row843);
     const row844 = try scriptHexForPushesAndOps(allocator, &[_][]const u8{
         pos_8388609,
         &[_]u8{ 0x01, 0x00, 0x80, 0x00, 0x00 },
     }, &[_]u8{
-        @backingInt(bsvz.script.opcode.Opcode.OP_BIN2NUM),
-        @backingInt(bsvz.script.opcode.Opcode.OP_EQUAL),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_BIN2NUM),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_EQUAL),
     });
     defer allocator.free(row844);
     const row845 = try scriptHexForPushesAndOps(allocator, &[_][]const u8{
         neg_8388609,
         &[_]u8{ 0x01, 0x00, 0x80, 0x00, 0x80 },
     }, &[_]u8{
-        @backingInt(bsvz.script.opcode.Opcode.OP_BIN2NUM),
-        @backingInt(bsvz.script.opcode.Opcode.OP_EQUAL),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_BIN2NUM),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_EQUAL),
     });
     defer allocator.free(row845);
 
@@ -417,20 +417,20 @@ test "go direct script rows: num2bin parity" {
     const shrink_source = &[_]u8{ 0xab, 0xcd, 0xef, 0x42, 0x80 };
 
     const zero_zero = try scriptHexForPushesAndOps(allocator, &[_][]const u8{ zero_num, size_zero }, &[_]u8{
-        @backingInt(bsvz.script.opcode.Opcode.OP_NUM2BIN),
-        @backingInt(bsvz.script.opcode.Opcode.OP_0),
-        @backingInt(bsvz.script.opcode.Opcode.OP_EQUAL),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_NUM2BIN),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_0),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_EQUAL),
     });
     defer allocator.free(zero_zero);
     const zero_one = try scriptHexForPushesAndOps(allocator, &[_][]const u8{ zero_num, size_one }, &[_]u8{
-        @backingInt(bsvz.script.opcode.Opcode.OP_NUM2BIN),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_NUM2BIN),
         0x01,
         0x00,
-        @backingInt(bsvz.script.opcode.Opcode.OP_EQUAL),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_EQUAL),
     });
     defer allocator.free(zero_one);
     const zero_seven = try scriptHexForPushesAndOps(allocator, &[_][]const u8{ zero_num, size_seven }, &[_]u8{
-        @backingInt(bsvz.script.opcode.Opcode.OP_NUM2BIN),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_NUM2BIN),
         0x07,
         0x00,
         0x00,
@@ -439,32 +439,32 @@ test "go direct script rows: num2bin parity" {
         0x00,
         0x00,
         0x00,
-        @backingInt(bsvz.script.opcode.Opcode.OP_EQUAL),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_EQUAL),
     });
     defer allocator.free(zero_seven);
     const one_one = try scriptHexForPushesAndOps(allocator, &[_][]const u8{ one_num, size_one }, &[_]u8{
-        @backingInt(bsvz.script.opcode.Opcode.OP_NUM2BIN),
-        @backingInt(bsvz.script.opcode.Opcode.OP_1),
-        @backingInt(bsvz.script.opcode.Opcode.OP_EQUAL),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_NUM2BIN),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_1),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_EQUAL),
     });
     defer allocator.free(one_one);
     const neg42_one = try scriptHexForPushesAndOps(allocator, &[_][]const u8{ neg_forty_two, size_one }, &[_]u8{
-        @backingInt(bsvz.script.opcode.Opcode.OP_NUM2BIN),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_NUM2BIN),
         0x01,
         0xaa,
-        @backingInt(bsvz.script.opcode.Opcode.OP_EQUAL),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_EQUAL),
     });
     defer allocator.free(neg42_one);
     const neg42_two = try scriptHexForPushesAndOps(allocator, &[_][]const u8{ neg_forty_two, size_two }, &[_]u8{
-        @backingInt(bsvz.script.opcode.Opcode.OP_NUM2BIN),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_NUM2BIN),
         0x02,
         0x2a,
         0x80,
-        @backingInt(bsvz.script.opcode.Opcode.OP_EQUAL),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_EQUAL),
     });
     defer allocator.free(neg42_two);
     const neg42_ten = try scriptHexForPushesAndOps(allocator, &[_][]const u8{ neg_forty_two, size_ten }, &[_]u8{
-        @backingInt(bsvz.script.opcode.Opcode.OP_NUM2BIN),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_NUM2BIN),
         0x0a,
         0x2a,
         0x00,
@@ -476,44 +476,44 @@ test "go direct script rows: num2bin parity" {
         0x00,
         0x00,
         0x80,
-        @backingInt(bsvz.script.opcode.Opcode.OP_EQUAL),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_EQUAL),
     });
     defer allocator.free(neg42_ten);
     const neg42_520 = try scriptHexForPushesAndOps(allocator, &[_][]const u8{ neg_forty_two, size_520 }, &[_]u8{
-        @backingInt(bsvz.script.opcode.Opcode.OP_NUM2BIN),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_NUM2BIN),
     });
     defer allocator.free(neg42_520);
     const neg42_521 = try scriptHexForPushesAndOps(allocator, &[_][]const u8{ neg_forty_two, size_521 }, &[_]u8{
-        @backingInt(bsvz.script.opcode.Opcode.OP_NUM2BIN),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_NUM2BIN),
     });
     defer allocator.free(neg42_521);
     const neg42_neg3 = try scriptHexForPushesAndOps(allocator, &[_][]const u8{ neg_forty_two, neg_three }, &[_]u8{
-        @backingInt(bsvz.script.opcode.Opcode.OP_NUM2BIN),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_NUM2BIN),
     });
     defer allocator.free(neg42_neg3);
     const shrink_case = try scriptHexForPushesAndOps(allocator, &[_][]const u8{ shrink_source, size_four }, &[_]u8{
-        @backingInt(bsvz.script.opcode.Opcode.OP_NUM2BIN),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_NUM2BIN),
         0x04,
         0xab,
         0xcd,
         0xef,
         0xc2,
-        @backingInt(bsvz.script.opcode.Opcode.OP_EQUAL),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_EQUAL),
     });
     defer allocator.free(shrink_case);
     const neg_zero_zero = try scriptHexForPushesAndOps(allocator, &[_][]const u8{ neg_zero, size_zero }, &[_]u8{
-        @backingInt(bsvz.script.opcode.Opcode.OP_NUM2BIN),
-        @backingInt(bsvz.script.opcode.Opcode.OP_0),
-        @backingInt(bsvz.script.opcode.Opcode.OP_EQUAL),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_NUM2BIN),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_0),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_EQUAL),
     });
     defer allocator.free(neg_zero_zero);
     const neg_zero_three = try scriptHexForPushesAndOps(allocator, &[_][]const u8{ neg_zero, size_three }, &[_]u8{
-        @backingInt(bsvz.script.opcode.Opcode.OP_NUM2BIN),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_NUM2BIN),
         0x03,
         0x00,
         0x00,
         0x00,
-        @backingInt(bsvz.script.opcode.Opcode.OP_EQUAL),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_EQUAL),
     });
     defer allocator.free(neg_zero_three);
 

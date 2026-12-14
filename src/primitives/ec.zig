@@ -1,3 +1,5 @@
+//! secp256k1 key and curve wrapper (BRC-42 derivation, WIF, signing, key shares).
+
 const std = @import("std");
 const util = @import("../util.zig");
 const secp256k1 = @import("../crypto/secp256k1.zig");
@@ -11,6 +13,7 @@ const crypto_hash = @import("../crypto/hash.zig");
 
 // Curve wrapper built on Zig stdlib secp256k1.
 
+/// secp256k1 curve constants and human-readable name.
 pub const CurveParams = struct {
     p: [32]u8,
     n: [32]u8,
@@ -21,40 +24,49 @@ pub const CurveParams = struct {
     name: []const u8,
 };
 
+/// Curve-level operations on affine coordinates (all scalars are 32-byte big-endian).
 pub const Secp256k1 = struct {
+    /// Returns the secp256k1 parameters (p, n, b, G).
     pub fn params() *const CurveParams {
         return &secp256k1_params;
     }
 
+    /// True when (x, y) is a valid point on the curve.
     pub fn isOnCurve(x: [32]u8, y: [32]u8) bool {
         _ = secp256k1.Point.fromAffineBytes32(x, y) catch return false;
         return true;
     }
 
+    /// Adds two affine points; errors when either is invalid or the sum is the identity.
     pub fn add(x1: [32]u8, y1: [32]u8, x2: [32]u8, y2: [32]u8) !secp256k1.AffineBytes32 {
         const p1 = try secp256k1.Point.fromAffineBytes32(x1, y1);
         const p2 = try secp256k1.Point.fromAffineBytes32(x2, y2);
         return p1.add(p2).affineBytes32();
     }
 
+    /// Doubles an affine point; errors when the point is invalid or the result is the identity.
     pub fn double(x: [32]u8, y: [32]u8) !secp256k1.AffineBytes32 {
         const p = try secp256k1.Point.fromAffineBytes32(x, y);
         return p.add(p).affineBytes32();
     }
 
+    /// Multiplies an affine point by a scalar; errors on invalid input or identity result.
     pub fn scalarMult(x: [32]u8, y: [32]u8, scalar32: [32]u8) !secp256k1.AffineBytes32 {
         const p = try secp256k1.Point.fromAffineBytes32(x, y);
         return (try p.mul(scalar32)).affineBytes32();
     }
 
+    /// Multiplies the generator by a scalar; errors on invalid scalar or identity result.
     pub fn scalarBaseMult(scalar32: [32]u8) !secp256k1.AffineBytes32 {
         return (try secp256k1.Point.basePointMul(scalar32)).affineBytes32();
     }
 };
 
+/// A secp256k1 private key. Secret material: do not log or copy unnecessarily.
 pub const PrivateKey = struct {
     inner: secp256k1.PrivateKey,
 
+    /// Generates a uniformly random valid private key using the system RNG.
     pub fn generate() !PrivateKey {
         var bytes: [32]u8 = undefined;
         while (true) {
@@ -67,10 +79,12 @@ pub const PrivateKey = struct {
         }
     }
 
+    /// Creates a key from 32 big-endian bytes; rejects zero and values >= n.
     pub fn fromBytes(bytes: [32]u8) !PrivateKey {
         return .{ .inner = try secp256k1.PrivateKey.fromBytes(bytes) };
     }
 
+    /// Parses a 64-character hex private key; rejects other lengths.
     pub fn fromHex(text: []const u8) !PrivateKey {
         if (text.len == 0) return error.InvalidEncoding;
         var buf: [32]u8 = undefined;
@@ -79,21 +93,25 @@ pub const PrivateKey = struct {
         return fromBytes(buf);
     }
 
+    /// Decodes a WIF string (temporary allocation is freed internally).
     pub fn fromWif(allocator: std.mem.Allocator, text: []const u8) !PrivateKey {
         const decoded = try compat_wif.decode(allocator, text);
         return decoded.private_key;
     }
 
+    /// Returns the 32-byte big-endian secret.
     pub fn toBytes(self: PrivateKey) [32]u8 {
         return self.inner.toBytes();
     }
 
+    /// Writes the lowercase hex secret into `out` and returns it (wiped afterwards).
     pub fn toHex(self: PrivateKey, out: *[64]u8) []const u8 {
         var bytes = self.inner.toBytes();
         defer std.crypto.secureZero(u8, &bytes);
         return hex.encodeLower(&bytes, out) catch out[0..0];
     }
 
+    /// Encodes as WIF for `net`, with the compressed-key marker when `compressed`. Allocates; caller frees.
     pub fn toWif(
         self: PrivateKey,
         allocator: std.mem.Allocator,
@@ -103,10 +121,12 @@ pub const PrivateKey = struct {
         return compat_wif.encode(allocator, net, self, compressed);
     }
 
+    /// Returns the corresponding public key.
     pub fn publicKey(self: PrivateKey) !PublicKey {
         return .{ .inner = try self.inner.publicKey() };
     }
 
+    /// Signs a 32-byte digest with ECDSA and returns a DER signature.
     pub fn signDigest(self: PrivateKey, digest: [32]u8) !sig.DerSignature {
         return self.inner.signDigest256(digest);
     }
@@ -121,6 +141,7 @@ pub const PrivateKey = struct {
         return compact.signCompactDigest256(self.inner, digest, is_compressed_key);
     }
 
+    /// Signs the double-SHA256 of `message` and returns a DER signature.
     pub fn signHash256(self: PrivateKey, message: []const u8) !sig.DerSignature {
         return self.inner.signHash256(message);
     }
@@ -140,6 +161,8 @@ pub const PrivateKey = struct {
         return scalarAddModOrder(self.toBytes(), h);
     }
 
+    /// Splits the key into a random polynomial of `threshold` points (Shamir).
+    /// Allocates `points`; caller frees.
     pub fn toPolynomial(self: PrivateKey, allocator: std.mem.Allocator, threshold: usize) !keyshares.Polynomial {
         if (threshold < 2) return error.InvalidEncoding;
         const points = try allocator.alloc(keyshares.Point, threshold);
@@ -153,6 +176,8 @@ pub const PrivateKey = struct {
         return .{ .points = points, .threshold = threshold };
     }
 
+    /// Splits the key into `total_shares` shares requiring `threshold` to recover.
+    /// Allocates `points`; caller frees.
     pub fn toKeyShares(
         self: PrivateKey,
         allocator: std.mem.Allocator,
@@ -202,6 +227,8 @@ pub const PrivateKey = struct {
         return .{ .points = points, .threshold = threshold, .integrity = integrity };
     }
 
+    /// Like `toKeyShares` but returns backup-format strings. Each line and the outer
+    /// slice are allocated; caller frees all of them.
     pub fn toBackupShares(
         self: PrivateKey,
         allocator: std.mem.Allocator,
@@ -214,22 +241,27 @@ pub const PrivateKey = struct {
     }
 };
 
+/// A secp256k1 public key (compressed or uncompressed SEC1 accepted on input).
 pub const PublicKey = struct {
     inner: secp256k1.PublicKey,
 
+    /// Parses a strict SEC1-encoded public key (33 or 65 bytes).
     pub fn fromSec1(sec1: []const u8) !PublicKey {
         return .{ .inner = try secp256k1.PublicKey.fromSec1(sec1) };
     }
 
+    /// Parses SEC1 allowing a non-canonical encoding (used for compatibility).
     pub fn fromSec1Relaxed(sec1: []const u8) !PublicKey {
         return .{ .inner = try secp256k1.PublicKey.fromSec1Relaxed(sec1) };
     }
 
+    /// Builds a key from affine coordinates; errors when the point is not on the curve.
     pub fn fromAffineBytes32(x: [32]u8, y: [32]u8) !PublicKey {
         const point = try secp256k1.Point.fromAffineBytes32(x, y);
         return .{ .inner = try secp256k1.PublicKey.fromPoint(point) };
     }
 
+    /// Parses 33-byte compressed or 65-byte uncompressed hex SEC1.
     pub fn fromHex(text: []const u8) !PublicKey {
         var buf: [65]u8 = undefined;
         const decoded = try hex.decodeInto(text, &buf);
@@ -237,14 +269,17 @@ pub const PublicKey = struct {
         return fromSec1Relaxed(decoded);
     }
 
+    /// Returns the 33-byte compressed SEC1 encoding.
     pub fn toCompressedSec1(self: PublicKey) [33]u8 {
         return self.inner.toCompressedSec1();
     }
 
+    /// Returns the 65-byte uncompressed SEC1 encoding (`0x04` prefix).
     pub fn toUncompressedSec1(self: PublicKey) [65]u8 {
         return self.inner.toUncompressedSec1();
     }
 
+    /// Returns the 65-byte hybrid SEC1 encoding (`0x06`/`0x07` prefix by y parity).
     pub fn toHybridSec1(self: PublicKey) [65]u8 {
         var out = self.inner.toUncompressedSec1();
         const y_is_odd = (out[64] & 1) != 0;
@@ -252,20 +287,24 @@ pub const PublicKey = struct {
         return out;
     }
 
+    /// Adds two public keys; errors when the sum is the identity.
     pub fn add(self: PublicKey, other: PublicKey) !PublicKey {
         const sum = self.inner.toPoint().add(other.inner.toPoint());
         return .{ .inner = try secp256k1.PublicKey.fromPoint(sum) };
     }
 
+    /// Multiplies the point by a 32-byte big-endian scalar.
     pub fn mulScalar(self: PublicKey, scalar32: [32]u8) !PublicKey {
         const point = try self.inner.toPoint().mul(scalar32);
         return .{ .inner = try secp256k1.PublicKey.fromPoint(point) };
     }
 
+    /// Compares the compressed SEC1 encodings of two keys.
     pub fn eql(self: PublicKey, other: PublicKey) bool {
         return std.mem.eql(u8, &self.toCompressedSec1(), &other.toCompressedSec1());
     }
 
+    /// Verifies a DER ECDSA signature over a 32-byte digest.
     pub fn verifyDigest(self: PublicKey, digest: [32]u8, der: sig.DerSignature) !bool {
         return self.inner.verifyDigest256(digest, der);
     }
@@ -298,6 +337,7 @@ pub const PublicKey = struct {
         return self.hash160();
     }
 
+    /// True when the point lies on the secp256k1 curve.
     pub fn validate(self: PublicKey) bool {
         return self.inner.toPoint().isOnCurve();
     }
@@ -307,6 +347,7 @@ pub const PublicKey = struct {
         return self.toCompressedSec1();
     }
 
+    /// Writes the compressed SEC1 hex into `out` (66 chars) and returns it.
     pub fn toDerHex(self: PublicKey, out: *[66]u8) []const u8 {
         return hex.encodeLower(&self.toDer(), out) catch unreachable;
     }
@@ -345,6 +386,8 @@ const secp256k1_params = CurveParams{
     .name = "secp256k1",
 };
 
+/// Reconstructs a private key from key shares and verifies the integrity tag.
+/// Returns `error.InvalidEncoding` on bad points, duplicate x values or tag mismatch.
 pub fn privateKeyFromKeyShares(
     shares: keyshares.KeyShares,
 ) !PrivateKey {
@@ -373,6 +416,8 @@ pub fn privateKeyFromKeyShares(
     return priv;
 }
 
+/// Parses backup-format share strings and reconstructs the private key.
+/// Temporary allocations are freed internally.
 pub fn privateKeyFromBackupShares(
     allocator: std.mem.Allocator,
     shares: []const []const u8,

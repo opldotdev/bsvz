@@ -8,25 +8,33 @@ const base58 = @import("base58.zig");
 const bip39 = @import("bip39.zig");
 const StdScalar = std.crypto.ecc.Secp256k1.scalar;
 
+/// First hardened child index; indexes at or above it derive hardened children.
 pub const HardenedKeyStart: u32 = 0x80000000;
+/// Minimum accepted BIP32 seed length in bytes.
 pub const min_seed_len = 16;
+/// Maximum accepted BIP32 seed length in bytes.
 pub const max_seed_len = 64;
+/// Length of the serialized extended key payload before Base58Check.
 pub const serialized_payload_len = 78;
 
+/// Private/public version bytes for a network's extended keys.
 pub const Versions = struct {
     private: [4]u8,
     public: [4]u8,
 
+    /// Bitcoin mainnet xprv/xpub version bytes.
     pub const mainnet: Versions = .{
         .private = .{ 0x04, 0x88, 0xad, 0xe4 },
         .public = .{ 0x04, 0x88, 0xb2, 0x1e },
     };
+    /// Bitcoin testnet tprv/tpub version bytes.
     pub const testnet: Versions = .{
         .private = .{ 0x04, 0x35, 0x83, 0x94 },
         .public = .{ 0x04, 0x35, 0x87, 0xcf },
     };
 };
 
+/// BIP32 errors plus the errors propagated from bip39, secp256k1, base58 and allocation.
 pub const Error = error{
     DeriveHardFromPublic,
     DeriveBeyondMaxDepth,
@@ -42,6 +50,7 @@ pub const Error = error{
 
 const master_key_label = "Bitcoin seed";
 
+/// A BIP32 extended key: version, private or public key payload, chain code and metadata.
 pub const ExtendedKey = struct {
     version: [4]u8,
     payload: union(enum) {
@@ -53,6 +62,7 @@ pub const ExtendedKey = struct {
     child_num: u32,
     depth: u8,
 
+    /// True when the payload holds a private key.
     pub fn isPrivate(self: ExtendedKey) bool {
         return switch (self.payload) {
             .private => true,
@@ -60,6 +70,7 @@ pub const ExtendedKey = struct {
         };
     }
 
+    /// Compressed SEC1 public key, derived from the private key when needed.
     pub fn pubCompressed(self: ExtendedKey) Error![33]u8 {
         switch (self.payload) {
             .public => |p| return p,
@@ -71,6 +82,8 @@ pub const ExtendedKey = struct {
         }
     }
 
+    /// Derives the child at `index` (hardened when `index >= HardenedKeyStart`).
+    /// Hardened derivation from a public key returns `error.DeriveHardFromPublic`.
     pub fn child(self: ExtendedKey, index: u32) Error!ExtendedKey {
         if (self.depth == 255) return error.DeriveBeyondMaxDepth;
         const hardened = index >= HardenedKeyStart;
@@ -130,6 +143,7 @@ pub const ExtendedKey = struct {
         };
     }
 
+    /// Drops the private key, returning the corresponding public extended key.
     pub fn neuter(self: ExtendedKey) Error!ExtendedKey {
         switch (self.payload) {
             .public => return self,
@@ -147,6 +161,7 @@ pub const ExtendedKey = struct {
         };
     }
 
+    /// Extracts the private key; returns `error.NotPrivExtKey` for public extended keys.
     pub fn privateKey(self: ExtendedKey) Error!secp.PrivateKey {
         return switch (self.payload) {
             .private => |k| secp.PrivateKey.fromBytes(k),
@@ -154,6 +169,8 @@ pub const ExtendedKey = struct {
         };
     }
 
+    /// Derives a slash-separated path such as `m/44'/0'/0'` or `44'/0'/0'`
+    /// (`'` marks hardened segments). An empty path returns the key itself.
     pub fn derivePath(self: ExtendedKey, path: []const u8) Error!ExtendedKey {
         if (path.len == 0) return self;
         // Accept both "m/44'/0'" and "44'/0'" (the "m" is the current key).
@@ -172,10 +189,12 @@ pub const ExtendedKey = struct {
         return cur;
     }
 
+    /// Derives `path` and returns the compressed SEC1 public key.
     pub fn derivePub(self: ExtendedKey, path: []const u8) Error![33]u8 {
         return (try self.derivePath(path)).pubCompressed();
     }
 
+    /// Base58Check-encodes the key (xprv/xpub form). Allocates; caller frees.
     pub fn toStringAlloc(self: ExtendedKey, allocator: std.mem.Allocator) Error![]u8 {
         var payload: [serialized_payload_len]u8 = undefined;
         defer std.crypto.secureZero(u8, &payload);
@@ -220,6 +239,7 @@ pub fn masterFromMnemonic(
     return try newMaster(&seed, net);
 }
 
+/// Builds a master extended key from a seed of `min_seed_len`..`max_seed_len` bytes.
 pub fn newMaster(seed: []const u8, net: Versions) Error!ExtendedKey {
     if (seed.len < min_seed_len or seed.len > max_seed_len) return error.InvalidSeedLen;
 
@@ -242,6 +262,8 @@ pub fn newMaster(seed: []const u8, net: Versions) Error!ExtendedKey {
     };
 }
 
+/// Parses a Base58Check extended key (xprv/xpub/tprv/tpub). Caller frees nothing extra:
+/// only the decoded text is transient, the result is a value.
 pub fn parseAlloc(allocator: std.mem.Allocator, text: []const u8) Error!ExtendedKey {
     const raw = try base58.decodeCheck(allocator, text);
     defer allocator.free(raw);
@@ -285,6 +307,7 @@ pub fn parseAlloc(allocator: std.mem.Allocator, text: []const u8) Error!Extended
     };
 }
 
+/// Parses one path segment (`44`, `44'`) into an index, adding `HardenedKeyStart` for `'`.
 pub fn parsePathSegment(seg: []const u8) Error!u32 {
     if (seg.len == 0) return error.InvalidPath;
     var s = seg;

@@ -1,8 +1,12 @@
+//! Bitcoin SV network selection and its address/WIF version prefixes.
+
+/// Supported networks; testnet and regtest share the same version bytes.
 pub const Network = enum {
     mainnet,
     testnet,
     regtest,
 
+    /// Version byte for P2PKH addresses: 0x00 mainnet, 0x6f testnet/regtest.
     pub fn p2pkhPrefix(self: Network) u8 {
         return switch (self) {
             .mainnet => 0x00,
@@ -10,6 +14,7 @@ pub const Network = enum {
         };
     }
 
+    /// Version byte for WIF private keys: 0x80 mainnet, 0xef testnet/regtest.
     pub fn wifPrefix(self: Network) u8 {
         return switch (self) {
             .mainnet => 0x80,

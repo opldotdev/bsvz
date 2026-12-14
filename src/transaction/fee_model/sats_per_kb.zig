@@ -1,15 +1,23 @@
+//! Satoshis-per-kilobyte fee model.
+
 const std = @import("std");
 const primitives = @import("../../primitives/lib.zig");
 const Transaction = @import("../transaction.zig").Transaction;
 const errors = @import("errors.zig");
 
+/// Errors from fee computation: `NoUnlockingScript`, or `Overflow` when the
+/// size or fee does not fit in u64.
 pub const Error = errors.Error || error{
     Overflow,
 };
 
+/// Fee model charging a fixed rate per 1000 bytes.
 pub const SatoshisPerKilobyte = struct {
+    /// Rate in satoshis per 1000 bytes.
     satoshis: u64,
 
+    /// Estimates the serialized size of `tx` and returns the rounded-up fee.
+    /// Fails with `NoUnlockingScript` when an input script is empty.
     pub fn computeFee(self: *const SatoshisPerKilobyte, tx: *const Transaction) Error!u64 {
         var size: u64 = 4;
         size = try addU64(size, try lenU64(primitives.varint.VarInt.encodedLen(try lenU64(tx.inputs.len))));
@@ -32,6 +40,8 @@ pub const SatoshisPerKilobyte = struct {
     }
 };
 
+/// Fee for `tx_size_bytes` at `satoshis_per_kb`, rounded up to whole
+/// satoshis. Fails with `Overflow` when the result does not fit in u64.
 pub fn calculateFee(tx_size_bytes: u64, satoshis_per_kb: u64) Error!u64 {
     const product = @as(u128, tx_size_bytes) * @as(u128, satoshis_per_kb);
     const fee = (product + 999) / 1000;

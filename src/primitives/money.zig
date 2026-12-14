@@ -1,3 +1,6 @@
+//! Money amounts in satoshis and the 21 million BSV supply cap.
+
+/// An amount in satoshis (signed so invalid values can be represented).
 pub const Satoshis = i64;
 
 /// Total supply cap: 21 million BSV expressed in satoshis.

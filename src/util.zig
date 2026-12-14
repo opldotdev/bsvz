@@ -3,6 +3,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 
+/// Failure to read cryptographically secure random bytes from the OS.
 pub const RandomError = error{RandomFailed};
 
 /// Fill `buf` with cryptographically secure random bytes.

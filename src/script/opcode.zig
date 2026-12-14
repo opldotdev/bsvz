@@ -1,5 +1,7 @@
+//! Script opcode enum and raw-byte conversions.
 const std = @import("std");
 
+/// Script opcode byte; unknown bytes are preserved through the non-exhaustive enum.
 pub const Opcode = enum(u8) {
     OP_0 = 0x00,
     OP_PUSHDATA1 = 0x4c,
@@ -132,27 +134,32 @@ pub const Opcode = enum(u8) {
     pub const OP_NOP7 = Opcode.OP_LSHIFTNUM;
     pub const OP_NOP8 = Opcode.OP_RSHIFTNUM;
 
+    /// Maps a raw byte to an opcode, keeping unmapped bytes as-is.
     pub fn fromByte(byte: u8) Opcode {
-        return @fromBackingInt(@intCast(byte));
+        return @enumFromInt(byte);
     }
 
+    /// Raw byte for this opcode.
     pub fn toByte(self: Opcode) u8 {
-        return @backingInt(self);
+        return @intFromEnum(self);
     }
 
+    /// Whether this is OP_0, OP_1NEGATE or OP_1..OP_16.
     pub fn isSmallInteger(self: Opcode) bool {
-        return self == .OP_0 or self == .OP_1NEGATE or (self.toByte() >= @backingInt(Opcode.OP_1) and self.toByte() <= @backingInt(Opcode.OP_16));
+        return self == .OP_0 or self == .OP_1NEGATE or (self.toByte() >= @intFromEnum(Opcode.OP_1) and self.toByte() <= @intFromEnum(Opcode.OP_16));
     }
 
+    /// Numeric value of a small-integer opcode, or null for other opcodes.
     pub fn smallIntegerValue(self: Opcode) ?i64 {
         return switch (self) {
             .OP_0 => 0,
             .OP_1NEGATE => -1,
-            .OP_1, .OP_2, .OP_3, .OP_4, .OP_5, .OP_6, .OP_7, .OP_8, .OP_9, .OP_10, .OP_11, .OP_12, .OP_13, .OP_14, .OP_15, .OP_16 => @as(i64, self.toByte() - @backingInt(Opcode.OP_1) + 1),
+            .OP_1, .OP_2, .OP_3, .OP_4, .OP_5, .OP_6, .OP_7, .OP_8, .OP_9, .OP_10, .OP_11, .OP_12, .OP_13, .OP_14, .OP_15, .OP_16 => @as(i64, self.toByte() - @intFromEnum(Opcode.OP_1) + 1),
             else => null,
         };
     }
 
+    /// Canonical mnemonic, `OP_UNKNOWN` for unmapped bytes.
     pub fn name(self: Opcode) []const u8 {
         return switch (self) {
             .OP_0 => "OP_0",

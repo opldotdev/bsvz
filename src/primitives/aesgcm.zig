@@ -1,3 +1,5 @@
+//! AES-GCM authenticated encryption (AES-128 and AES-256) built on std.crypto.
+
 const std = @import("std");
 
 const crypto = std.crypto;
@@ -5,6 +7,7 @@ const aes = crypto.core.aes;
 const modes = crypto.core.modes;
 const Ghash = crypto.onetimeauth.Ghash;
 
+/// Errors from the GCM helpers, including tag verification and allocation failures.
 pub const Error = error{
     InvalidKeyLength,
     InvalidNonceLength,
@@ -12,9 +15,12 @@ pub const Error = error{
     AuthenticationFailed,
 } || std.mem.Allocator.Error;
 
+/// Length of a GCM authentication tag in bytes.
 pub const TagLen = 16;
+/// AES block length in bytes.
 pub const BlockLen = 16;
 
+/// Encrypts a single 16-byte block with AES-ECB (key must be 16 or 32 bytes).
 pub fn aesEncryptBlock(plaintext: []const u8, key: []const u8) Error![16]u8 {
     if (plaintext.len != BlockLen) return error.InvalidLength;
     var out: [16]u8 = undefined;
@@ -38,6 +44,7 @@ pub fn aesEncryptBlock(plaintext: []const u8, key: []const u8) Error![16]u8 {
     return out;
 }
 
+/// Decrypts a single 16-byte block with AES-ECB (key must be 16 or 32 bytes).
 pub fn aesDecryptBlock(ciphertext: []const u8, key: []const u8) Error![16]u8 {
     if (ciphertext.len != BlockLen) return error.InvalidLength;
     var out: [16]u8 = undefined;
@@ -61,11 +68,14 @@ pub fn aesDecryptBlock(ciphertext: []const u8, key: []const u8) Error![16]u8 {
     return out;
 }
 
+/// Ciphertext (caller frees) plus the 16-byte authentication tag.
 pub const GcmResult = struct {
     ciphertext: []u8,
     tag: [TagLen]u8,
 };
 
+/// Encrypts `plaintext` with AES-GCM (non-empty nonce, optional associated data `ad`).
+/// Allocates the ciphertext; caller frees `result.ciphertext`. Never reuse a nonce with the same key.
 pub fn aesGcmEncrypt(
     allocator: std.mem.Allocator,
     plaintext: []const u8,
@@ -80,6 +90,8 @@ pub fn aesGcmEncrypt(
     };
 }
 
+/// Verifies `tag` and decrypts AES-GCM ciphertext (non-empty nonce, optional associated data `ad`).
+/// Allocates the plaintext; caller frees. Returns `error.AuthenticationFailed` on tag mismatch.
 pub fn aesGcmDecrypt(
     allocator: std.mem.Allocator,
     ciphertext: []const u8,

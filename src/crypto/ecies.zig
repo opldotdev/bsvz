@@ -5,6 +5,7 @@ const aescbc = @import("../primitives/aescbc.zig");
 const hash = @import("hash.zig");
 const secp = @import("secp256k1.zig");
 
+/// ECIES failures: bad ciphertext, MAC mismatch, key or random generation errors.
 pub const Error = error{
     InvalidCipher,
     MacMismatch,
@@ -186,6 +187,7 @@ pub fn bitcoreEncryptRandomIvAlloc(
     return bitcoreEncryptAlloc(allocator, message, to_pub, from_priv, iv);
 }
 
+/// Bitcore ECIES decrypt. Caller frees the plaintext.
 pub fn bitcoreDecryptAlloc(
     allocator: std.mem.Allocator,
     encrypted: []const u8,

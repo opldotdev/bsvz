@@ -7,6 +7,7 @@ const std = @import("std");
 pub const protocol_name_max = 400;
 /// When protocol starts with this prefix, max length is 430 (specific linkage revelation flows).
 pub const linkage_prefix = "specific linkage revelation ";
+/// Max protocol name length when it starts with `linkage_prefix`.
 pub const protocol_name_max_linkage = 430;
 /// Key ID max length (Go `wallet`, TS `KeyDeriver`).
 pub const key_id_max = 800;
@@ -18,6 +19,7 @@ pub const Protocol = struct {
     name: []const u8,
 };
 
+/// Errors from protocol normalization and invoice formatting.
 pub const Error = error{
     InvalidSecurityLevel,
     InvalidProtocolCharacter,
@@ -81,6 +83,7 @@ pub fn formatInvoice(
     });
 }
 
+/// Same as `formatInvoice` but takes a `Protocol` tuple. Allocates; caller frees.
 pub fn formatInvoiceProtocol(allocator: std.mem.Allocator, protocol: Protocol, key_id: []const u8) Error![]u8 {
     return formatInvoice(allocator, protocol.security, protocol.name, key_id);
 }

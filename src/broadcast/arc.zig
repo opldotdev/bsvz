@@ -1,27 +1,43 @@
+//! ARC broadcast API client: submit transactions, query status and poll.
+
 const std = @import("std");
 const transaction = @import("../transaction/lib.zig");
 const types = @import("types.zig");
 const http_post = @import("http_post.zig");
 const helpers = @import("helpers.zig");
 
+/// ARC `txStatus` string.
 pub const ArcStatus = []const u8;
 
+/// ARC status: the transaction was rejected.
 pub const rejected: ArcStatus = "REJECTED";
+/// ARC status: queued for processing.
 pub const queued: ArcStatus = "QUEUED";
+/// ARC status: received by the node.
 pub const received: ArcStatus = "RECEIVED";
+/// ARC status: stored by the node.
 pub const stored: ArcStatus = "STORED";
+/// ARC status: announced to the network.
 pub const announced_to_network: ArcStatus = "ANNOUNCED_TO_NETWORK";
+/// ARC status: requested by the network.
 pub const requested_by_network: ArcStatus = "REQUESTED_BY_NETWORK";
+/// ARC status: sent to the network.
 pub const sent_to_network: ArcStatus = "SENT_TO_NETWORK";
+/// ARC status: accepted by the network.
 pub const accepted_by_network: ArcStatus = "ACCEPTED_BY_NETWORK";
+/// ARC status: seen on the network.
 pub const seen_on_network: ArcStatus = "SEEN_ON_NETWORK";
+/// ARC status: mined into a block.
 pub const mined: ArcStatus = "MINED";
+/// ARC status: confirmed on chain.
 pub const confirmed: ArcStatus = "CONFIRMED";
+/// ARC status: a double spend was attempted (terminal failure).
 pub const double_spend_attempted: ArcStatus = "DOUBLE_SPEND_ATTEMPTED";
+/// ARC status: seen in an orphan mempool.
 pub const seen_in_orphan_mempool: ArcStatus = "SEEN_IN_ORPHAN_MEMPOOL";
 
 fn statusCodeAlloc(allocator: std.mem.Allocator, status: std.http.Status) ![]u8 {
-    return std.fmt.allocPrint(allocator, "{d}", .{@backingInt(status)});
+    return std.fmt.allocPrint(allocator, "{d}", .{@intFromEnum(status)});
 }
 
 fn broadcastError(allocator: std.mem.Allocator, status: std.http.Status, description: []const u8) !types.BroadcastResult {
@@ -74,7 +90,7 @@ fn parseBroadcastResult(
         else => -1,
     };
 
-    const http_ok = @backingInt(status) >= 200 and @backingInt(status) < 300;
+    const http_ok = @intFromEnum(status) >= 200 and @intFromEnum(status) < 300;
     if (status_int == 200 and http_ok) {
         const title_v = obj.get("title") orelse std.json.Value{ .string = "" };
         const title: []const u8 = switch (title_v) {
@@ -104,7 +120,7 @@ fn parseBroadcastResult(
         else => "",
     };
     // Prefer the transport status when the HTTP response itself failed.
-    const code_value: i64 = if (http_ok) status_int else @backingInt(status);
+    const code_value: i64 = if (http_ok) status_int else @intFromEnum(status);
     const code = try std.fmt.allocPrint(allocator, "{d}", .{code_value});
     errdefer allocator.free(code);
     const desc_text = if (title.len > 0) title else body;
@@ -112,6 +128,7 @@ fn parseBroadcastResult(
     return .{ .err = .{ .code = code, .description = desc } };
 }
 
+/// ARC broadcaster configuration; all optional headers are only sent when set.
 pub const Arc = struct {
     api_url: []const u8,
     api_key: []const u8 = "",
@@ -224,6 +241,8 @@ pub const Arc = struct {
         return std.json.parseFromSlice(std.json.Value, allocator, post.body, .{});
     }
 
+    /// Broadcast `tx` to ARC and map the response to a `BroadcastResult`.
+    /// Transport failures are reported as an `.err` result, not an error.
     pub fn broadcast(
         self: *const Arc,
         allocator: std.mem.Allocator,
@@ -270,6 +289,7 @@ pub const Arc = struct {
         return std.json.parseFromSlice(std.json.Value, allocator, get.body, .{});
     }
 
+    /// Polling parameters for `waitForStatus` (milliseconds).
     pub const WaitOptions = struct {
         timeout_ms: u32 = 60_000,
         initial_poll_ms: u32 = 250,

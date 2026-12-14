@@ -1,3 +1,6 @@
+//! Script error set shared by the parser and the execution engine.
+
+/// Errors produced while parsing or executing a script.
 pub const ScriptError = error{
     Overflow,
     UnsupportedLockingScript,

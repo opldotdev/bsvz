@@ -1,5 +1,8 @@
+//! Outpoint identifying a spent output: transaction id plus output index.
+
 const crypto = @import("../crypto/lib.zig");
 
+/// Reference to a transaction output: txid plus output index.
 pub const OutPoint = struct {
     txid: crypto.Hash256,
     index: u32,

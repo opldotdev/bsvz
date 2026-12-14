@@ -2,11 +2,13 @@
 const std = @import("std");
 const opcode = @import("../opcode.zig").Opcode;
 
+/// Builds a minimal `OP_RETURN` + direct push; caller frees. Rejects data over
+/// 75 bytes with `UnsupportedDataPush`.
 pub fn encode(allocator: std.mem.Allocator, data: []const u8) ![]u8 {
     if (data.len > 75) return error.UnsupportedDataPush;
 
     var out = try allocator.alloc(u8, 2 + data.len);
-    out[0] = @backingInt(opcode.OP_RETURN);
+    out[0] = @intFromEnum(opcode.OP_RETURN);
     out[1] = @intCast(data.len);
     @memcpy(out[2..], data);
     return out;
@@ -17,18 +19,19 @@ pub fn encodeWithFalsePrelude(allocator: std.mem.Allocator, data: []const u8) ![
     if (data.len > 75) return error.UnsupportedDataPush;
 
     var out = try allocator.alloc(u8, 3 + data.len);
-    out[0] = @backingInt(opcode.OP_0);
-    out[1] = @backingInt(opcode.OP_RETURN);
+    out[0] = @intFromEnum(opcode.OP_0);
+    out[1] = @intFromEnum(opcode.OP_RETURN);
     out[2] = @intCast(data.len);
     @memcpy(out[3..], data);
     return out;
 }
 
+/// Whether the script is an OP_RETURN data output (with or without OP_0 prelude).
 pub fn matches(script_bytes: []const u8) bool {
-    if (script_bytes.len >= 1 and script_bytes[0] == @backingInt(opcode.OP_RETURN)) return true;
+    if (script_bytes.len >= 1 and script_bytes[0] == @intFromEnum(opcode.OP_RETURN)) return true;
     return script_bytes.len >= 2 and
-        script_bytes[0] == @backingInt(opcode.OP_0) and
-        script_bytes[1] == @backingInt(opcode.OP_RETURN);
+        script_bytes[0] == @intFromEnum(opcode.OP_0) and
+        script_bytes[1] == @intFromEnum(opcode.OP_RETURN);
 }
 
 test "op_return encode emits a direct push" {

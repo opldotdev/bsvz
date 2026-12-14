@@ -1,3 +1,6 @@
+//! Signature hash (sighash) computation for legacy, BIP143 (FORKID) and
+//! Chronicle (OTDA) digests, including preimage formatting.
+
 const std = @import("std");
 const crypto = @import("../crypto/lib.zig");
 const Script = @import("../script/script.zig").Script;
@@ -5,40 +8,57 @@ const primitives = @import("../primitives/lib.zig");
 const Transaction = @import("transaction.zig").Transaction;
 const Output = @import("output.zig").Output;
 
+/// Errors from preimage and digest formatting.
 pub const Error = error{
     InputIndexOutOfRange,
     OutputIndexOutOfRange,
     EndOfStream,
 };
 
+/// Sighash scope bits and helpers.
 pub const SigHashType = struct {
+    /// Sign all outputs.
     pub const all: u32 = 0x01;
+    /// Sign no outputs.
     pub const none: u32 = 0x02;
+    /// Sign the output matching the input index.
     pub const single: u32 = 0x03;
+    /// Replay-protected BIP143 algorithm.
     pub const forkid: u32 = 0x40;
     /// Chronicle (OTDA) bit: when set alongside `forkid`, the original
     /// transaction digest algorithm (pre-BIP143) is used instead of BIP143.
     pub const chronicle: u32 = 0x20;
+    /// Sign only the current input.
     pub const anyone_can_pay: u32 = 0x80;
+    /// Mask selecting the base type (ALL, NONE or SINGLE).
     pub const output_mask: u32 = 0x1f;
 
+    /// Base type bits of `scope` (ALL, NONE or SINGLE).
     pub fn baseType(scope: u32) u32 {
         return scope & output_mask;
     }
 
+    /// True when the FORKID bit is set.
     pub fn hasForkId(scope: u32) bool {
         return (scope & forkid) != 0;
     }
 
+    /// True when the Chronicle (OTDA) bit is set.
     pub fn hasChronicle(scope: u32) bool {
         return (scope & chronicle) != 0;
     }
 
+    /// True when the ANYONECANPAY bit is set.
     pub fn hasAnyoneCanPay(scope: u32) bool {
         return (scope & anyone_can_pay) != 0;
     }
 };
 
+/// Serializes the signature preimage for input `input_index` of `tx`.
+///
+/// Returns a newly allocated buffer owned by the caller. Uses BIP143 when
+/// FORKID is set without Chronicle, the legacy algorithm otherwise. Fails with
+/// `InputIndexOutOfRange` when the index is invalid.
 pub fn formatPreimage(
     allocator: std.mem.Allocator,
     tx: *const Transaction,
@@ -170,6 +190,10 @@ fn formatLegacyPreimage(
     return out.toOwnedSlice(allocator);
 }
 
+/// Signature hash for input `input_index` of `tx`.
+///
+/// `allocator` is unused but kept for API symmetry. Returns the consensus
+/// SINGLE sentinel when the input index has no matching output in legacy mode.
 pub fn digest(
     allocator: std.mem.Allocator,
     tx: *const Transaction,
@@ -195,6 +219,8 @@ pub fn digest(
     return digestLegacy(tx, input_index, subscript, scope);
 }
 
+/// BIP143 hash of all previous outpoints; zero under ANYONECANPAY.
+/// `allocator` is unused but kept for API symmetry.
 pub fn hashPrevouts(allocator: std.mem.Allocator, tx: *const Transaction, scope: u32) !crypto.Hash256 {
     _ = allocator;
     if (SigHashType.hasAnyoneCanPay(scope)) return crypto.Hash256.zero();
@@ -208,6 +234,8 @@ pub fn hashPrevouts(allocator: std.mem.Allocator, tx: *const Transaction, scope:
     return finalizeDoubleSha256(&state);
 }
 
+/// BIP143 hash of all input sequences; zero for NONE, SINGLE or ANYONECANPAY.
+/// `allocator` is unused but kept for API symmetry.
 pub fn hashSequence(allocator: std.mem.Allocator, tx: *const Transaction, scope: u32) !crypto.Hash256 {
     _ = allocator;
     const base_type = SigHashType.baseType(scope);
@@ -223,6 +251,8 @@ pub fn hashSequence(allocator: std.mem.Allocator, tx: *const Transaction, scope:
     return finalizeDoubleSha256(&state);
 }
 
+/// BIP143 hash of all outputs, or of the matching output for SINGLE; zero for
+/// NONE. The caller frees any temporary serialization.
 pub fn hashOutputs(allocator: std.mem.Allocator, tx: *const Transaction, input_index: usize, scope: u32) !crypto.Hash256 {
     const base_type = SigHashType.baseType(scope);
     if (base_type == SigHashType.none) return crypto.Hash256.zero();
@@ -437,7 +467,7 @@ fn stripCodeSeparators(allocator: std.mem.Allocator, script_bytes: []const u8) !
             continue;
         }
 
-        if (byte == @backingInt(@import("../script/opcode.zig").Opcode.OP_PUSHDATA1)) {
+        if (byte == @intFromEnum(@import("../script/opcode.zig").Opcode.OP_PUSHDATA1)) {
             if (1 > script_bytes.len - cursor) return error.EndOfStream;
             const len = script_bytes[cursor];
             if (len > script_bytes.len - cursor - 1) return error.EndOfStream;
@@ -448,7 +478,7 @@ fn stripCodeSeparators(allocator: std.mem.Allocator, script_bytes: []const u8) !
             continue;
         }
 
-        if (byte == @backingInt(@import("../script/opcode.zig").Opcode.OP_PUSHDATA2)) {
+        if (byte == @intFromEnum(@import("../script/opcode.zig").Opcode.OP_PUSHDATA2)) {
             if (2 > script_bytes.len - cursor) return error.EndOfStream;
             const len = std.mem.readInt(u16, script_bytes[cursor..][0..2], .little);
             if (len > script_bytes.len - cursor - 2) return error.EndOfStream;
@@ -459,7 +489,7 @@ fn stripCodeSeparators(allocator: std.mem.Allocator, script_bytes: []const u8) !
             continue;
         }
 
-        if (byte == @backingInt(@import("../script/opcode.zig").Opcode.OP_PUSHDATA4)) {
+        if (byte == @intFromEnum(@import("../script/opcode.zig").Opcode.OP_PUSHDATA4)) {
             if (4 > script_bytes.len - cursor) return error.EndOfStream;
             const len = std.mem.readInt(u32, script_bytes[cursor..][0..4], .little);
             if (len > script_bytes.len - cursor - 4) return error.EndOfStream;
@@ -470,7 +500,7 @@ fn stripCodeSeparators(allocator: std.mem.Allocator, script_bytes: []const u8) !
             continue;
         }
 
-        if (byte != @backingInt(@import("../script/opcode.zig").Opcode.OP_CODESEPARATOR)) {
+        if (byte != @intFromEnum(@import("../script/opcode.zig").Opcode.OP_CODESEPARATOR)) {
             try out.append(allocator, byte);
         }
     }

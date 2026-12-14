@@ -1,3 +1,7 @@
+//! Script size limits.
+
+/// Default maximum script size in bytes (10 kB policy cap, also the legacy
+/// consensus limit).
 pub const default_max_script_size: usize = 10_000;
 
 test "default max script size is ten kilobytes" {

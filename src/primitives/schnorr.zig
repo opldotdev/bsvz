@@ -1,16 +1,22 @@
+//! Schnorr proofs of equality of discrete logs (A = aG and S = aB).
+
 const std = @import("std");
 const ec = @import("ec.zig");
 const hash = @import("../crypto/hash.zig");
 
 const Scalar = std.crypto.ecc.Secp256k1.scalar.Scalar;
 
+/// A Fiat-Shamir proof: commitments `r = R` and `s_prime = rB`, plus response `z`.
 pub const Proof = struct {
     r: ec.PublicKey,
     s_prime: ec.PublicKey,
     z: [32]u8,
 };
 
+/// Schnorr proof generation and verification.
 pub const Schnorr = struct {
+    /// Proves knowledge of `a` with `A = aG` and `S = aB`; the nonce is freshly random.
+    /// Returns `error.InvalidKey` when the statement does not hold.
     pub fn generateProof(
         a: ec.PrivateKey,
         A: ec.PublicKey,
@@ -40,6 +46,7 @@ pub const Schnorr = struct {
         };
     }
 
+    /// Verifies a proof for the statement (A, B, S). Returns false for an invalid proof.
     pub fn verifyProof(
         A: ec.PublicKey,
         B: ec.PublicKey,

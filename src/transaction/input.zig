@@ -1,14 +1,20 @@
+//! Transaction input: previous outpoint, unlocking script, sequence and the
+//! optional source output it spends.
+
 const std = @import("std");
 const Script = @import("../script/script.zig").Script;
 const OutPoint = @import("outpoint.zig").OutPoint;
 const Output = @import("output.zig").Output;
 
+/// A transaction input. Owns its unlocking script and source output when the
+/// scripts are owned; release them with `deinit`.
 pub const Input = struct {
     previous_outpoint: OutPoint,
     unlocking_script: Script,
     sequence: u32,
     source_output: ?Output = null,
 
+    /// Input with a zero outpoint, empty script and sequence 0.
     pub fn empty() Input {
         return .{
             .previous_outpoint = .{
@@ -21,6 +27,7 @@ pub const Input = struct {
         };
     }
 
+    /// Deep copy; the caller owns the cloned scripts and source output.
     pub fn clone(self: Input, allocator: std.mem.Allocator) !Input {
         return .{
             .previous_outpoint = self.previous_outpoint,
@@ -33,10 +40,12 @@ pub const Input = struct {
         };
     }
 
+    /// Independent copy of this input and its owned data.
     pub fn shallowClone(self: Input, allocator: std.mem.Allocator) !Input {
         return self.clone(allocator);
     }
 
+    /// Releases owned scripts and resets the input to `empty()`.
     pub fn deinit(self: *Input, allocator: std.mem.Allocator) void {
         self.unlocking_script.deinit(allocator);
         if (self.source_output) |*source_output| source_output.deinit(allocator);

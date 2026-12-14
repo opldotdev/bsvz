@@ -1,5 +1,8 @@
+//! Hex encoding and decoding helpers (lowercase output, upper/lowercase input).
+
 const std = @import("std");
 
+/// Encodes `bytes` as lowercase hex into `out` and returns the written slice.
 pub fn encodeLower(bytes: []const u8, out: []u8) ![]u8 {
     const alphabet = "0123456789abcdef";
     if (out.len < bytes.len * 2) return error.NoSpaceLeft;
@@ -11,11 +14,14 @@ pub fn encodeLower(bytes: []const u8, out: []u8) ![]u8 {
     return out[0 .. bytes.len * 2];
 }
 
+/// Byte length of the decoded hex `text`; rejects odd lengths.
 pub fn decodedLen(text: []const u8) !usize {
     if (text.len % 2 != 0) return error.InvalidLength;
     return text.len / 2;
 }
 
+/// Decodes `text` into `out` and returns the written slice.
+/// Errors on odd length, short buffer or invalid characters.
 pub fn decodeInto(text: []const u8, out: []u8) ![]u8 {
     const out_len = try decodedLen(text);
     if (out.len < out_len) return error.NoSpaceLeft;
@@ -31,6 +37,7 @@ pub fn decodeInto(text: []const u8, out: []u8) ![]u8 {
     return out[0..out_len];
 }
 
+/// Decodes hex into a newly allocated buffer; caller frees.
 pub fn decode(allocator: std.mem.Allocator, text: []const u8) ![]u8 {
     const out_len = try decodedLen(text);
     const out = try allocator.alloc(u8, out_len);

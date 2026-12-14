@@ -25,6 +25,7 @@ const n_be: [32]u8 = .{
     0xbf, 0xd2, 0x5e, 0x8c, 0xd0, 0x36, 0x41, 0x41,
 };
 
+/// Errors from compact signature signing and recovery.
 pub const CompactError = error{
     InvalidCompactSignature,
     RxOutOfRange,
@@ -33,8 +34,10 @@ pub const CompactError = error{
     NTimesRInvalid,
 };
 
+/// Length of a compact signature: header + 32-byte R + 32-byte S.
 pub const compact_sig_len: usize = 65;
 
+/// Public key recovered from a compact signature, plus its compression flag.
 pub const RecoveredPubkey = struct {
     pubkey: secp256k1.PublicKey,
     is_compressed: bool,

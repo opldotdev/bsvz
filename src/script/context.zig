@@ -1,3 +1,4 @@
+//! Execution context, flag sets, VM state and trace types.
 const std = @import("std");
 const limits = @import("limits.zig");
 const opcode = @import("opcode.zig");
@@ -5,6 +6,7 @@ const Script = @import("script.zig").Script;
 const Transaction = @import("../transaction/transaction.zig").Transaction;
 const Output = @import("../transaction/output.zig").Output;
 
+/// Consensus and policy switches for script execution.
 pub const ExecutionFlags = struct {
     max_ops: usize = 500_000,
     max_stack_items: usize = 1_000,
@@ -39,6 +41,8 @@ pub const ExecutionFlags = struct {
     verify_check_locktime: bool = false,
     verify_check_sequence: bool = false,
 
+    /// Rejects impossible flag combinations (for example post-Chronicle UTXO
+    /// rules without Chronicle).
     pub fn validate(self: ExecutionFlags) error{InvalidFlagCombination}!void {
         // A UTXO created after Chronicle only exists under Chronicle rules.
         if (self.utxo_after_chronicle and !self.chronicle) return error.InvalidFlagCombination;
@@ -60,6 +64,7 @@ pub const ExecutionFlags = struct {
         };
     }
 
+    /// Legacy reference-interpreter rules (pre-Genesis limits and strictness).
     pub fn legacyReference() ExecutionFlags {
         return .{
             .max_ops = 500,
@@ -90,6 +95,8 @@ pub const ExecutionFlags = struct {
     }
 };
 
+/// Everything a script evaluation needs: allocator, transaction, input,
+/// previous output and flags.
 pub const ExecutionContext = struct {
     allocator: std.mem.Allocator,
     tx: ?*const Transaction = null,
@@ -98,6 +105,7 @@ pub const ExecutionContext = struct {
     previous_satoshis: i64 = 0,
     flags: ExecutionFlags = .{},
 
+    /// Builds a context for one input when only the previous satoshis are known.
     pub fn forSpend(
         allocator: std.mem.Allocator,
         tx: *const Transaction,
@@ -112,6 +120,7 @@ pub const ExecutionContext = struct {
         };
     }
 
+    /// Builds a context from the previous output (locking script and satoshis).
     pub fn forPrevoutSpend(
         allocator: std.mem.Allocator,
         tx: *const Transaction,
@@ -128,26 +137,31 @@ pub const ExecutionContext = struct {
     }
 };
 
+/// Which script is executing during verification.
 pub const ScriptPhase = enum {
     unlocking,
     locking,
     final,
 
+    /// Tag name of the phase.
     pub fn label(self: ScriptPhase) []const u8 {
         return @tagName(self);
     }
 };
 
+/// Final outcome category of a verification.
 pub const VerificationTerminal = enum {
     success,
     false_result,
     script_error,
 
+    /// Tag name of the terminal.
     pub fn label(self: VerificationTerminal) []const u8 {
         return @tagName(self);
     }
 };
 
+/// One opcode snapshot captured before execution.
 pub const TraceStep = struct {
     phase: ScriptPhase = .locking,
     opcode_offset: usize = 0,
@@ -160,6 +174,7 @@ pub const TraceStep = struct {
     alt_stack: [][]u8 = &.{},
     condition_stack: []bool = &.{},
 
+    /// Frees the cloned stacks and resets the step.
     pub fn deinit(self: *TraceStep, allocator: std.mem.Allocator) void {
         freeItems(allocator, self.stack);
         freeItems(allocator, self.alt_stack);
@@ -169,14 +184,17 @@ pub const TraceStep = struct {
         self.* = .{};
     }
 
+    /// Opcode enum value of the captured byte.
     pub fn opcodeValue(self: TraceStep) opcode.Opcode {
         return opcode.Opcode.fromByte(self.opcode_byte);
     }
 
+    /// Mnemonic of the captured opcode.
     pub fn opcodeName(self: TraceStep) []const u8 {
         return self.opcodeValue().name();
     }
 
+    /// Renders the step as a single debug line.
     pub fn writeDebug(self: TraceStep, writer: anytype) !void {
         try writer.print(
             "{s} offset={} {s} (0x{x:0>2}) execute_before={} early_return_before={} stack={} alt={} cond={} ops_before={} last_cs_before={}",
@@ -197,15 +215,18 @@ pub const TraceStep = struct {
     }
 };
 
+/// Ordered opcode snapshots from a traced execution.
 pub const ExecutionTrace = struct {
     steps: std.ArrayListUnmanaged(TraceStep) = .empty,
 
+    /// Frees every step and the step list.
     pub fn deinit(self: *ExecutionTrace, allocator: std.mem.Allocator) void {
         for (self.steps.items) |*step| step.deinit(allocator);
         self.steps.deinit(allocator);
         self.* = .{};
     }
 
+    /// Clones the current state into a new step before the opcode executes.
     pub fn appendSnapshot(
         self: *ExecutionTrace,
         allocator: std.mem.Allocator,
@@ -237,11 +258,13 @@ pub const ExecutionTrace = struct {
         });
     }
 
+    /// Last captured step, or null when the trace is empty.
     pub fn lastStep(self: *const ExecutionTrace) ?*const TraceStep {
         if (self.steps.items.len == 0) return null;
         return &self.steps.items[self.steps.items.len - 1];
     }
 
+    /// Renders the trace and all its steps for debugging.
     pub fn writeDebug(self: ExecutionTrace, writer: anytype) !void {
         try writer.print("ExecutionTrace(steps={})", .{self.steps.items.len});
         for (self.steps.items, 0..) |step, index| {
@@ -251,6 +274,7 @@ pub const ExecutionTrace = struct {
     }
 };
 
+/// Mutable VM state: stacks, conditionals and operation counters.
 pub const ExecutionState = struct {
     stack: std.ArrayListUnmanaged([]u8) = .empty,
     alt_stack: std.ArrayListUnmanaged([]u8) = .empty,
@@ -266,6 +290,7 @@ pub const ExecutionState = struct {
     max_stack_depth: usize = 0,
     last_code_separator: usize = 0,
 
+    /// Frees all stack items and resets the state.
     pub fn deinit(self: *ExecutionState, allocator: std.mem.Allocator) void {
         freeItems(allocator, self.stack.items);
         freeItems(allocator, self.alt_stack.items);
@@ -276,16 +301,19 @@ pub const ExecutionState = struct {
         self.* = .{};
     }
 
+    /// Frees and empties the alt stack.
     pub fn clearAltStack(self: *ExecutionState, allocator: std.mem.Allocator) void {
         freeItems(allocator, self.alt_stack.items);
         self.alt_stack.clearRetainingCapacity();
     }
 };
 
+/// Outcome of executing a script plus the final state.
 pub const ExecutionResult = struct {
     success: bool,
     state: ExecutionState,
 
+    /// Frees the owned final state.
     pub fn deinit(self: *ExecutionResult, allocator: std.mem.Allocator) void {
         self.state.deinit(allocator);
     }

@@ -1,3 +1,6 @@
+//! BEEF (BRC-62) envelopes: v1/v2 parsing and serialization, atomic BEEF,
+//! transaction graph validation and ancestor hydration.
+
 const std = @import("std");
 const primitives = @import("../primitives/lib.zig");
 const txmod = @import("transaction.zig");
@@ -5,16 +8,24 @@ const Input = @import("input.zig").Input;
 const Output = @import("output.zig").Output;
 const MerklePath = @import("../spv/merkle_path.zig").MerklePath;
 
+/// Version prefix of a BEEF v1 stream (wire bytes `0100beef`).
 pub const BEEF_V1: u32 = 4022206465;
+/// Version prefix of a BEEF v2 stream (wire bytes `0200beef`).
 pub const BEEF_V2: u32 = 4022206466;
+/// Atomic BEEF prefix: a 32-byte subject txid followed by a BEEF envelope.
 pub const ATOMIC_BEEF: u32 = 0x01010101;
 
+/// Encoding of one transaction entry in a BEEF v2 stream.
 pub const DataFormat = enum(u8) {
+    /// Full raw transaction.
     RawTx = 0,
+    /// BUMP index followed by the raw transaction.
     RawTxAndBumpIndex = 1,
+    /// Txid only, without transaction bytes.
     TxIDOnly = 2,
 };
 
+/// One transaction entry in a `Beef`.
 pub const BeefTx = struct {
     data_format: DataFormat,
     known_txid: ?primitives.chainhash.Hash = null,
@@ -22,11 +33,14 @@ pub const BeefTx = struct {
     bump_index: ?usize = null,
 };
 
+/// Parsed BEEF: the envelope plus its subject transaction and txid, when the
+/// format carries them.
 pub const ParsedBeef = struct {
     beef: Beef,
     tx: ?txmod.Transaction,
     txid: ?primitives.chainhash.Hash,
 
+    /// Frees the subject transaction (if any) and the BEEF.
     pub fn deinit(self: *ParsedBeef) void {
         if (self.tx) |tx| tx.deinit(self.beef.allocator);
         self.beef.deinit();
@@ -38,6 +52,8 @@ pub const ParsedBeef = struct {
     }
 };
 
+/// Buckets produced by `Beef.validateTransactions`; each slice is owned and
+/// released by `deinit`.
 pub const ValidationResult = struct {
     allocator: std.mem.Allocator,
     valid: []primitives.chainhash.Hash,
@@ -46,6 +62,7 @@ pub const ValidationResult = struct {
     with_missing_inputs: []primitives.chainhash.Hash,
     missing_inputs: []primitives.chainhash.Hash,
 
+    /// Frees all bucket slices and resets the result.
     pub fn deinit(self: *ValidationResult) void {
         if (self.valid.len > 0) self.allocator.free(self.valid);
         if (self.not_valid.len > 0) self.allocator.free(self.not_valid);
@@ -81,6 +98,7 @@ const VerifyResult = struct {
     }
 };
 
+/// BEEF envelope: merkle bumps plus a txid-keyed transaction graph.
 pub const Beef = struct {
     allocator: std.mem.Allocator,
     bumps: []MerklePath,
@@ -90,6 +108,7 @@ pub const Beef = struct {
     /// Last transaction read from a BEEF stream (the subject in BEEF v1).
     last_txid: ?primitives.chainhash.Hash = null,
 
+    /// Empty envelope using `allocator`.
     pub fn init(allocator: std.mem.Allocator) Beef {
         return .{
             .allocator = allocator,
@@ -98,6 +117,7 @@ pub const Beef = struct {
         };
     }
 
+    /// Frees transactions, bumps and merkle paths owned by this envelope.
     pub fn deinit(self: *Beef) void {
         var it = self.transactions.iterator();
         while (it.next()) |entry| {
@@ -109,6 +129,7 @@ pub const Beef = struct {
         self.* = Beef.init(self.allocator);
     }
 
+    /// Deep copy with hydrated inputs; the caller owns the clone.
     pub fn clone(self: *const Beef, allocator: std.mem.Allocator) !Beef {
         var cloned = Beef.init(allocator);
         errdefer cloned.deinit();
@@ -149,10 +170,13 @@ pub const Beef = struct {
         return cloned;
     }
 
+    /// Serializes using `version` (v1 or v2); the caller frees the result.
     pub fn bytes(self: *const Beef) ![]u8 {
         return if (self.version == BEEF_V1) self.bytesV1() else self.bytesV2();
     }
 
+    /// Looks up a transaction by txid; the returned pointer is valid while
+    /// the envelope is not mutated.
     pub fn findTransaction(self: *const Beef, txid: primitives.chainhash.Hash) ?*const txmod.Transaction {
         if (self.transactions.getPtr(txid)) |entry| {
             if (entry.transaction) |*tx| return tx;
@@ -171,6 +195,8 @@ pub const Beef = struct {
         return entry.data_format == .TxIDOnly;
     }
 
+    /// Finds the merkle path that proves `txid`: first through its bump index,
+    /// then by scanning level-zero leaves flagged as txids.
     pub fn findBumpByHash(self: *const Beef, txid: primitives.chainhash.Hash) ?*const MerklePath {
         if (self.transactions.get(txid)) |entry| {
             if (entry.bump_index) |idx| {
@@ -191,11 +217,13 @@ pub const Beef = struct {
         return null;
     }
 
+    /// Hex-txid variant of `findBumpByHash`; returns null for invalid hex.
     pub fn findBump(self: *const Beef, txid_hex: []const u8) ?*const MerklePath {
         const txid = primitives.chainhash.Hash.fromHex(txid_hex) catch return null;
         return self.findBumpByHash(txid);
     }
 
+    /// Hex encoding of `bytes`; the caller frees the result.
     pub fn hex(self: *const Beef) ![]u8 {
         const raw = try self.bytes();
         defer self.allocator.free(raw);
@@ -205,6 +233,8 @@ pub const Beef = struct {
         return encoded;
     }
 
+    /// Classifies every transaction as valid, invalid, txid-only or missing
+    /// inputs. The caller must call `deinit` on the returned result.
     pub fn validateTransactions(self: *const Beef) !ValidationResult {
         var result = ValidationResult{
             .allocator = self.allocator,
@@ -353,12 +383,16 @@ pub const Beef = struct {
         return result;
     }
 
+    /// Structural validation without a chain tracker; `allow_txid_only`
+    /// accepts txid-only entries that have no proof.
     pub fn isValid(self: *const Beef, allocator: std.mem.Allocator, allow_txid_only: bool) !bool {
         var verification = try self.verifyValid(allocator, allow_txid_only);
         defer verification.deinit();
         return verification.valid;
     }
 
+    /// Validates the envelope and checks every merkle root against
+    /// `chain_tracker.isValidRootForHeight`.
     pub fn verify(self: *const Beef, allocator: std.mem.Allocator, chain_tracker: anytype, allow_txid_only: bool) !bool {
         var verification = try self.verifyValid(allocator, allow_txid_only);
         defer verification.deinit();
@@ -433,7 +467,7 @@ pub const Beef = struct {
 
         for (keys) |txid| {
             const entry = self.transactions.get(txid) orelse continue;
-            try out.append(self.allocator, @backingInt(entry.data_format));
+            try out.append(self.allocator, @intFromEnum(entry.data_format));
             switch (entry.data_format) {
                 .TxIDOnly => {
                     const known = entry.known_txid orelse txid;
@@ -535,22 +569,27 @@ pub const Beef = struct {
     }
 };
 
+/// Creates an empty BEEF envelope serialized as v1.
 pub fn newBeefV1(allocator: std.mem.Allocator) Beef {
     var beef = Beef.init(allocator);
     beef.version = BEEF_V1;
     return beef;
 }
 
+/// Creates an empty BEEF envelope serialized as v2.
 pub fn newBeefV2(allocator: std.mem.Allocator) Beef {
     return Beef.init(allocator);
 }
 
+/// Parses a hex-encoded BEEF envelope; the caller calls `Beef.deinit`.
 pub fn newBeefFromHex(allocator: std.mem.Allocator, hex_text: []const u8) !Beef {
     const bytes = try primitives.hex.decode(allocator, hex_text);
     defer allocator.free(bytes);
     return newBeefFromBytes(allocator, bytes);
 }
 
+/// Parses a BEEF envelope from bytes, unwrapping atomic prefixes and
+/// rejecting trailing bytes with `InvalidEncoding`.
 pub fn newBeefFromBytes(allocator: std.mem.Allocator, bytes: []const u8) !Beef {
     return newBeefFromBytesDepth(allocator, bytes, 0);
 }
@@ -583,6 +622,9 @@ fn newBeefFromBytesDepth(allocator: std.mem.Allocator, bytes: []const u8, depth:
     return beef;
 }
 
+/// Extracts the subject transaction from a BEEF envelope: the txid-named
+/// transaction for atomic BEEF, otherwise the last transaction.
+/// The caller owns the result.
 pub fn newTransactionFromBeef(allocator: std.mem.Allocator, bytes: []const u8) !txmod.Transaction {
     if (bytes.len < 4) return error.InvalidEncoding;
     const prefix = try readU32LE(bytes, 0);
@@ -665,12 +707,15 @@ pub fn newTransactionFromBeef(allocator: std.mem.Allocator, bytes: []const u8) !
     return last_tx orelse error.InvalidEncoding;
 }
 
+/// Hex variant of `newTransactionFromBeef`.
 pub fn newTransactionFromBeefHex(allocator: std.mem.Allocator, hex_text: []const u8) !txmod.Transaction {
     const bytes = try primitives.hex.decode(allocator, hex_text);
     defer allocator.free(bytes);
     return newTransactionFromBeef(allocator, bytes);
 }
 
+/// Parses BEEF and resolves its subject transaction when the format carries
+/// one (atomic BEEF and v1). The caller calls `deinit` on the result.
 pub fn parseBeef(allocator: std.mem.Allocator, bytes: []const u8) !ParsedBeef {
     if (bytes.len < 4) return error.InvalidEncoding;
     const prefix = try readU32LE(bytes, 0);
@@ -709,6 +754,7 @@ pub fn parseBeef(allocator: std.mem.Allocator, bytes: []const u8) !ParsedBeef {
     };
 }
 
+/// Options for atomic BEEF construction.
 pub const AtomicBeefOptions = struct {
     /// Allow omitting ancestors that cannot be resolved from source
     /// transactions. The resulting BEEF is then not self-contained.
@@ -717,6 +763,8 @@ pub const AtomicBeefOptions = struct {
     ancestry: ?Ancestry = null,
 };
 
+/// Builds an atomic BEEF (prefix, subject txid, BEEF) for `tx` and its
+/// unproven ancestors. The caller frees the returned bytes.
 pub fn atomicBeefFromTransaction(
     allocator: std.mem.Allocator,
     tx: *const txmod.Transaction,
@@ -724,6 +772,9 @@ pub fn atomicBeefFromTransaction(
     return atomicBeefFromTransactionWithOptions(allocator, tx, .{});
 }
 
+/// `atomicBeefFromTransaction` with explicit options. Fails with
+/// `MissingSourceTransaction` when an ancestor cannot be resolved and
+/// `allow_partial` is false.
 pub fn atomicBeefFromTransactionWithOptions(
     allocator: std.mem.Allocator,
     tx: *const txmod.Transaction,
@@ -799,6 +850,7 @@ pub fn atomicBeefFromTransactionWithOptions(
     return out;
 }
 
+/// Replaces `tx` with the subject transaction parsed from BEEF `bytes`.
 pub fn fromBeefInto(
     tx: *txmod.Transaction,
     allocator: std.mem.Allocator,
@@ -939,10 +991,13 @@ fn readTransactionsV2(beef: *Beef, bytes: []const u8, cursor: *usize) !void {
 pub const Ancestry = struct {
     transactions: *const std.AutoHashMap(primitives.chainhash.Hash, BeefTx),
 
+    /// Creates a view borrowing `beef`'s transaction map.
     pub fn fromBeef(beef: *const Beef) Ancestry {
         return .{ .transactions = &beef.transactions };
     }
 
+    /// Returns the transaction that created `input`'s previous output, if
+    /// known.
     pub fn source(self: Ancestry, input: *const Input) ?*const txmod.Transaction {
         const source_txid = primitives.chainhash.Hash{ .bytes = input.previous_outpoint.txid.bytes };
         const entry = self.transactions.getPtr(source_txid) orelse return null;
@@ -1171,9 +1226,9 @@ test "BEEF v2 hydrates source outputs regardless of transaction order" {
     try bytes.appendSlice(allocator, &buf4);
     try bytes.append(allocator, 0); // no BUMPs
     try bytes.append(allocator, 2); // two transactions
-    try bytes.append(allocator, @backingInt(DataFormat.RawTx));
+    try bytes.append(allocator, @intFromEnum(DataFormat.RawTx));
     try bytes.appendSlice(allocator, child_bytes);
-    try bytes.append(allocator, @backingInt(DataFormat.RawTx));
+    try bytes.append(allocator, @intFromEnum(DataFormat.RawTx));
     try bytes.appendSlice(allocator, parent_bytes);
 
     var beef = try newBeefFromBytes(allocator, bytes.items);
@@ -1383,9 +1438,9 @@ test "BEEF clone preserves hydrated ancestry after original deinit" {
     try bytes.appendSlice(allocator, &buf4);
     try bytes.append(allocator, 0);
     try bytes.append(allocator, 2);
-    try bytes.append(allocator, @backingInt(DataFormat.RawTx));
+    try bytes.append(allocator, @intFromEnum(DataFormat.RawTx));
     try bytes.appendSlice(allocator, child_bytes);
-    try bytes.append(allocator, @backingInt(DataFormat.RawTx));
+    try bytes.append(allocator, @intFromEnum(DataFormat.RawTx));
     try bytes.appendSlice(allocator, parent_bytes);
 
     var beef = try newBeefFromBytes(allocator, bytes.items);
@@ -1709,9 +1764,9 @@ test "newBeefFromBytes rejects duplicate transaction entries" {
     try bytes.appendSlice(allocator, &buf4);
     try bytes.append(allocator, 0); // no bumps
     try bytes.append(allocator, 2); // two transactions
-    try bytes.append(allocator, @backingInt(DataFormat.RawTx));
+    try bytes.append(allocator, @intFromEnum(DataFormat.RawTx));
     try bytes.appendSlice(allocator, tx_bytes);
-    try bytes.append(allocator, @backingInt(DataFormat.RawTx));
+    try bytes.append(allocator, @intFromEnum(DataFormat.RawTx));
     try bytes.appendSlice(allocator, tx_bytes);
 
     try std.testing.expectError(error.InvalidEncoding, newBeefFromBytes(allocator, bytes.items));
@@ -1743,7 +1798,7 @@ test "newBeefFromBytes rejects trailing bytes" {
     try bytes.appendSlice(allocator, &buf4);
     try bytes.append(allocator, 0); // no bumps
     try bytes.append(allocator, 1); // one transaction
-    try bytes.append(allocator, @backingInt(DataFormat.RawTx));
+    try bytes.append(allocator, @intFromEnum(DataFormat.RawTx));
     try bytes.appendSlice(allocator, tx_bytes);
     try bytes.append(allocator, 0xaa); // trailing garbage
 
@@ -1809,7 +1864,7 @@ test "newTransactionFromBeef reads BEEF v2 raw transactions" {
     try bytes.appendSlice(allocator, &buf4);
     try bytes.append(allocator, 0); // no bumps
     try bytes.append(allocator, 1); // one transaction
-    try bytes.append(allocator, @backingInt(DataFormat.RawTx));
+    try bytes.append(allocator, @intFromEnum(DataFormat.RawTx));
     try bytes.appendSlice(allocator, tx_bytes);
 
     var parsed = try newTransactionFromBeef(allocator, bytes.items);
