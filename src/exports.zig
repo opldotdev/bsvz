@@ -1,6 +1,9 @@
-//! C ABI exports for bsvz — allows linking libbsvz.a into C/C++ projects.
+//! C ABI exports for bsvz — allows linking libbsvz_c.a into C/C++ projects.
 //! All functions return 0 on success, negative on failure.
 //! Allocations use page_allocator since callers cannot provide a Zig allocator.
+//!
+//! Every function validates pointers and buffer capacities: a NULL pointer or
+//! a short output buffer returns an error instead of crashing or overflowing.
 
 const std = @import("std");
 const bsvz = @import("bsvz");
@@ -24,9 +27,33 @@ const ERR_BUFFER_TOO_SMALL: c_int = -3;
 const ERR_ALLOC: c_int = -4;
 const ERR_INTERNAL: c_int = -5;
 
-fn copyToOut(src: []const u8, out_buf: [*c]u8, out_len: *usize) c_int {
+/// Borrow a caller buffer for reading; NULL is only allowed for empty slices.
+fn inSlice(ptr: [*c]const u8, len: usize) ?[]const u8 {
+    if (len == 0) return &.{};
+    if (ptr == null) return null;
+    return ptr[0..len];
+}
+
+/// Borrow a fixed-size caller buffer for reading.
+fn inFixed(ptr: [*c]const u8, comptime len: usize) ?*const [len]u8 {
+    if (ptr == null) return null;
+    return ptr[0..len];
+}
+
+/// Write `src` into a caller buffer, reporting the needed length.
+fn copyToOut(src: []const u8, out_buf: [*c]u8, out_capacity: usize, out_len: [*c]usize) c_int {
+    if (out_buf == null or out_len == null) return ERR_INVALID_INPUT;
+    if (out_capacity < src.len) return ERR_BUFFER_TOO_SMALL;
     @memcpy(out_buf[0..src.len], src);
-    out_len.* = src.len;
+    out_len[0] = src.len;
+    return OK;
+}
+
+/// Write a fixed-size value into a caller buffer.
+fn copyFixedOut(src: []const u8, out_buf: [*c]u8, out_capacity: usize) c_int {
+    if (out_buf == null) return ERR_INVALID_INPUT;
+    if (out_capacity < src.len) return ERR_BUFFER_TOO_SMALL;
+    @memcpy(out_buf[0..src.len], src);
     return OK;
 }
 
@@ -34,29 +61,33 @@ fn copyToOut(src: []const u8, out_buf: [*c]u8, out_len: *usize) c_int {
 
 /// Generate a BIP39 mnemonic. entropy_bits must be 128, 160, 192, 224, or 256.
 /// out_buf must be at least 256 bytes. out_len receives actual length.
-export fn bsvz_mnemonic_generate(entropy_bits: c_int, out_buf: [*c]u8, out_len: *usize) c_int {
+export fn bsvz_mnemonic_generate(entropy_bits: c_int, out_buf: [*c]u8, out_capacity: usize, out_len: [*c]usize) c_int {
+    if (entropy_bits < 0) return ERR_INVALID_INPUT;
     const bits: usize = @intCast(entropy_bits);
-    const entropy = bip39.newEntropy(alloc, bits) catch return ERR_INVALID_INPUT;
+    const entropy = bip39.newEntropy(alloc, bits) catch |err| return switch (err) {
+        error.RandomFailed => ERR_INTERNAL,
+        else => ERR_INVALID_INPUT,
+    };
     defer alloc.free(entropy);
     const mnemonic = bip39.newMnemonic(alloc, entropy) catch return ERR_CRYPTO;
     defer alloc.free(mnemonic);
-    return copyToOut(mnemonic, out_buf, out_len);
+    return copyToOut(mnemonic, out_buf, out_capacity, out_len);
 }
 
 /// Derive a 64-byte seed from a mnemonic + passphrase (BIP39 PBKDF2).
-/// out_seed must be at least 64 bytes.
+/// out_seed must have capacity >= 64.
 export fn bsvz_mnemonic_to_seed(
     mnemonic_ptr: [*c]const u8,
     mnemonic_len: usize,
     passphrase_ptr: [*c]const u8,
     pass_len: usize,
     out_seed: [*c]u8,
+    out_capacity: usize,
 ) c_int {
-    const mnemonic = mnemonic_ptr[0..mnemonic_len];
-    const passphrase = passphrase_ptr[0..pass_len];
+    const mnemonic = inSlice(mnemonic_ptr, mnemonic_len) orelse return ERR_INVALID_INPUT;
+    const passphrase = inSlice(passphrase_ptr, pass_len) orelse return ERR_INVALID_INPUT;
     const seed = bip39.newSeed(alloc, mnemonic, passphrase) catch return ERR_CRYPTO;
-    @memcpy(out_seed[0..64], &seed);
-    return OK;
+    return copyFixedOut(&seed, out_seed, out_capacity);
 }
 
 // ── BIP32 ───────────────────────────────────────────────────────────────
@@ -67,14 +98,15 @@ export fn bsvz_hd_from_seed(
     seed_ptr: [*c]const u8,
     seed_len: usize,
     out_key: [*c]u8,
-    out_key_len: *usize,
+    out_capacity: usize,
+    out_key_len: [*c]usize,
 ) c_int {
     if (seed_len < bip32.min_seed_len or seed_len > bip32.max_seed_len) return ERR_INVALID_INPUT;
-    const seed = seed_ptr[0..seed_len];
+    const seed = inSlice(seed_ptr, seed_len) orelse return ERR_INVALID_INPUT;
     const master = bip32.newMaster(seed, bip32.Versions.mainnet) catch return ERR_CRYPTO;
     const serialized = master.toStringAlloc(alloc) catch return ERR_ALLOC;
     defer alloc.free(serialized);
-    return copyToOut(serialized, out_key, out_key_len);
+    return copyToOut(serialized, out_key, out_capacity, out_key_len);
 }
 
 /// Derive a child key from a base58 xprv/xpub using a BIP32 path like "m/44'/236'/0'/0/0".
@@ -86,23 +118,24 @@ export fn bsvz_hd_derive_path(
     path_ptr: [*c]const u8,
     path_len: usize,
     out_key: [*c]u8,
-    out_key_len: *usize,
+    out_capacity: usize,
+    out_key_len: [*c]usize,
 ) c_int {
-    const key_str = key_ptr[0..key_len];
+    const key_str = inSlice(key_ptr, key_len) orelse return ERR_INVALID_INPUT;
     const parent = bip32.parseAlloc(alloc, key_str) catch return ERR_INVALID_INPUT;
-    var path = path_ptr[0..path_len];
+    var path = inSlice(path_ptr, path_len) orelse return ERR_INVALID_INPUT;
     // Strip "m/" prefix if present
     if (path.len >= 2 and path[0] == 'm' and path[1] == '/') {
         path = path[2..];
     } else if (path.len == 1 and path[0] == 'm') {
         const serialized = parent.toStringAlloc(alloc) catch return ERR_ALLOC;
         defer alloc.free(serialized);
-        return copyToOut(serialized, out_key, out_key_len);
+        return copyToOut(serialized, out_key, out_capacity, out_key_len);
     }
     const derived = parent.derivePath(path) catch return ERR_CRYPTO;
     const serialized = derived.toStringAlloc(alloc) catch return ERR_ALLOC;
     defer alloc.free(serialized);
-    return copyToOut(serialized, out_key, out_key_len);
+    return copyToOut(serialized, out_key, out_capacity, out_key_len);
 }
 
 /// Extract the raw 32-byte private key from an xprv (base58-serialized).
@@ -111,14 +144,12 @@ export fn bsvz_hd_privkey_bytes(
     key_ptr: [*c]const u8,
     key_len: usize,
     out_privkey: [*c]u8,
+    out_capacity: usize,
 ) c_int {
-    const key_str = key_ptr[0..key_len];
+    const key_str = inSlice(key_ptr, key_len) orelse return ERR_INVALID_INPUT;
     const ext = bip32.parseAlloc(alloc, key_str) catch return ERR_INVALID_INPUT;
     switch (ext.payload) {
-        .private => |k| {
-            @memcpy(out_privkey[0..32], &k);
-            return OK;
-        },
+        .private => |k| return copyFixedOut(&k, out_privkey, out_capacity),
         .public => return ERR_INVALID_INPUT,
     }
 }
@@ -135,49 +166,56 @@ export fn bsvz_brc43_invoice(
     key_id_ptr: [*c]const u8,
     key_id_len: usize,
     out_buf: [*c]u8,
-    out_len: *usize,
+    out_capacity: usize,
+    out_len: [*c]usize,
 ) c_int {
-    const protocol = protocol_ptr[0..protocol_len];
-    const key_id = key_id_ptr[0..key_id_len];
+    const protocol = inSlice(protocol_ptr, protocol_len) orelse return ERR_INVALID_INPUT;
+    const key_id = inSlice(key_id_ptr, key_id_len) orelse return ERR_INVALID_INPUT;
     const invoice = brc43.formatInvoice(alloc, security_level, protocol, key_id) catch return ERR_INVALID_INPUT;
     defer alloc.free(invoice);
-    return copyToOut(invoice, out_buf, out_len);
+    return copyToOut(invoice, out_buf, out_capacity, out_len);
 }
 
 /// BRC-42 Type-42 key derivation: derive a child private key.
 /// privkey: 32-byte private key, counterparty_pubkey: 33-byte compressed pubkey,
-/// invoice: BRC-43 invoice string. out_privkey: 32 bytes.
+/// invoice: BRC-43 invoice string. out_privkey: capacity >= 32.
 export fn bsvz_derive_child_privkey(
     privkey: [*c]const u8,
     counterparty_pubkey: [*c]const u8,
     invoice_ptr: [*c]const u8,
     invoice_len: usize,
     out_privkey: [*c]u8,
+    out_capacity: usize,
 ) c_int {
-    const pk = ec.PrivateKey.fromBytes(privkey[0..32].*) catch return ERR_CRYPTO;
-    const cpub = ec.PublicKey.fromSec1(counterparty_pubkey[0..33]) catch return ERR_CRYPTO;
-    const invoice = invoice_ptr[0..invoice_len];
+    const pk_bytes = inFixed(privkey, 32) orelse return ERR_INVALID_INPUT;
+    const cpub_bytes = inFixed(counterparty_pubkey, 33) orelse return ERR_INVALID_INPUT;
+    const invoice = inSlice(invoice_ptr, invoice_len) orelse return ERR_INVALID_INPUT;
+    const pk = ec.PrivateKey.fromBytes(pk_bytes.*) catch return ERR_CRYPTO;
+    const cpub = ec.PublicKey.fromSec1(cpub_bytes) catch return ERR_CRYPTO;
     const derived = pk.deriveChild(cpub, invoice) catch return ERR_CRYPTO;
-    @memcpy(out_privkey[0..32], &derived.toBytes());
-    return OK;
+    const derived_bytes = derived.toBytes();
+    return copyFixedOut(&derived_bytes, out_privkey, out_capacity);
 }
 
 /// BRC-42 Type-42 public key derivation: derive a child public key.
 /// pubkey: 33-byte compressed pubkey, counterparty_privkey: 32-byte private key,
-/// invoice: BRC-43 invoice string. out_pubkey: 33 bytes.
+/// invoice: BRC-43 invoice string. out_pubkey: capacity >= 33.
 export fn bsvz_derive_child_pubkey(
     pubkey: [*c]const u8,
     counterparty_privkey: [*c]const u8,
     invoice_ptr: [*c]const u8,
     invoice_len: usize,
     out_pubkey: [*c]u8,
+    out_capacity: usize,
 ) c_int {
-    const pub_key = ec.PublicKey.fromSec1(pubkey[0..33]) catch return ERR_CRYPTO;
-    const cpriv = ec.PrivateKey.fromBytes(counterparty_privkey[0..32].*) catch return ERR_CRYPTO;
-    const invoice = invoice_ptr[0..invoice_len];
+    const pub_bytes = inFixed(pubkey, 33) orelse return ERR_INVALID_INPUT;
+    const cpriv_bytes = inFixed(counterparty_privkey, 32) orelse return ERR_INVALID_INPUT;
+    const invoice = inSlice(invoice_ptr, invoice_len) orelse return ERR_INVALID_INPUT;
+    const pub_key = ec.PublicKey.fromSec1(pub_bytes) catch return ERR_CRYPTO;
+    const cpriv = ec.PrivateKey.fromBytes(cpriv_bytes.*) catch return ERR_CRYPTO;
     const derived = pub_key.deriveChild(cpriv, invoice) catch return ERR_CRYPTO;
-    @memcpy(out_pubkey[0..33], &derived.toCompressedSec1());
-    return OK;
+    const derived_bytes = derived.toCompressedSec1();
+    return copyFixedOut(&derived_bytes, out_pubkey, out_capacity);
 }
 
 // ── Key operations ──────────────────────────────────────────────────────
@@ -187,11 +225,12 @@ export fn bsvz_derive_child_pubkey(
 export fn bsvz_privkey_to_pubkey(
     privkey: [*c]const u8,
     out_pubkey: [*c]u8,
+    out_capacity: usize,
 ) c_int {
-    const pk = crypto.PrivateKey.fromBytes(privkey[0..32].*) catch return ERR_CRYPTO;
+    const pk_bytes = inFixed(privkey, 32) orelse return ERR_INVALID_INPUT;
+    const pk = crypto.PrivateKey.fromBytes(pk_bytes.*) catch return ERR_CRYPTO;
     const pubk = pk.publicKey() catch return ERR_CRYPTO;
-    @memcpy(out_pubkey[0..33], &pubk.bytes);
-    return OK;
+    return copyFixedOut(&pubk.bytes, out_pubkey, out_capacity);
 }
 
 /// Encode a compressed public key (33 bytes) as a P2PKH address (mainnet).
@@ -200,13 +239,15 @@ export fn bsvz_pubkey_to_address(
     pubkey: [*c]const u8,
     pubkey_len: usize,
     out_addr: [*c]u8,
-    out_addr_len: *usize,
+    out_capacity: usize,
+    out_addr_len: [*c]usize,
 ) c_int {
     if (pubkey_len != 33) return ERR_INVALID_INPUT;
-    const pk = crypto.PublicKey{ .bytes = pubkey[0..33].* };
+    const pubkey_bytes = inFixed(pubkey, 33) orelse return ERR_INVALID_INPUT;
+    const pk = crypto.PublicKey{ .bytes = pubkey_bytes.* };
     const addr = compat_address.encodeP2pkhFromPublicKey(alloc, .mainnet, pk) catch return ERR_CRYPTO;
     defer alloc.free(addr);
-    return copyToOut(addr, out_addr, out_addr_len);
+    return copyToOut(addr, out_addr, out_capacity, out_addr_len);
 }
 
 /// Encode a 32-byte private key as WIF (compressed, mainnet).
@@ -214,12 +255,14 @@ export fn bsvz_pubkey_to_address(
 export fn bsvz_privkey_to_wif(
     privkey: [*c]const u8,
     out_wif: [*c]u8,
-    out_wif_len: *usize,
+    out_capacity: usize,
+    out_wif_len: [*c]usize,
 ) c_int {
-    const pk = crypto.PrivateKey.fromBytes(privkey[0..32].*) catch return ERR_CRYPTO;
+    const pk_bytes = inFixed(privkey, 32) orelse return ERR_INVALID_INPUT;
+    const pk = crypto.PrivateKey.fromBytes(pk_bytes.*) catch return ERR_CRYPTO;
     const wif = compat_wif.encode(alloc, .mainnet, pk, true) catch return ERR_ALLOC;
     defer alloc.free(wif);
-    return copyToOut(wif, out_wif, out_wif_len);
+    return copyToOut(wif, out_wif, out_capacity, out_wif_len);
 }
 
 /// Decode a WIF string to a 32-byte private key.
@@ -228,11 +271,12 @@ export fn bsvz_wif_to_privkey(
     wif_ptr: [*c]const u8,
     wif_len: usize,
     out_privkey: [*c]u8,
+    out_capacity: usize,
 ) c_int {
-    const wif_str = wif_ptr[0..wif_len];
+    const wif_str = inSlice(wif_ptr, wif_len) orelse return ERR_INVALID_INPUT;
     const decoded = compat_wif.decode(alloc, wif_str) catch return ERR_INVALID_INPUT;
-    @memcpy(out_privkey[0..32], &decoded.private_key.toBytes());
-    return OK;
+    const key_bytes = decoded.private_key.toBytes();
+    return copyFixedOut(&key_bytes, out_privkey, out_capacity);
 }
 
 // ── BSM (legacy, kept for compat) ───────────────────────────────────────
@@ -244,13 +288,17 @@ export fn bsvz_bsm_sign(
     msg_ptr: [*c]const u8,
     msg_len: usize,
     out_sig: [*c]u8,
-    out_sig_len: *usize,
+    out_capacity: usize,
+    out_sig_len: [*c]usize,
 ) c_int {
-    const pk = crypto.PrivateKey.fromBytes(privkey[0..32].*) catch return ERR_CRYPTO;
-    const message = msg_ptr[0..msg_len];
+    const pk_bytes = inFixed(privkey, 32) orelse return ERR_INVALID_INPUT;
+    const message = inSlice(msg_ptr, msg_len) orelse return ERR_INVALID_INPUT;
+    if (out_sig_len == null) return ERR_INVALID_INPUT;
+    const pk = crypto.PrivateKey.fromBytes(pk_bytes.*) catch return ERR_CRYPTO;
     const sig = compat_bsm.signMessage(pk, message, alloc) catch return ERR_CRYPTO;
-    @memcpy(out_sig[0..65], &sig);
-    out_sig_len.* = 65;
+    const rc = copyFixedOut(&sig, out_sig, out_capacity);
+    if (rc != OK) return rc;
+    out_sig_len[0] = sig.len;
     return OK;
 }
 
@@ -265,10 +313,11 @@ export fn bsvz_bsm_verify(
     sig_len: usize,
 ) c_int {
     if (sig_len != 65) return ERR_INVALID_INPUT;
-    const addr_str = addr_ptr[0..addr_len];
-    const message = msg_ptr[0..msg_len];
+    const addr_str = inSlice(addr_ptr, addr_len) orelse return ERR_INVALID_INPUT;
+    const message = inSlice(msg_ptr, msg_len) orelse return ERR_INVALID_INPUT;
+    const sig_bytes = inFixed(sig_ptr, 65) orelse return ERR_INVALID_INPUT;
     var sig65: [65]u8 = undefined;
-    @memcpy(&sig65, sig_ptr[0..65]);
+    @memcpy(&sig65, sig_bytes);
     compat_bsm.verifyMessage(alloc, .mainnet, addr_str, sig65, message) catch return ERR_CRYPTO;
     return OK;
 }
@@ -282,13 +331,15 @@ export fn bsvz_brc77_sign_anyone(
     msg_ptr: [*c]const u8,
     msg_len: usize,
     out_sig: [*c]u8,
-    out_sig_len: *usize,
+    out_capacity: usize,
+    out_sig_len: [*c]usize,
 ) c_int {
-    const signer = ec.PrivateKey.fromBytes(signer_privkey[0..32].*) catch return ERR_CRYPTO;
-    const message = msg_ptr[0..msg_len];
+    const signer_bytes = inFixed(signer_privkey, 32) orelse return ERR_INVALID_INPUT;
+    const message = inSlice(msg_ptr, msg_len) orelse return ERR_INVALID_INPUT;
+    const signer = ec.PrivateKey.fromBytes(signer_bytes.*) catch return ERR_CRYPTO;
     const sig = msg_signed.signAlloc(alloc, message, signer, null) catch return ERR_CRYPTO;
     defer alloc.free(sig);
-    return copyToOut(sig, out_sig, out_sig_len);
+    return copyToOut(sig, out_sig, out_capacity, out_sig_len);
 }
 
 /// BRC-77: Sign a message for a specific recipient (33-byte compressed pubkey).
@@ -299,14 +350,17 @@ export fn bsvz_brc77_sign_for(
     msg_ptr: [*c]const u8,
     msg_len: usize,
     out_sig: [*c]u8,
-    out_sig_len: *usize,
+    out_capacity: usize,
+    out_sig_len: [*c]usize,
 ) c_int {
-    const signer = ec.PrivateKey.fromBytes(signer_privkey[0..32].*) catch return ERR_CRYPTO;
-    const recipient = ec.PublicKey.fromSec1(recipient_pubkey[0..33]) catch return ERR_CRYPTO;
-    const message = msg_ptr[0..msg_len];
+    const signer_bytes = inFixed(signer_privkey, 32) orelse return ERR_INVALID_INPUT;
+    const recipient_bytes = inFixed(recipient_pubkey, 33) orelse return ERR_INVALID_INPUT;
+    const message = inSlice(msg_ptr, msg_len) orelse return ERR_INVALID_INPUT;
+    const signer = ec.PrivateKey.fromBytes(signer_bytes.*) catch return ERR_CRYPTO;
+    const recipient = ec.PublicKey.fromSec1(recipient_bytes) catch return ERR_CRYPTO;
     const sig = msg_signed.signAlloc(alloc, message, signer, recipient) catch return ERR_CRYPTO;
     defer alloc.free(sig);
-    return copyToOut(sig, out_sig, out_sig_len);
+    return copyToOut(sig, out_sig, out_capacity, out_sig_len);
 }
 
 /// BRC-77: Verify an "anyone" signed message. Returns 0 if valid.
@@ -316,8 +370,8 @@ export fn bsvz_brc77_verify_anyone(
     sig_ptr: [*c]const u8,
     sig_len: usize,
 ) c_int {
-    const message = msg_ptr[0..msg_len];
-    const sig = sig_ptr[0..sig_len];
+    const message = inSlice(msg_ptr, msg_len) orelse return ERR_INVALID_INPUT;
+    const sig = inSlice(sig_ptr, sig_len) orelse return ERR_INVALID_INPUT;
     const valid = msg_signed.verify(message, sig, null) catch return ERR_CRYPTO;
     if (!valid) return ERR_CRYPTO;
     return OK;
@@ -332,9 +386,10 @@ export fn bsvz_brc77_verify_for(
     sig_len: usize,
     recipient_privkey: [*c]const u8,
 ) c_int {
-    const message = msg_ptr[0..msg_len];
-    const sig = sig_ptr[0..sig_len];
-    const recipient = ec.PrivateKey.fromBytes(recipient_privkey[0..32].*) catch return ERR_CRYPTO;
+    const message = inSlice(msg_ptr, msg_len) orelse return ERR_INVALID_INPUT;
+    const sig = inSlice(sig_ptr, sig_len) orelse return ERR_INVALID_INPUT;
+    const recipient_bytes = inFixed(recipient_privkey, 32) orelse return ERR_INVALID_INPUT;
+    const recipient = ec.PrivateKey.fromBytes(recipient_bytes.*) catch return ERR_CRYPTO;
     const valid = msg_signed.verify(message, sig, recipient) catch return ERR_CRYPTO;
     if (!valid) return ERR_CRYPTO;
     return OK;

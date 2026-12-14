@@ -60,6 +60,26 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(&run_lib_unit_tests.step);
     test_step.dependOn(&run_integration_tests.step);
 
+    // Install the C header next to the libraries.
+    b.installFile("include/bsvz.h", "include/bsvz.h");
+
+    // C ABI smoke test: compiles a C program against the header and links
+    // libbsvz_c.
+    const c_test_module = b.createModule(.{ .target = target, .optimize = optimize });
+    c_test_module.addCSourceFile(.{
+        .file = b.path("tests/c_abi_test.c"),
+        .flags = &.{"-std=c11"},
+    });
+    c_test_module.addIncludePath(b.path("include"));
+    c_test_module.linkLibrary(c_lib);
+    c_test_module.link_libc = true;
+    const c_test = b.addExecutable(.{
+        .name = "c-abi-test",
+        .root_module = c_test_module,
+    });
+    const run_c_test = b.addRunArtifact(c_test);
+    test_step.dependOn(&run_c_test.step);
+
     const bench_module = b.createModule(.{
         .root_source_file = b.path("benchmarks/script_engine.zig"),
         .target = target,
