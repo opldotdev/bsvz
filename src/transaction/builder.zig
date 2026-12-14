@@ -219,7 +219,7 @@ pub const Builder = struct {
 
     fn signImpl(self: *Builder, private_key: crypto.PrivateKey, unsigned_only: bool) !void {
         const public_key = try private_key.publicKey();
-        const pubkey_hash = crypto.hash.hash160(&public_key.bytes);
+        const pubkey_hash = crypto.hash.hash160(&public_key.toCompressedSec1());
 
         for (self.inputs.items) |*input| {
             if (unsigned_only and input.unlocking_script.bytes.len != 0) continue;
@@ -240,7 +240,7 @@ pub const Builder = struct {
     fn signOneInput(self: *Builder, input_index: usize, private_key: crypto.PrivateKey) !void {
         const input = &self.inputs.items[input_index];
         const public_key = try private_key.publicKey();
-        const pubkey_hash = crypto.hash.hash160(&public_key.bytes);
+        const pubkey_hash = crypto.hash.hash160(&public_key.toCompressedSec1());
         const prevout = txmod.sourceOutputForInput(input) orelse return error.MissingSourceOutput;
         if (!script.templates.p2pkh.matches(prevout.locking_script.bytes)) {
             return error.UnsupportedLockingScript;
@@ -338,7 +338,7 @@ fn placeholderP2pkhUnlockingScript(allocator: std.mem.Allocator) !script.Script 
 fn findSigningKey(private_keys: []const crypto.PrivateKey, expected: crypto.Hash160) !crypto.PrivateKey {
     for (private_keys) |private_key| {
         const public_key = try private_key.publicKey();
-        if (crypto.hash.hash160(&public_key.bytes).eql(expected)) return private_key;
+        if (crypto.hash.hash160(&public_key.toCompressedSec1()).eql(expected)) return private_key;
     }
     return error.MissingSigningKey;
 }
@@ -410,7 +410,7 @@ test "builder sign signs simple p2pkh transaction and built tx survives builder 
     key_bytes[31] = 1;
     const private_key = try crypto.PrivateKey.fromBytes(key_bytes);
     const public_key = try private_key.publicKey();
-    const pubkey_hash = crypto.hash.hash160(&public_key.bytes);
+    const pubkey_hash = crypto.hash.hash160(&public_key.toCompressedSec1());
     const prev_script = script.templates.p2pkh.encode(pubkey_hash);
 
     try builder.addInput(.{
@@ -471,7 +471,7 @@ test "builder applyFee fills change output and can signUnsigned afterwards" {
     key_bytes[31] = 1;
     const private_key = try crypto.PrivateKey.fromBytes(key_bytes);
     const public_key = try private_key.publicKey();
-    const pubkey_hash = crypto.hash.hash160(&public_key.bytes);
+    const pubkey_hash = crypto.hash.hash160(&public_key.toCompressedSec1());
     const prev_script = script.templates.p2pkh.encode(pubkey_hash);
 
     try builder.addInput(.{
@@ -522,7 +522,7 @@ test "builder applyFee drops zero change output on exact spend" {
     key_bytes[31] = 1;
     const private_key = try crypto.PrivateKey.fromBytes(key_bytes);
     const public_key = try private_key.publicKey();
-    const pubkey_hash = crypto.hash.hash160(&public_key.bytes);
+    const pubkey_hash = crypto.hash.hash160(&public_key.toCompressedSec1());
     const prev_script = script.templates.p2pkh.encode(pubkey_hash);
 
     try builder.addInput(.{
@@ -570,14 +570,14 @@ test "builder signInputP2pkh signs only the requested input" {
     key_a_bytes[31] = 1;
     const key_a = try crypto.PrivateKey.fromBytes(key_a_bytes);
     const pub_a = try key_a.publicKey();
-    const hash_a = crypto.hash.hash160(&pub_a.bytes);
+    const hash_a = crypto.hash.hash160(&pub_a.toCompressedSec1());
     const script_a = script.templates.p2pkh.encode(hash_a);
 
     var key_b_bytes = @as([32]u8, @splat(0));
     key_b_bytes[31] = 2;
     const key_b = try crypto.PrivateKey.fromBytes(key_b_bytes);
     const pub_b = try key_b.publicKey();
-    const hash_b = crypto.hash.hash160(&pub_b.bytes);
+    const hash_b = crypto.hash.hash160(&pub_b.toCompressedSec1());
     const script_b = script.templates.p2pkh.encode(hash_b);
 
     try builder.addInput(.{
@@ -627,7 +627,7 @@ test "builder finalizeSigned applies fee then signs" {
     key_bytes[31] = 1;
     const private_key = try crypto.PrivateKey.fromBytes(key_bytes);
     const public_key = try private_key.publicKey();
-    const pubkey_hash = crypto.hash.hash160(&public_key.bytes);
+    const pubkey_hash = crypto.hash.hash160(&public_key.toCompressedSec1());
     const prev_script = script.templates.p2pkh.encode(pubkey_hash);
 
     try builder.addInput(.{
@@ -674,14 +674,14 @@ test "builder signAllP2pkh signs mixed-key inputs" {
     key_a_bytes[31] = 1;
     const key_a = try crypto.PrivateKey.fromBytes(key_a_bytes);
     const pub_a = try key_a.publicKey();
-    const hash_a = crypto.hash.hash160(&pub_a.bytes);
+    const hash_a = crypto.hash.hash160(&pub_a.toCompressedSec1());
     const script_a = script.templates.p2pkh.encode(hash_a);
 
     var key_b_bytes = @as([32]u8, @splat(0));
     key_b_bytes[31] = 2;
     const key_b = try crypto.PrivateKey.fromBytes(key_b_bytes);
     const pub_b = try key_b.publicKey();
-    const hash_b = crypto.hash.hash160(&pub_b.bytes);
+    const hash_b = crypto.hash.hash160(&pub_b.toCompressedSec1());
     const script_b = script.templates.p2pkh.encode(hash_b);
 
     try builder.addInput(.{
@@ -762,7 +762,7 @@ test "finalizeSigned rolls back the builder when signing fails" {
         .source_output = .{
             .satoshis = 10_000,
             .locking_script = .{
-                .bytes = &script.templates.p2pkh.encode(crypto.hash.hash160(&good_pub.bytes)),
+                .bytes = &script.templates.p2pkh.encode(crypto.hash.hash160(&good_pub.toCompressedSec1())),
             },
         },
     });

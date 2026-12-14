@@ -61,7 +61,7 @@ test "p2pkh matches the canonical key-one vector across layers" {
 
     const private_key = try crypto.PrivateKey.fromBytes(key_bytes);
     const public_key = try private_key.publicKey();
-    const pubkey_hash = crypto.hash.hash160(&public_key.bytes);
+    const pubkey_hash = crypto.hash.hash160(&public_key.toCompressedSec1());
     const locking_script = encode(pubkey_hash);
     const address_payload = [_]u8{0x00} ++ pubkey_hash.bytes;
     const address = try primitives.base58.encodeCheck(allocator, &address_payload);

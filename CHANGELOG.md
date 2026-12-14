@@ -2,6 +2,17 @@
 
 All notable changes to this project are documented here.
 
+## Unreleased
+
+### Changed
+
+- One canonical key type: `crypto.PrivateKey` / `crypto.PublicKey` are now the
+  same types as `primitives.ec.PrivateKey` / `primitives.ec.PublicKey`
+  (re-exported), instead of two parallel implementations. `compat.ecies` takes
+  the canonical types, and `ec.PrivateKey` gained the `signDigest256` alias.
+  Callers that used the old low-level `crypto.PublicKey.bytes` field should use
+  `toCompressedSec1()`.
+
 ## 0.3.1 - 2026-12-14
 
 ### Fixed

@@ -230,7 +230,7 @@ export fn bsvz_privkey_to_pubkey(
     const pk_bytes = inFixed(privkey, 32) orelse return ERR_INVALID_INPUT;
     const pk = crypto.PrivateKey.fromBytes(pk_bytes.*) catch return ERR_CRYPTO;
     const pubk = pk.publicKey() catch return ERR_CRYPTO;
-    return copyFixedOut(&pubk.bytes, out_pubkey, out_capacity);
+    return copyFixedOut(&pubk.toCompressedSec1(), out_pubkey, out_capacity);
 }
 
 /// Encode a compressed public key (33 bytes) as a P2PKH address (mainnet).
@@ -244,7 +244,7 @@ export fn bsvz_pubkey_to_address(
 ) c_int {
     if (pubkey_len != 33) return ERR_INVALID_INPUT;
     const pubkey_bytes = inFixed(pubkey, 33) orelse return ERR_INVALID_INPUT;
-    const pk = crypto.PublicKey{ .bytes = pubkey_bytes.* };
+    const pk = crypto.PublicKey.fromSec1(pubkey_bytes) catch return ERR_CRYPTO;
     const addr = compat_address.encodeP2pkhFromPublicKey(alloc, .mainnet, pk) catch return ERR_CRYPTO;
     defer alloc.free(addr);
     return copyToOut(addr, out_addr, out_capacity, out_addr_len);

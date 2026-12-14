@@ -86,7 +86,7 @@ pub fn verifyInput(
         previous_satoshis,
         tx_signature.sighash_type,
     );
-    return public_key.verifyDigest256(digest.bytes, tx_signature.der);
+    return public_key.verifyDigest(digest.bytes, tx_signature.der);
 }
 
 test "p2pkh spend signs and verifies a forkid input" {
@@ -96,7 +96,7 @@ test "p2pkh spend signs and verifies a forkid input" {
 
     const private_key = try crypto.PrivateKey.fromBytes(key_bytes);
     const public_key = try private_key.publicKey();
-    const pubkey_hash = crypto.hash.hash160(&public_key.bytes);
+    const pubkey_hash = crypto.hash.hash160(&public_key.toCompressedSec1());
     const previous_locking_script_bytes = p2pkh.encode(pubkey_hash);
     const previous_locking_script = Script.init(&previous_locking_script_bytes);
     const output_locking_script_bytes = p2pkh.encode(pubkey_hash);
@@ -128,9 +128,9 @@ test "p2pkh spend signs and verifies a forkid input" {
     const unlocking_script = try buildUnlockingScript(allocator, tx_signature, public_key);
     defer allocator.free(unlocking_script.bytes);
 
-    try std.testing.expectEqual(@as(usize, tx_signature.der.len + public_key.bytes.len + 3), unlocking_script.len());
+    try std.testing.expectEqual(@as(usize, tx_signature.der.len + public_key.toCompressedSec1().len + 3), unlocking_script.len());
     try std.testing.expectEqual(@as(u8, @intCast(tx_signature.der.len + 1)), unlocking_script.bytes[0]);
-    try std.testing.expectEqual(@as(u8, public_key.bytes.len), unlocking_script.bytes[1 + tx_signature.der.len + 1]);
+    try std.testing.expectEqual(@as(u8, public_key.toCompressedSec1().len), unlocking_script.bytes[1 + tx_signature.der.len + 1]);
 }
 
 test "p2pkh spend signs and verifies a chronicle (OTDA) input" {
@@ -140,7 +140,7 @@ test "p2pkh spend signs and verifies a chronicle (OTDA) input" {
 
     const private_key = try crypto.PrivateKey.fromBytes(key_bytes);
     const public_key = try private_key.publicKey();
-    const pubkey_hash = crypto.hash.hash160(&public_key.bytes);
+    const pubkey_hash = crypto.hash.hash160(&public_key.toCompressedSec1());
     const previous_locking_script_bytes = p2pkh.encode(pubkey_hash);
     const previous_locking_script = Script.init(&previous_locking_script_bytes);
     const output_locking_script_bytes = p2pkh.encode(pubkey_hash);
@@ -179,8 +179,8 @@ test "p2pkh spend signs and verifies a chronicle (OTDA) input" {
 
     // Cross-verification must fail: a chronicle signature does not verify
     // against the BIP143 digest and vice versa.
-    try std.testing.expect(!(try public_key.verifyDigest256(forkid_digest.bytes, chronicle_signature.der)));
-    try std.testing.expect(!(try public_key.verifyDigest256(chronicle_digest.bytes, forkid_signature.der)));
+    try std.testing.expect(!(try public_key.verifyDigest(forkid_digest.bytes, chronicle_signature.der)));
+    try std.testing.expect(!(try public_key.verifyDigest(chronicle_digest.bytes, forkid_signature.der)));
 }
 
 test "p2pkh spend rejects sighash values that do not fit the checksig byte" {
@@ -190,7 +190,7 @@ test "p2pkh spend rejects sighash values that do not fit the checksig byte" {
 
     const private_key = try crypto.PrivateKey.fromBytes(key_bytes);
     const public_key = try private_key.publicKey();
-    const pubkey_hash = crypto.hash.hash160(&public_key.bytes);
+    const pubkey_hash = crypto.hash.hash160(&public_key.toCompressedSec1());
     const previous_locking_script_bytes = p2pkh.encode(pubkey_hash);
     const previous_locking_script = Script.init(&previous_locking_script_bytes);
     const output_locking_script_bytes = p2pkh.encode(pubkey_hash);
@@ -230,7 +230,7 @@ test "p2pkh interpreter verifies the signed unlocking script end to end" {
 
     const private_key = try crypto.PrivateKey.fromBytes(key_bytes);
     const public_key = try private_key.publicKey();
-    const pubkey_hash = crypto.hash.hash160(&public_key.bytes);
+    const pubkey_hash = crypto.hash.hash160(&public_key.toCompressedSec1());
     const previous_locking_script_bytes = p2pkh.encode(pubkey_hash);
     const previous_locking_script = Script.init(&previous_locking_script_bytes);
     const output_locking_script_bytes = p2pkh.encode(pubkey_hash);

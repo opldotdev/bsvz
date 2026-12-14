@@ -220,7 +220,7 @@ test "electrum vector matches go-sdk TestElectrumEncryptDecryptSingle" {
     const pk = (try compat_wif.decode(allocator, wif)).private_key;
     const pk_pub = try pk.publicKey();
 
-    const enc = try electrumEncryptAlloc(allocator, "hello world", pk_pub, pk, false);
+    const enc = try electrumEncryptAlloc(allocator, "hello world", pk_pub.inner, pk.inner, false);
     defer allocator.free(enc);
 
     const expected_b64 = "QklFMQO7zpX/GS4XpthCy6/hT38ZKsBGbn8JKMGHOY5ifmaoT890Krt9cIRk/ULXaB5uC08owRICzenFbm31pZGu0gCM2uOxpofwHacKidwZ0Q7aEw==";
@@ -230,7 +230,7 @@ test "electrum vector matches go-sdk TestElectrumEncryptDecryptSingle" {
     try std.base64.standard.Decoder.decode(dec, expected_b64);
     try std.testing.expectEqualSlices(u8, dec, enc);
 
-    const plain = try electrumDecryptAlloc(allocator, enc, pk, null);
+    const plain = try electrumDecryptAlloc(allocator, enc, pk.inner, null);
     defer allocator.free(plain);
     try std.testing.expectEqualSlices(u8, "hello world", plain);
 }
@@ -246,9 +246,9 @@ test "electrum encrypt/decrypt with explicit ephemeral key" {
     eph_sk[16] = 0x42;
     const eph = try secp.PrivateKey.fromBytes(eph_sk);
 
-    const enc = try electrumEncryptAlloc(allocator, "hello world", pk_pub, eph, false);
+    const enc = try electrumEncryptAlloc(allocator, "hello world", pk_pub.inner, eph, false);
     defer allocator.free(enc);
-    const plain = try electrumDecryptAlloc(allocator, enc, pk, null);
+    const plain = try electrumDecryptAlloc(allocator, enc, pk.inner, null);
     defer allocator.free(plain);
     try std.testing.expectEqualSlices(u8, "hello world", plain);
 }
@@ -261,24 +261,24 @@ test "electrum shared encrypt/decrypt with counterparty pubkey" {
     _ = try std.fmt.hexToBytes(&counter_bytes, "03121a7afe56fc8e25bca4bb2c94f35eb67ebe5b84df2e149d65b9423ee65b8b4b");
     const counter = try secp.PublicKey.fromSec1(&counter_bytes);
 
-    const enc = try electrumEncryptAlloc(allocator, "hello world", counter, pk1, false);
+    const enc = try electrumEncryptAlloc(allocator, "hello world", counter, pk1.inner, false);
     defer allocator.free(enc);
-    const plain = try electrumDecryptAlloc(allocator, enc, pk1, counter);
+    const plain = try electrumDecryptAlloc(allocator, enc, pk1.inner, counter);
     defer allocator.free(plain);
     try std.testing.expectEqualSlices(u8, "hello world", plain);
 
-    const enc_nk = try electrumEncryptAlloc(allocator, "hello world", counter, pk1, true);
+    const enc_nk = try electrumEncryptAlloc(allocator, "hello world", counter, pk1.inner, true);
     defer allocator.free(enc_nk);
-    const plain_nk = try electrumDecryptAlloc(allocator, enc_nk, pk1, counter);
+    const plain_nk = try electrumDecryptAlloc(allocator, enc_nk, pk1.inner, counter);
     defer allocator.free(plain_nk);
     try std.testing.expectEqualSlices(u8, "hello world", plain_nk);
 
     // no_key payload longer than 69 bytes: the ephemeral key is absent even
     // though the length heuristic would suggest otherwise.
     const long_msg = "0123456789abcdef0123456789abcdef-long";
-    const enc_nk_long = try electrumEncryptAlloc(allocator, long_msg, counter, pk1, true);
+    const enc_nk_long = try electrumEncryptAlloc(allocator, long_msg, counter, pk1.inner, true);
     defer allocator.free(enc_nk_long);
-    const plain_nk_long = try electrumDecryptAlloc(allocator, enc_nk_long, pk1, counter);
+    const plain_nk_long = try electrumDecryptAlloc(allocator, enc_nk_long, pk1.inner, counter);
     defer allocator.free(plain_nk_long);
     try std.testing.expectEqualSlices(u8, long_msg, plain_nk_long);
 }
@@ -289,7 +289,7 @@ test "bitcore self roundtrip (fixed sender key)" {
     const pk = (try compat_wif.decode(allocator, "L211enC224G1kV8pyyq7bjVd9SxZebnRYEzzM3i7ZHCc1c5E7dQu")).private_key;
     const pk_pub = try pk.publicKey();
 
-    const enc_pk = try bitcoreEncryptAlloc(allocator, "hello world", pk_pub, pk, null);
+    const enc_pk = try bitcoreEncryptAlloc(allocator, "hello world", pk_pub.inner, pk.inner, null);
     defer allocator.free(enc_pk);
     const expected_b64_1 = "A7vOlf8ZLhem2ELLr+FPfxkqwEZufwkowYc5jmJ+ZqhPAAAAAAAAAAAAAAAAAAAAAB27kUY/HpNbiwhYSpEoEZZDW+wEjMmPNcAAxnc0kiuQ73FpFzf6p6afe4wwVtKAAg==";
     const expected_len_1 = try std.base64.standard.Decoder.calcSizeForSlice(expected_b64_1);
@@ -297,14 +297,14 @@ test "bitcore self roundtrip (fixed sender key)" {
     defer allocator.free(expected_1);
     try std.base64.standard.Decoder.decode(expected_1, expected_b64_1);
     try std.testing.expectEqualSlices(u8, expected_1, enc_pk);
-    const p1 = try bitcoreDecryptAlloc(allocator, enc_pk, pk);
+    const p1 = try bitcoreDecryptAlloc(allocator, enc_pk, pk.inner);
     defer allocator.free(p1);
     try std.testing.expectEqualSlices(u8, "hello world", p1);
 
     const pk1 = (try compat_wif.decode(allocator, "L211enC224G1kV8pyyq7bjVd9SxZebnRYEzzM3i7ZHCc1c5E7dQu")).private_key;
     const pk2 = (try compat_wif.decode(allocator, "L27ZSAC1xTsZrghYHqnxwAQZ12bH57piaAdoGaLizTp3JZrjkZjK")).private_key;
     const pub2 = try pk2.publicKey();
-    const enc2 = try bitcoreEncryptAlloc(allocator, "hello world", pub2, pk1, null);
+    const enc2 = try bitcoreEncryptAlloc(allocator, "hello world", pub2.inner, pk1.inner, null);
     defer allocator.free(enc2);
     const expected_b64_2 = "A7vOlf8ZLhem2ELLr+FPfxkqwEZufwkowYc5jmJ+ZqhPAAAAAAAAAAAAAAAAAAAAAAmFslNpNc4TrjaMPmPLdooZwoP6/fE7GN3AeyLpFf2f+QGYRKIke8zbhxu8FcLOsA==";
     const expected_len_2 = try std.base64.standard.Decoder.calcSizeForSlice(expected_b64_2);
@@ -312,7 +312,7 @@ test "bitcore self roundtrip (fixed sender key)" {
     defer allocator.free(expected_2);
     try std.base64.standard.Decoder.decode(expected_2, expected_b64_2);
     try std.testing.expectEqualSlices(u8, expected_2, enc2);
-    const p2 = try bitcoreDecryptAlloc(allocator, enc2, pk2);
+    const p2 = try bitcoreDecryptAlloc(allocator, enc2, pk2.inner);
     defer allocator.free(p2);
     try std.testing.expectEqualSlices(u8, "hello world", p2);
 }
@@ -326,7 +326,7 @@ test "bitcore decrypt go-sdk base64 ciphertexts" {
     const l1 = try std.base64.standard.Decoder.calcSizeForSlice(go1);
     var buf1: [256]u8 = undefined;
     try std.base64.standard.Decoder.decode(buf1[0..l1], go1);
-    const from_go1 = try bitcoreDecryptAlloc(allocator, buf1[0..l1], pk);
+    const from_go1 = try bitcoreDecryptAlloc(allocator, buf1[0..l1], pk.inner);
     defer allocator.free(from_go1);
     try std.testing.expectEqualSlices(u8, "hello world", from_go1);
 
@@ -335,7 +335,7 @@ test "bitcore decrypt go-sdk base64 ciphertexts" {
     const l2 = try std.base64.standard.Decoder.calcSizeForSlice(go2);
     var buf2: [256]u8 = undefined;
     try std.base64.standard.Decoder.decode(buf2[0..l2], go2);
-    const from_go2 = try bitcoreDecryptAlloc(allocator, buf2[0..l2], pk2);
+    const from_go2 = try bitcoreDecryptAlloc(allocator, buf2[0..l2], pk2.inner);
     defer allocator.free(from_go2);
     try std.testing.expectEqualSlices(u8, "hello world", from_go2);
 }
@@ -346,13 +346,13 @@ test "bitcore random IV encryption decrypts and differs per call" {
     const pk = (try compat_wif.decode(allocator, "L211enC224G1kV8pyyq7bjVd9SxZebnRYEzzM3i7ZHCc1c5E7dQu")).private_key;
     const pk_pub = try pk.publicKey();
 
-    const first = try bitcoreEncryptRandomIvAlloc(allocator, "hello world", pk_pub, pk);
+    const first = try bitcoreEncryptRandomIvAlloc(allocator, "hello world", pk_pub.inner, pk.inner);
     defer allocator.free(first);
-    const second = try bitcoreEncryptRandomIvAlloc(allocator, "hello world", pk_pub, pk);
+    const second = try bitcoreEncryptRandomIvAlloc(allocator, "hello world", pk_pub.inner, pk.inner);
     defer allocator.free(second);
     try std.testing.expect(!std.mem.eql(u8, first, second));
 
-    const plain = try bitcoreDecryptAlloc(allocator, first, pk);
+    const plain = try bitcoreDecryptAlloc(allocator, first, pk.inner);
     defer allocator.free(plain);
     try std.testing.expectEqualSlices(u8, "hello world", plain);
 }

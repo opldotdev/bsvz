@@ -1,23 +1,68 @@
-//! go-sdk `compat/ecies` — re-exports `crypto.ecies` (Electrum + Bitcore ECIES).
-pub const electrumEncryptAlloc = @import("../crypto/ecies.zig").electrumEncryptAlloc;
-pub const electrumDecryptAlloc = @import("../crypto/ecies.zig").electrumDecryptAlloc;
-pub const bitcoreEncryptAlloc = @import("../crypto/ecies.zig").bitcoreEncryptAlloc;
-pub const bitcoreDecryptAlloc = @import("../crypto/ecies.zig").bitcoreDecryptAlloc;
-pub const Error = @import("../crypto/ecies.zig").Error;
+//! go-sdk `compat/ecies` facade over `crypto.ecies` (Electrum + Bitcore),
+//! taking the canonical key types from `primitives.ec`.
+const std = @import("std");
+const ecies = @import("../crypto/ecies.zig");
+const ec = @import("../primitives/ec.zig");
+
+pub const Error = ecies.Error;
+
+pub fn electrumEncryptAlloc(
+    allocator: std.mem.Allocator,
+    message: []const u8,
+    to_pub: ec.PublicKey,
+    from_priv: ?ec.PrivateKey,
+    no_key: bool,
+) ![]u8 {
+    return ecies.electrumEncryptAlloc(allocator, message, to_pub.inner, if (from_priv) |k| k.inner else null, no_key);
+}
+
+pub fn electrumDecryptAlloc(
+    allocator: std.mem.Allocator,
+    encrypted: []const u8,
+    to_priv: ec.PrivateKey,
+    from_pub: ?ec.PublicKey,
+) ![]u8 {
+    return ecies.electrumDecryptAlloc(allocator, encrypted, to_priv.inner, if (from_pub) |k| k.inner else null);
+}
+
+pub fn bitcoreEncryptAlloc(
+    allocator: std.mem.Allocator,
+    message: []const u8,
+    to_pub: ec.PublicKey,
+    from_priv: ?ec.PrivateKey,
+    iv_in: ?[16]u8,
+) ![]u8 {
+    return ecies.bitcoreEncryptAlloc(allocator, message, to_pub.inner, if (from_priv) |k| k.inner else null, iv_in);
+}
+
+pub fn bitcoreEncryptRandomIvAlloc(
+    allocator: std.mem.Allocator,
+    message: []const u8,
+    to_pub: ec.PublicKey,
+    from_priv: ?ec.PrivateKey,
+) ![]u8 {
+    return ecies.bitcoreEncryptRandomIvAlloc(allocator, message, to_pub.inner, if (from_priv) |k| k.inner else null);
+}
+
+pub fn bitcoreDecryptAlloc(
+    allocator: std.mem.Allocator,
+    encrypted: []const u8,
+    to_priv: ec.PrivateKey,
+) ![]u8 {
+    return ecies.bitcoreDecryptAlloc(allocator, encrypted, to_priv.inner);
+}
 
 test "compat ecies re-exports roundtrip electrum and bitcore" {
-    const std = @import("std");
-    const crypto = @import("../crypto/lib.zig");
     const allocator = std.testing.allocator;
 
     var recipient_bytes = @as([32]u8, @splat(0));
     recipient_bytes[31] = 2;
-    const recipient = try crypto.PrivateKey.fromBytes(recipient_bytes);
+    const recipient = try ec.PrivateKey.fromBytes(recipient_bytes);
     const recipient_pub = try recipient.publicKey();
 
     var sender_bytes = @as([32]u8, @splat(0));
     sender_bytes[31] = 3;
-    const sender = try crypto.PrivateKey.fromBytes(sender_bytes);
+    const sender = try ec.PrivateKey.fromBytes(sender_bytes);
 
     const message = "compat ecies";
 

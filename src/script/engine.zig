@@ -1634,9 +1634,9 @@ fn buildTwoOfTwoLockingScript(pubkey_a: crypto.PublicKey, pubkey_b: crypto.Publi
     var out: [71]u8 = undefined;
     out[0] = @backingInt(opcode.Opcode.OP_2);
     out[1] = 33;
-    @memcpy(out[2..35], &pubkey_a.bytes);
+    @memcpy(out[2..35], &pubkey_a.toCompressedSec1());
     out[35] = 33;
-    @memcpy(out[36..69], &pubkey_b.bytes);
+    @memcpy(out[36..69], &pubkey_b.toCompressedSec1());
     out[69] = @backingInt(opcode.Opcode.OP_2);
     out[70] = @backingInt(opcode.Opcode.OP_CHECKMULTISIG);
     return out;
@@ -2540,7 +2540,7 @@ test "engine checkmultisig exits early before touching later invalid pubkeys" {
         33,
     } ++ invalid_pubkey ++ [_]u8{
         33,
-    } ++ public_key_a.bytes ++ [_]u8{
+    } ++ public_key_a.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_2),
         @backingInt(opcode.Opcode.OP_CHECKMULTISIG),
     };
@@ -2619,7 +2619,7 @@ test "engine checkmultisig errors on the first checked invalid pubkey under stri
     const locking_script_bytes = [_]u8{
         @backingInt(opcode.Opcode.OP_2),
         33,
-    } ++ public_key_a.bytes ++ [_]u8{
+    } ++ public_key_a.toCompressedSec1() ++ [_]u8{
         33,
     } ++ invalid_pubkey ++ [_]u8{
         @backingInt(opcode.Opcode.OP_2),
@@ -2773,7 +2773,7 @@ test "engine checkmultisig not turns a malformed signature into true without der
     const locking_script_bytes = [_]u8{
         @backingInt(opcode.Opcode.OP_1),
         33,
-    } ++ public_key.bytes ++ [_]u8{
+    } ++ public_key.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_1),
         @backingInt(opcode.Opcode.OP_CHECKMULTISIG),
         @backingInt(opcode.Opcode.OP_NOT),
@@ -2848,7 +2848,7 @@ test "engine checkmultisig not treats an empty signature as false even with ders
     const locking_script_bytes = [_]u8{
         @backingInt(opcode.Opcode.OP_1),
         33,
-    } ++ public_key.bytes ++ [_]u8{
+    } ++ public_key.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_1),
         @backingInt(opcode.Opcode.OP_CHECKMULTISIG),
         @backingInt(opcode.Opcode.OP_NOT),
@@ -2913,7 +2913,7 @@ test "engine checkmultisig treats a malformed signature as false without dersig"
     const locking_script_bytes = [_]u8{
         @backingInt(opcode.Opcode.OP_1),
         33,
-    } ++ public_key.bytes ++ [_]u8{
+    } ++ public_key.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_1),
         @backingInt(opcode.Opcode.OP_CHECKMULTISIG),
     };
@@ -2987,7 +2987,7 @@ test "engine checkmultisig treats an empty signature as false even with dersig" 
     const locking_script_bytes = [_]u8{
         @backingInt(opcode.Opcode.OP_1),
         33,
-    } ++ public_key.bytes ++ [_]u8{
+    } ++ public_key.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_1),
         @backingInt(opcode.Opcode.OP_CHECKMULTISIG),
     };
@@ -3047,7 +3047,7 @@ test "engine checkmultisig ignores later hybrid pubkeys when an earlier key alre
 
     const private_key = try crypto.PrivateKey.fromBytes(key_bytes);
     const public_key = try private_key.publicKey();
-    const std_public_key = try std.crypto.sign.ecdsa.EcdsaSecp256k1Sha256.PublicKey.fromSec1(&public_key.bytes);
+    const std_public_key = try std.crypto.sign.ecdsa.EcdsaSecp256k1Sha256.PublicKey.fromSec1(&public_key.toCompressedSec1());
     const uncompressed = std_public_key.toUncompressedSec1();
 
     var hybrid_pubkey = uncompressed;
@@ -3058,7 +3058,7 @@ test "engine checkmultisig ignores later hybrid pubkeys when an earlier key alre
         65,
     } ++ hybrid_pubkey ++ [_]u8{
         33,
-    } ++ public_key.bytes ++ [_]u8{
+    } ++ public_key.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_2),
         @backingInt(opcode.Opcode.OP_CHECKMULTISIG),
     };
@@ -3119,7 +3119,7 @@ test "engine checkmultisig errors on the first checked hybrid pubkey under stric
 
     const private_key = try crypto.PrivateKey.fromBytes(key_bytes);
     const public_key = try private_key.publicKey();
-    const std_public_key = try std.crypto.sign.ecdsa.EcdsaSecp256k1Sha256.PublicKey.fromSec1(&public_key.bytes);
+    const std_public_key = try std.crypto.sign.ecdsa.EcdsaSecp256k1Sha256.PublicKey.fromSec1(&public_key.toCompressedSec1());
     const uncompressed = std_public_key.toUncompressedSec1();
 
     var hybrid_pubkey = uncompressed;
@@ -3128,7 +3128,7 @@ test "engine checkmultisig errors on the first checked hybrid pubkey under stric
     const locking_script_bytes = [_]u8{
         @backingInt(opcode.Opcode.OP_1),
         33,
-    } ++ public_key.bytes ++ [_]u8{
+    } ++ public_key.toCompressedSec1() ++ [_]u8{
         65,
     } ++ hybrid_pubkey ++ [_]u8{
         @backingInt(opcode.Opcode.OP_2),
@@ -3195,7 +3195,7 @@ test "engine checkmultisig rejects illegal forkid under legacy strict policy" {
     const locking_script_bytes = [_]u8{
         @backingInt(opcode.Opcode.OP_1),
         33,
-    } ++ public_key.bytes ++ [_]u8{
+    } ++ public_key.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_1),
         @backingInt(opcode.Opcode.OP_CHECKMULTISIG),
     };
@@ -3269,7 +3269,7 @@ test "engine checkmultisig not accepts a forkid signature when forkid mode is en
     const locking_script_bytes = [_]u8{
         @backingInt(opcode.Opcode.OP_1),
         33,
-    } ++ public_key.bytes ++ [_]u8{
+    } ++ public_key.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_1),
         @backingInt(opcode.Opcode.OP_CHECKMULTISIG),
         @backingInt(opcode.Opcode.OP_NOT),
@@ -3346,11 +3346,11 @@ test "engine checkmultisig surfaces malformed signature before ordinary 2-of-3 f
     const locking_script_bytes = [_]u8{
         @backingInt(opcode.Opcode.OP_2),
         33,
-    } ++ public_key.bytes ++ [_]u8{
+    } ++ public_key.toCompressedSec1() ++ [_]u8{
         33,
-    } ++ public_key.bytes ++ [_]u8{
+    } ++ public_key.toCompressedSec1() ++ [_]u8{
         33,
-    } ++ public_key.bytes ++ [_]u8{
+    } ++ public_key.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_3),
         @backingInt(opcode.Opcode.OP_CHECKMULTISIG),
     };
@@ -3430,7 +3430,7 @@ test "engine legacy checksig removes pushed signature copies from script code wh
     const script_code_bytes = [_]u8{
         @backingInt(opcode.Opcode.OP_DROP),
         33,
-    } ++ public_key.bytes ++ [_]u8{
+    } ++ public_key.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_CHECKSIG),
     };
     const script_code = Script.init(&script_code_bytes);
@@ -3474,7 +3474,7 @@ test "engine legacy checksig removes pushed signature copies from script code wh
     try locking_bytes.appendSlice(allocator, checksig_push);
     try locking_bytes.append(allocator, @backingInt(opcode.Opcode.OP_DROP));
     try locking_bytes.append(allocator, 33);
-    try locking_bytes.appendSlice(allocator, &public_key.bytes);
+    try locking_bytes.appendSlice(allocator, &public_key.toCompressedSec1());
     try locking_bytes.append(allocator, @backingInt(opcode.Opcode.OP_CHECKSIG));
     const locking_script = Script.init(try locking_bytes.toOwnedSlice(allocator));
     defer allocator.free(locking_script.bytes);
@@ -3506,7 +3506,7 @@ test "engine enforces NULLDUMMY for checkmultisig when enabled" {
     const locking_script_bytes = [_]u8{
         @backingInt(opcode.Opcode.OP_1),
         33,
-    } ++ public_key.bytes ++ [_]u8{
+    } ++ public_key.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_1),
         @backingInt(opcode.Opcode.OP_CHECKMULTISIG),
     };
@@ -3586,7 +3586,7 @@ test "engine multisig nullfail only trips on non-empty failing signatures" {
     const locking_script_bytes = [_]u8{
         @backingInt(opcode.Opcode.OP_1),
         33,
-    } ++ public_key.bytes ++ [_]u8{
+    } ++ public_key.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_1),
         @backingInt(opcode.Opcode.OP_CHECKMULTISIG),
     };
@@ -3684,9 +3684,9 @@ test "engine multisig nullfail scans later signatures after checkmultisig-not fa
     const locking_script_bytes = [_]u8{
         @backingInt(opcode.Opcode.OP_2),
         33,
-    } ++ public_key_a.bytes ++ [_]u8{
+    } ++ public_key_a.toCompressedSec1() ++ [_]u8{
         33,
-    } ++ public_key_b.bytes ++ [_]u8{
+    } ++ public_key_b.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_2),
         @backingInt(opcode.Opcode.OP_CHECKMULTISIG),
         @backingInt(opcode.Opcode.OP_NOT),
@@ -3771,9 +3771,9 @@ test "engine multisig nullfail ignores a nonzero dummy when nulldummy is disable
     const locking_script_bytes = [_]u8{
         @backingInt(opcode.Opcode.OP_2),
         33,
-    } ++ public_key_a.bytes ++ [_]u8{
+    } ++ public_key_a.toCompressedSec1() ++ [_]u8{
         33,
-    } ++ public_key_b.bytes ++ [_]u8{
+    } ++ public_key_b.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_2),
         @backingInt(opcode.Opcode.OP_CHECKMULTISIG),
         @backingInt(opcode.Opcode.OP_NOT),
@@ -3834,7 +3834,7 @@ test "engine multisig nulldummy takes precedence over nullfail" {
     const locking_script_bytes = [_]u8{
         @backingInt(opcode.Opcode.OP_1),
         33,
-    } ++ public_key.bytes ++ [_]u8{
+    } ++ public_key.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_1),
         @backingInt(opcode.Opcode.OP_CHECKMULTISIG),
     };
@@ -3908,7 +3908,7 @@ test "engine checkmultisig not ignores nonzero dummy under nullfail when nulldum
     const locking_script = Script.init(&[_]u8{
         @backingInt(opcode.Opcode.OP_1),
         33,
-    } ++ public_key.bytes ++ [_]u8{
+    } ++ public_key.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_1),
         @backingInt(opcode.Opcode.OP_CHECKMULTISIG),
         @backingInt(opcode.Opcode.OP_NOT),
@@ -3977,7 +3977,7 @@ test "engine checkmultisig not reports nullfail before false but after nulldummy
     const locking_script = Script.init(&[_]u8{
         @backingInt(opcode.Opcode.OP_1),
         33,
-    } ++ public_key.bytes ++ [_]u8{
+    } ++ public_key.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_1),
         @backingInt(opcode.Opcode.OP_CHECKMULTISIG),
         @backingInt(opcode.Opcode.OP_NOT),
@@ -4550,7 +4550,7 @@ test "engine verifies p2pkh end to end through checksig" {
 
     const private_key = try crypto.PrivateKey.fromBytes(key_bytes);
     const public_key = try private_key.publicKey();
-    const pubkey_hash = crypto.hash.hash160(&public_key.bytes);
+    const pubkey_hash = crypto.hash.hash160(&public_key.toCompressedSec1());
     const previous_locking_script_bytes = @import("templates/p2pkh.zig").encode(pubkey_hash);
     const previous_locking_script = Script.init(&previous_locking_script_bytes);
 
@@ -4658,7 +4658,7 @@ test "engine treats malformed pubkeys as false unless strict pubkey policy is en
     defer allocator.free(checksig_bytes);
     const sig_push = try encodePushDataElement(allocator, checksig_bytes);
     defer allocator.free(sig_push);
-    const pubkey_push = try encodePushDataElement(allocator, &public_key.bytes);
+    const pubkey_push = try encodePushDataElement(allocator, &public_key.toCompressedSec1());
     defer allocator.free(pubkey_push);
 
     var malformed_unlocking = try allocator.alloc(u8, sig_push.len + pubkey_push.len);
@@ -4732,7 +4732,7 @@ test "engine treats malformed DER signatures as false unless DER policy is enabl
     defer allocator.free(checksig_bytes);
     const sig_push = try encodePushDataElement(allocator, checksig_bytes);
     defer allocator.free(sig_push);
-    const pubkey_push = try encodePushDataElement(allocator, &public_key.bytes);
+    const pubkey_push = try encodePushDataElement(allocator, &public_key.toCompressedSec1());
     defer allocator.free(pubkey_push);
 
     var malformed_unlocking = try allocator.alloc(u8, sig_push.len + pubkey_push.len);
@@ -4812,7 +4812,7 @@ test "engine checksig accepts a multi-byte sighash encoding when dersig is disab
 
     const sig_push = try encodePushDataElement(allocator, multi_byte_sighash);
     defer allocator.free(sig_push);
-    const pubkey_push = try encodePushDataElement(allocator, &public_key.bytes);
+    const pubkey_push = try encodePushDataElement(allocator, &public_key.toCompressedSec1());
     defer allocator.free(pubkey_push);
 
     var unlocking = try allocator.alloc(u8, sig_push.len + pubkey_push.len);
@@ -4852,7 +4852,7 @@ test "engine checksig accepts a valid hybrid pubkey when strict encoding is disa
 
     const private_key = try crypto.PrivateKey.fromBytes(key_bytes);
     const public_key = try private_key.publicKey();
-    const std_public_key = try std.crypto.sign.ecdsa.EcdsaSecp256k1Sha256.PublicKey.fromSec1(&public_key.bytes);
+    const std_public_key = try std.crypto.sign.ecdsa.EcdsaSecp256k1Sha256.PublicKey.fromSec1(&public_key.toCompressedSec1());
     const uncompressed = std_public_key.toUncompressedSec1();
 
     var hybrid_pubkey = uncompressed;
@@ -4936,7 +4936,7 @@ test "engine checksig not treats an invalid hybrid pubkey as false unless strict
 
     const private_key = try crypto.PrivateKey.fromBytes(key_bytes);
     const public_key = try private_key.publicKey();
-    const std_public_key = try std.crypto.sign.ecdsa.EcdsaSecp256k1Sha256.PublicKey.fromSec1(&public_key.bytes);
+    const std_public_key = try std.crypto.sign.ecdsa.EcdsaSecp256k1Sha256.PublicKey.fromSec1(&public_key.toCompressedSec1());
     const uncompressed = std_public_key.toUncompressedSec1();
 
     var invalid_hybrid_pubkey = uncompressed;
@@ -5062,7 +5062,7 @@ test "engine checksig not accepts a forkid signature when forkid mode is enabled
     const forkid_invalid_signature = [_]u8{ 0x30, 0x06, 0x02, 0x01, 0x01, 0x02, 0x01, 0x01, 0x41 };
     const sig_push = try encodePushDataElement(allocator, &forkid_invalid_signature);
     defer allocator.free(sig_push);
-    const pubkey_push = try encodePushDataElement(allocator, &public_key.bytes);
+    const pubkey_push = try encodePushDataElement(allocator, &public_key.toCompressedSec1());
     defer allocator.free(pubkey_push);
 
     var unlocking = try allocator.alloc(u8, sig_push.len + pubkey_push.len);
@@ -5518,7 +5518,7 @@ test "engine checkmultisig not enforces low-S policy" {
     const locking_script_bytes = [_]u8{
         @backingInt(opcode.Opcode.OP_1),
         33,
-    } ++ public_key.bytes ++ [_]u8{
+    } ++ public_key.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_1),
         @backingInt(opcode.Opcode.OP_CHECKMULTISIG),
         @backingInt(opcode.Opcode.OP_NOT),
@@ -5620,7 +5620,7 @@ test "engine honors op_codeseparator in checksig subscript" {
 
     const private_key = try crypto.PrivateKey.fromBytes(key_bytes);
     const public_key = try private_key.publicKey();
-    const pubkey_hash = crypto.hash.hash160(&public_key.bytes);
+    const pubkey_hash = crypto.hash.hash160(&public_key.toCompressedSec1());
     const p2pkh_script = @import("templates/p2pkh.zig").encode(pubkey_hash);
 
     var locking_script_bytes: [1 + p2pkh_script.len]u8 = undefined;
@@ -5684,7 +5684,7 @@ test "engine ignores codeseparator in an unexecuted legacy branch" {
         @backingInt(opcode.Opcode.OP_CODESEPARATOR),
         @backingInt(opcode.Opcode.OP_ENDIF),
         33,
-    } ++ public_key.bytes ++ [_]u8{
+    } ++ public_key.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_CHECKSIG),
     };
     const locking_script = Script.init(&locking_script_bytes);
@@ -5694,7 +5694,7 @@ test "engine ignores codeseparator in an unexecuted legacy branch" {
         @backingInt(opcode.Opcode.OP_IF),
         @backingInt(opcode.Opcode.OP_ENDIF),
         33,
-    } ++ public_key.bytes ++ [_]u8{
+    } ++ public_key.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_CHECKSIG),
     };
     const signing_subscript = Script.init(&signing_subscript_bytes);
@@ -5764,41 +5764,41 @@ test "engine honors chained legacy codeseparator signing boundaries" {
 
     const locking_script_bytes = [_]u8{
         33,
-    } ++ public_key_a.bytes ++ [_]u8{
+    } ++ public_key_a.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_CHECKSIGVERIFY),
         @backingInt(opcode.Opcode.OP_CODESEPARATOR),
         33,
-    } ++ public_key_b.bytes ++ [_]u8{
+    } ++ public_key_b.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_CHECKSIGVERIFY),
         @backingInt(opcode.Opcode.OP_CODESEPARATOR),
         33,
-    } ++ public_key_c.bytes ++ [_]u8{
+    } ++ public_key_c.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_CHECKSIG),
     };
     const locking_script = Script.init(&locking_script_bytes);
 
     const subscript_a_bytes = [_]u8{
         33,
-    } ++ public_key_a.bytes ++ [_]u8{
+    } ++ public_key_a.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_CHECKSIGVERIFY),
         33,
-    } ++ public_key_b.bytes ++ [_]u8{
+    } ++ public_key_b.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_CHECKSIGVERIFY),
         33,
-    } ++ public_key_c.bytes ++ [_]u8{
+    } ++ public_key_c.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_CHECKSIG),
     };
     const subscript_b_bytes = [_]u8{
         33,
-    } ++ public_key_b.bytes ++ [_]u8{
+    } ++ public_key_b.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_CHECKSIGVERIFY),
         33,
-    } ++ public_key_c.bytes ++ [_]u8{
+    } ++ public_key_c.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_CHECKSIG),
     };
     const subscript_c_bytes = [_]u8{
         33,
-    } ++ public_key_c.bytes ++ [_]u8{
+    } ++ public_key_c.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_CHECKSIG),
     };
     const subscript_a = Script.init(&subscript_a_bytes);
@@ -5921,36 +5921,36 @@ test "engine codeseparator wrong final signature yields a clean false result" {
 
     const locking_script_bytes = [_]u8{
         33,
-    } ++ public_key_a.bytes ++ [_]u8{
+    } ++ public_key_a.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_CHECKSIGVERIFY),
         @backingInt(opcode.Opcode.OP_CODESEPARATOR),
         33,
-    } ++ public_key_b.bytes ++ [_]u8{
+    } ++ public_key_b.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_CHECKSIGVERIFY),
         @backingInt(opcode.Opcode.OP_CODESEPARATOR),
         33,
-    } ++ public_key_c.bytes ++ [_]u8{
+    } ++ public_key_c.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_CHECKSIG),
     };
     const locking_script = Script.init(&locking_script_bytes);
 
     const subscript_a_bytes = [_]u8{
         33,
-    } ++ public_key_a.bytes ++ [_]u8{
+    } ++ public_key_a.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_CHECKSIGVERIFY),
         33,
-    } ++ public_key_b.bytes ++ [_]u8{
+    } ++ public_key_b.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_CHECKSIGVERIFY),
         33,
-    } ++ public_key_c.bytes ++ [_]u8{
+    } ++ public_key_c.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_CHECKSIG),
     };
     const subscript_b_bytes = [_]u8{
         33,
-    } ++ public_key_b.bytes ++ [_]u8{
+    } ++ public_key_b.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_CHECKSIGVERIFY),
         33,
-    } ++ public_key_c.bytes ++ [_]u8{
+    } ++ public_key_c.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_CHECKSIG),
     };
     const subscript_a = Script.init(&subscript_a_bytes);
@@ -6048,33 +6048,33 @@ test "engine codeseparator wrong middle signature fails at checksigverify" {
 
     const locking_script_bytes = [_]u8{
         33,
-    } ++ public_key_a.bytes ++ [_]u8{
+    } ++ public_key_a.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_CHECKSIGVERIFY),
         @backingInt(opcode.Opcode.OP_CODESEPARATOR),
         33,
-    } ++ public_key_b.bytes ++ [_]u8{
+    } ++ public_key_b.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_CHECKSIGVERIFY),
         @backingInt(opcode.Opcode.OP_CODESEPARATOR),
         33,
-    } ++ public_key_c.bytes ++ [_]u8{
+    } ++ public_key_c.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_CHECKSIG),
     };
     const locking_script = Script.init(&locking_script_bytes);
 
     const subscript_a_bytes = [_]u8{
         33,
-    } ++ public_key_a.bytes ++ [_]u8{
+    } ++ public_key_a.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_CHECKSIGVERIFY),
         33,
-    } ++ public_key_b.bytes ++ [_]u8{
+    } ++ public_key_b.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_CHECKSIGVERIFY),
         33,
-    } ++ public_key_c.bytes ++ [_]u8{
+    } ++ public_key_c.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_CHECKSIG),
     };
     const subscript_c_bytes = [_]u8{
         33,
-    } ++ public_key_c.bytes ++ [_]u8{
+    } ++ public_key_c.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_CHECKSIG),
     };
     const subscript_a = Script.init(&subscript_a_bytes);
@@ -6171,41 +6171,41 @@ test "engine codeseparator can ignore a leading verified prelude in legacy mode"
         @backingInt(opcode.Opcode.OP_VERIFY),
         @backingInt(opcode.Opcode.OP_CODESEPARATOR),
         33,
-    } ++ public_key_a.bytes ++ [_]u8{
+    } ++ public_key_a.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_CHECKSIGVERIFY),
         @backingInt(opcode.Opcode.OP_CODESEPARATOR),
         33,
-    } ++ public_key_b.bytes ++ [_]u8{
+    } ++ public_key_b.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_CHECKSIGVERIFY),
         @backingInt(opcode.Opcode.OP_CODESEPARATOR),
         33,
-    } ++ public_key_c.bytes ++ [_]u8{
+    } ++ public_key_c.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_CHECKSIG),
     };
     const locking_script = Script.init(&locking_script_bytes);
 
     const subscript_a_bytes = [_]u8{
         33,
-    } ++ public_key_a.bytes ++ [_]u8{
+    } ++ public_key_a.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_CHECKSIGVERIFY),
         33,
-    } ++ public_key_b.bytes ++ [_]u8{
+    } ++ public_key_b.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_CHECKSIGVERIFY),
         33,
-    } ++ public_key_c.bytes ++ [_]u8{
+    } ++ public_key_c.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_CHECKSIG),
     };
     const subscript_b_bytes = [_]u8{
         33,
-    } ++ public_key_b.bytes ++ [_]u8{
+    } ++ public_key_b.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_CHECKSIGVERIFY),
         33,
-    } ++ public_key_c.bytes ++ [_]u8{
+    } ++ public_key_c.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_CHECKSIG),
     };
     const subscript_c_bytes = [_]u8{
         33,
-    } ++ public_key_c.bytes ++ [_]u8{
+    } ++ public_key_c.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_CHECKSIG),
     };
     const subscript_a = Script.init(&subscript_a_bytes);
@@ -6300,46 +6300,46 @@ test "engine codeseparator can isolate middle prelude to the final signature in 
 
     const locking_script_bytes = [_]u8{
         33,
-    } ++ public_key_a.bytes ++ [_]u8{
+    } ++ public_key_a.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_CHECKSIGVERIFY),
         @backingInt(opcode.Opcode.OP_CODESEPARATOR),
         @backingInt(opcode.Opcode.OP_1),
         @backingInt(opcode.Opcode.OP_VERIFY),
         @backingInt(opcode.Opcode.OP_CODESEPARATOR),
         33,
-    } ++ public_key_b.bytes ++ [_]u8{
+    } ++ public_key_b.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_CHECKSIGVERIFY),
         @backingInt(opcode.Opcode.OP_CODESEPARATOR),
         33,
-    } ++ public_key_c.bytes ++ [_]u8{
+    } ++ public_key_c.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_CHECKSIG),
     };
     const locking_script = Script.init(&locking_script_bytes);
 
     const subscript_a_bytes = [_]u8{
         33,
-    } ++ public_key_a.bytes ++ [_]u8{
+    } ++ public_key_a.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_CHECKSIGVERIFY),
         @backingInt(opcode.Opcode.OP_1),
         @backingInt(opcode.Opcode.OP_VERIFY),
         33,
-    } ++ public_key_b.bytes ++ [_]u8{
+    } ++ public_key_b.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_CHECKSIGVERIFY),
         33,
-    } ++ public_key_c.bytes ++ [_]u8{
+    } ++ public_key_c.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_CHECKSIG),
     };
     const subscript_b_bytes = [_]u8{
         33,
-    } ++ public_key_b.bytes ++ [_]u8{
+    } ++ public_key_b.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_CHECKSIGVERIFY),
         33,
-    } ++ public_key_c.bytes ++ [_]u8{
+    } ++ public_key_c.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_CHECKSIG),
     };
     const subscript_c_bytes = [_]u8{
         33,
-    } ++ public_key_c.bytes ++ [_]u8{
+    } ++ public_key_c.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_CHECKSIG),
     };
     const subscript_a = Script.init(&subscript_a_bytes);
@@ -6434,30 +6434,30 @@ test "engine codeseparator wrong first signature fails at the first checksigveri
 
     const locking_script_bytes = [_]u8{
         33,
-    } ++ public_key_a.bytes ++ [_]u8{
+    } ++ public_key_a.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_CHECKSIGVERIFY),
         @backingInt(opcode.Opcode.OP_CODESEPARATOR),
         33,
-    } ++ public_key_b.bytes ++ [_]u8{
+    } ++ public_key_b.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_CHECKSIGVERIFY),
         @backingInt(opcode.Opcode.OP_CODESEPARATOR),
         33,
-    } ++ public_key_c.bytes ++ [_]u8{
+    } ++ public_key_c.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_CHECKSIG),
     };
     const locking_script = Script.init(&locking_script_bytes);
 
     const subscript_b_bytes = [_]u8{
         33,
-    } ++ public_key_b.bytes ++ [_]u8{
+    } ++ public_key_b.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_CHECKSIGVERIFY),
         33,
-    } ++ public_key_c.bytes ++ [_]u8{
+    } ++ public_key_c.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_CHECKSIG),
     };
     const subscript_c_bytes = [_]u8{
         33,
-    } ++ public_key_c.bytes ++ [_]u8{
+    } ++ public_key_c.toCompressedSec1() ++ [_]u8{
         @backingInt(opcode.Opcode.OP_CHECKSIG),
     };
     const subscript_b = Script.init(&subscript_b_bytes);

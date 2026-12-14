@@ -42,7 +42,7 @@ pub fn signMessageWithCompression(
     sig_ref_compressed_key: bool,
 ) ![crypto.compact_sig_len]u8 {
     const d = try messageDigestAlloc(allocator, message);
-    return crypto.signCompactDigest256(key, d, sig_ref_compressed_key);
+    return crypto.signCompactDigest256(key.inner, d, sig_ref_compressed_key);
 }
 
 pub fn recoverPubkey(
@@ -86,7 +86,7 @@ test "bsm sign / recover / verify roundtrip" {
     const sig = try signMessage(sk, message, allocator);
     const rec = try recoverPubkey(sig, message, allocator);
     const pk = try sk.publicKey();
-    try std.testing.expectEqualSlices(u8, &pk.bytes, &rec.pubkey.bytes);
+    try std.testing.expectEqualSlices(u8, &pk.toCompressedSec1(), &rec.pubkey.toCompressedSec1());
     try std.testing.expect(rec.is_compressed);
 
     const addr = try address.encodeP2pkhFromPublicKey(allocator, .mainnet, pk);

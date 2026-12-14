@@ -717,7 +717,7 @@ test "thread verifyScriptsDetailed ignores stale previous locking script context
 
     const private_key = try @import("../crypto/lib.zig").PrivateKey.fromBytes(key_bytes);
     const public_key = try private_key.publicKey();
-    const pubkey_hash = @import("../crypto/lib.zig").hash.hash160(&public_key.bytes);
+    const pubkey_hash = @import("../crypto/lib.zig").hash.hash160(&public_key.toCompressedSec1());
     const locking_script_bytes = p2pkh.encode(pubkey_hash);
     const locking_script = Script.init(&locking_script_bytes);
     const stale_script = Script.init(&[_]u8{

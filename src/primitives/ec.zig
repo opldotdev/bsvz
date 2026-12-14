@@ -81,7 +81,7 @@ pub const PrivateKey = struct {
 
     pub fn fromWif(allocator: std.mem.Allocator, text: []const u8) !PrivateKey {
         const decoded = try compat_wif.decode(allocator, text);
-        return .{ .inner = decoded.private_key };
+        return decoded.private_key;
     }
 
     pub fn toBytes(self: PrivateKey) [32]u8 {
@@ -100,7 +100,7 @@ pub const PrivateKey = struct {
         net: network.Network,
         compressed: bool,
     ) ![]u8 {
-        return compat_wif.encode(allocator, net, self.inner, compressed);
+        return compat_wif.encode(allocator, net, self, compressed);
     }
 
     pub fn publicKey(self: PrivateKey) !PublicKey {
@@ -108,6 +108,11 @@ pub const PrivateKey = struct {
     }
 
     pub fn signDigest(self: PrivateKey, digest: [32]u8) !sig.DerSignature {
+        return self.inner.signDigest256(digest);
+    }
+
+    /// Alias of `signDigest`, matching the low-level key API.
+    pub fn signDigest256(self: PrivateKey, digest: [32]u8) !sig.DerSignature {
         return self.inner.signDigest256(digest);
     }
 

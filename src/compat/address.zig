@@ -40,7 +40,7 @@ pub fn encodeP2pkhFromPublicKey(
     network: primitives.network.Network,
     public_key: crypto.PublicKey,
 ) ![]u8 {
-    return encodeP2pkh(allocator, network, crypto.hash.hash160(&public_key.bytes));
+    return encodeP2pkh(allocator, network, crypto.hash.hash160(&public_key.toCompressedSec1()));
 }
 
 pub fn decodeP2pkh(allocator: std.mem.Allocator, address: []const u8) !P2pkhAddress {

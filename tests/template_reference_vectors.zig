@@ -41,15 +41,15 @@ test "pushdrop encode-decode matches go-sdk field vector shapes" {
     };
 
     for (cases) |fields| {
-        const script_bytes = try pushdrop.encodeLockBefore(a, &pk.bytes, fields);
+        const script_bytes = try pushdrop.encodeLockBefore(a, &pk.toCompressedSec1(), fields);
         defer a.free(script_bytes);
 
         var d = (try pushdrop.decodeLockBefore(a, Script.init(script_bytes))) orelse
             return error.DecodeFailed;
         defer pushdrop.deinitDecoded(a, &d);
 
-        try std.testing.expect(d.locking_pubkey.bytes.len == pk.bytes.len);
-        try std.testing.expectEqualSlices(u8, &pk.bytes, &d.locking_pubkey.bytes);
+        try std.testing.expect(d.locking_pubkey.toCompressedSec1().len == pk.toCompressedSec1().len);
+        try std.testing.expectEqualSlices(u8, &pk.toCompressedSec1(), &d.locking_pubkey.toCompressedSec1());
         try std.testing.expectEqual(fields.len, d.fields.len);
         for (fields, d.fields) |exp, got| {
             // Empty field encodes as OP_0; decode yields one byte 0x00 (same as go/ts minimal push).
