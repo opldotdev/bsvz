@@ -31,7 +31,7 @@ pub const MerklePath = struct {
         cursor: *usize,
     ) !MerklePath {
         if (cursor.* > data.len) return error.EndOfStream;
-        const index = try primitives.varint.VarInt.parse(data[cursor.*..]);
+        const index = try primitives.varint.VarInt.parseCanonical(data[cursor.*..]);
         cursor.* += index.len;
         const block_height = std.math.cast(u32, index.value) orelse return error.Overflow;
 
@@ -48,7 +48,7 @@ pub const MerklePath = struct {
 
         var level: usize = 0;
         while (level < tree_height) : (level += 1) {
-            const count = try primitives.varint.VarInt.parse(data[cursor.*..]);
+            const count = try primitives.varint.VarInt.parseCanonical(data[cursor.*..]);
             cursor.* += count.len;
             const leaf_count = std.math.cast(usize, count.value) orelse return error.Overflow;
             // Each leaf consumes at least one offset varint byte plus one flags byte.
@@ -58,7 +58,7 @@ pub const MerklePath = struct {
 
             var leaf_index: usize = 0;
             while (leaf_index < leaf_count) : (leaf_index += 1) {
-                const offset_var = try primitives.varint.VarInt.parse(data[cursor.*..]);
+                const offset_var = try primitives.varint.VarInt.parseCanonical(data[cursor.*..]);
                 cursor.* += offset_var.len;
                 const offset = offset_var.value;
                 if (1 > data.len - cursor.*) return error.EndOfStream;

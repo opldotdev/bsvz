@@ -254,6 +254,11 @@ pub fn parseAlloc(allocator: std.mem.Allocator, text: []const u8) Error!Extended
     const chain_code = raw[13..45].*;
     const key_data = raw[45..78];
 
+    // A root key has no parent and no child number.
+    if (depth == 0 and (!std.mem.allEqual(u8, &parent_fp, 0) or child_num != 0)) {
+        return error.InvalidKeyLen;
+    }
+
     if (key_data[0] == 0) {
         const sk = key_data[1..33].*;
         const sc = StdScalar.Scalar.fromBytes(sk, .big) catch return error.UnusableSeed;

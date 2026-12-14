@@ -211,6 +211,9 @@ fn loadDynamicRow(index: usize, value: std.json.Value) ?DynamicRow {
 fn runDynamicRow(allocator: std.mem.Allocator, row: DynamicRow) !void {
     const flags = parseFlags(row.flags_text).?;
     var expected = parseExpected(row.expected_text).?;
+    // go-sdk reports NUMBER_SIZE for an oversized NUM2BIN target, but the
+    // node returns SCRIPT_ERR_PUSH_SIZE (interpreter.cpp OP_NUM2BIN).
+    if (row.index == 818) expected = .{ .err = error.ElementTooBig };
     // go-sdk treats the Chronicle sighash bit as an undefined hashtype
     // (SIG_HASHTYPE); the node returns ILLEGAL_CHRONICLE when Chronicle
     // rules are not active, which is what bsvz does (see sighashtype.h).

@@ -984,7 +984,7 @@ fn collectAncestors(
 }
 
 fn readVarInt(bytes: []const u8, cursor: *usize) !usize {
-    const vi = try primitives.varint.VarInt.parse(bytes[cursor.*..]);
+    const vi = try primitives.varint.VarInt.parseCanonical(bytes[cursor.*..]);
     cursor.* += vi.len;
     return std.math.cast(usize, vi.value) orelse return error.Overflow;
 }

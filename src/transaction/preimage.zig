@@ -34,7 +34,7 @@ pub const Preimage = struct {
         const index = std.mem.readInt(u32, raw[cursor..][0..4], .little);
         cursor += 4;
 
-        const script_len = try primitives.varint.VarInt.parse(raw[cursor..]);
+        const script_len = try primitives.varint.VarInt.parseCanonical(raw[cursor..]);
         cursor += script_len.len;
         const script_len_usize = std.math.cast(usize, script_len.value) orelse return error.EndOfStream;
         const fixed_tail: usize = 8 + 4 + 32 + 4 + 4;

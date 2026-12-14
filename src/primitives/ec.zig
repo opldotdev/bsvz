@@ -193,7 +193,7 @@ pub const PrivateKey = struct {
             points[i] = keyshares.Point.new(x, y);
         }
 
-        const integrity = integrityTag(self);
+        const integrity = try integrityTag(self);
         return .{ .points = points, .threshold = threshold, .integrity = integrity };
     }
 
@@ -361,7 +361,8 @@ pub fn privateKeyFromKeyShares(
     var bytes: [32]u8 = undefined;
     std.mem.writeInt(u256, &bytes, secret, .big);
     const priv = try PrivateKey.fromBytes(bytes);
-    if (!std.mem.eql(u8, &integrityTag(priv), &shares.integrity)) {
+    const tag = try integrityTag(priv);
+    if (!std.mem.eql(u8, &tag, &shares.integrity)) {
         return error.InvalidEncoding;
     }
     return priv;
@@ -376,8 +377,8 @@ pub fn privateKeyFromBackupShares(
     return privateKeyFromKeyShares(ks);
 }
 
-fn integrityTag(key: PrivateKey) [8]u8 {
-    const pub_key = key.publicKey() catch return @as([8]u8, @splat(0));
+fn integrityTag(key: PrivateKey) ![8]u8 {
+    const pub_key = try key.publicKey();
     const compressed = pub_key.toCompressedSec1();
     const digest = crypto_hash.hash160(&compressed).bytes;
     var out: [8]u8 = undefined;

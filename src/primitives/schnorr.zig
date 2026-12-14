@@ -46,6 +46,8 @@ pub const Schnorr = struct {
         S: ec.PublicKey,
         proof: Proof,
     ) !bool {
+        // z = 0 makes zG the identity, which has no affine encoding.
+        if (std.mem.allEqual(u8, &proof.z, 0)) return false;
         const e = computeChallenge(A, B, S, proof.s_prime, proof.r);
         const zG = try ec.Secp256k1.scalarBaseMult(proof.z);
         const eA = try A.mulScalar(e.toBytes(.big));

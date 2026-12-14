@@ -34,7 +34,7 @@ extern "c" fn arc4random_buf(buf: [*]u8, nbytes: usize) void;
 
 /// Milliseconds since the Unix epoch.
 pub fn nowMilli() i64 {
-    var ts: std.c.timespec = undefined;
+    var ts: std.c.timespec = .{ .sec = 0, .nsec = 0 };
     if (builtin.os.tag == .linux) {
         _ = std.os.linux.clock_gettime(.REALTIME, &ts);
     } else {
@@ -45,7 +45,7 @@ pub fn nowMilli() i64 {
 
 /// Seconds since the Unix epoch.
 pub fn nowSecs() u64 {
-    var ts: std.c.timespec = undefined;
+    var ts: std.c.timespec = .{ .sec = 0, .nsec = 0 };
     if (builtin.os.tag == .linux) {
         _ = std.os.linux.clock_gettime(.REALTIME, &ts);
     } else {

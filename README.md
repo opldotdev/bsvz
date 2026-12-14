@@ -306,7 +306,7 @@ const hash_all = try bsvz.transaction.Output.hashAll(allocator, &[_]bsvz.transac
 # bsvz interpreter
 zig build bench
 
-# Go SDK comparison
+# Go SDK comparison (requires a sibling go-sdk checkout at ../../go-sdk)
 cd benchmarks/go_sdk && GOCACHE=/tmp/go-build-bsvz go test -run '^$' -bench . -benchmem
 
 # Live corpus pipeline (requires sibling bsvz-autotrainer repo)

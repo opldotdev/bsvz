@@ -6,6 +6,9 @@ pub const DerSignature = struct {
     bytes: [max_der_signature_len]u8,
     len: usize,
 
+    /// Copy a bounded DER buffer. This does not validate the DER structure:
+    /// BIP66-style strictness is a script policy applied by the interpreter,
+    /// while lenient contexts must still accept non-DER signatures.
     pub fn fromDer(der: []const u8) !DerSignature {
         if (der.len == 0 or der.len > max_der_signature_len) return error.InvalidEncoding;
 

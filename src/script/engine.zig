@@ -605,9 +605,7 @@ fn executeIntoState(
                 const copy = try ctx.allocator.dupe(u8, state.stack.items[state.stack.items.len - 1]);
                 errdefer ctx.allocator.free(copy);
                 try state.stack.insert(ctx.allocator, state.stack.items.len - 2, copy);
-                if (state.stack.items.len + state.alt_stack.items.len > state.max_stack_depth) {
-                    state.max_stack_depth = state.stack.items.len + state.alt_stack.items.len;
-                }
+                try noteStackDepth(ctx, state);
             },
             .OP_CAT => {
                 const right = try popOwned(state);
@@ -629,7 +627,7 @@ fn executeIntoState(
             },
             .OP_NUM2BIN => {
                 const size = try popElementSize(ctx, state);
-                if (size > ctx.flags.max_script_element_size) return error.NumberTooBig;
+                if (size > ctx.flags.max_script_element_size) return error.ElementTooBig;
                 const value_bytes = try popOwned(state);
                 defer ctx.allocator.free(value_bytes);
                 // Go/BSV NUM2BIN decodes the source value using its current byte length
@@ -874,6 +872,11 @@ fn countOps(ctx: ExecutionContext, state: *ExecutionState, amount: usize) Error!
 }
 
 fn checkStackSize(ctx: ExecutionContext, state: *ExecutionState) Error!void {
+    return noteStackDepth(ctx, state);
+}
+
+/// Enforce the stack limit and record the high-water mark.
+fn noteStackDepth(ctx: ExecutionContext, state: *ExecutionState) Error!void {
     const depth = state.stack.items.len + state.alt_stack.items.len;
     if (depth > ctx.flags.max_stack_items) return error.StackSizeLimitExceeded;
     if (depth > state.max_stack_depth) state.max_stack_depth = depth;

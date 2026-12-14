@@ -18,6 +18,19 @@ pub const Error = crypto.Secp256k1Error || p2pkh_spend.Error || error{
     KeyMismatch,
 };
 
+const BuilderSnapshot = struct {
+    inputs: std.ArrayList(Input),
+    outputs: std.ArrayList(Output),
+
+    fn deinit(self: *BuilderSnapshot, allocator: std.mem.Allocator) void {
+        for (self.inputs.items) |*input| input.deinit(allocator);
+        self.inputs.deinit(allocator);
+        for (self.outputs.items) |*output| output.deinit(allocator);
+        self.outputs.deinit(allocator);
+        self.* = .{ .inputs = .empty, .outputs = .empty };
+    }
+};
+
 pub const Builder = struct {
     allocator: std.mem.Allocator,
     version: i32 = 1,
@@ -148,6 +161,10 @@ pub const Builder = struct {
         model: anytype,
         dist: fees.ChangeDistribution,
     ) !txmod.Transaction {
+        var snapshot = try self.takeSnapshot();
+        defer snapshot.deinit(self.allocator);
+        errdefer self.restoreSnapshot(&snapshot);
+
         try self.applyFee(model, dist);
         try self.sign(private_key);
         return self.build();
@@ -159,9 +176,45 @@ pub const Builder = struct {
         model: anytype,
         dist: fees.ChangeDistribution,
     ) !txmod.Transaction {
+        var snapshot = try self.takeSnapshot();
+        defer snapshot.deinit(self.allocator);
+        errdefer self.restoreSnapshot(&snapshot);
+
         try self.applyFee(model, dist);
         try self.signAllP2pkh(private_keys);
         return self.build();
+    }
+
+    /// Deep copy of the mutable state, used to roll back a failed
+    /// finalize (fee application and signing mutate the builder).
+    fn takeSnapshot(self: *const Builder) !BuilderSnapshot {
+        var snapshot = BuilderSnapshot{ .inputs = .empty, .outputs = .empty };
+        errdefer snapshot.deinit(self.allocator);
+
+        try snapshot.inputs.ensureTotalCapacity(self.allocator, self.inputs.items.len);
+        for (self.inputs.items) |input| {
+            var cloned = try cloneInputPreserveAncestry(self.allocator, input);
+            errdefer cloned.deinit(self.allocator);
+            snapshot.inputs.appendAssumeCapacity(cloned);
+        }
+        try snapshot.outputs.ensureTotalCapacity(self.allocator, self.outputs.items.len);
+        for (self.outputs.items) |output| {
+            var cloned = try output.clone(self.allocator);
+            errdefer cloned.deinit(self.allocator);
+            snapshot.outputs.appendAssumeCapacity(cloned);
+        }
+        return snapshot;
+    }
+
+    fn restoreSnapshot(self: *Builder, snapshot: *BuilderSnapshot) void {
+        for (self.inputs.items) |*input| input.deinit(self.allocator);
+        self.inputs.deinit(self.allocator);
+        for (self.outputs.items) |*output| output.deinit(self.allocator);
+        self.outputs.deinit(self.allocator);
+
+        self.inputs = snapshot.inputs;
+        self.outputs = snapshot.outputs;
+        snapshot.* = .{ .inputs = .empty, .outputs = .empty };
     }
 
     fn signImpl(self: *Builder, private_key: crypto.PrivateKey, unsigned_only: bool) !void {
@@ -688,4 +741,48 @@ test "builder rejects out-of-range output amounts" {
         .satoshis = money.max_money + 1,
         .locking_script = .{ .bytes = &[_]u8{0x51} },
     }));
+}
+
+test "finalizeSigned rolls back the builder when signing fails" {
+    const allocator = std.testing.allocator;
+    var builder = Builder.init(allocator);
+    defer builder.deinit();
+
+    const good_key = try crypto.PrivateKey.fromBytes(@as([32]u8, @splat(0x11)));
+    const good_pub = try good_key.publicKey();
+    const wrong_key = try crypto.PrivateKey.fromBytes(@as([32]u8, @splat(0x22)));
+
+    try builder.addInput(.{
+        .previous_outpoint = .{
+            .txid = .{ .bytes = @as([32]u8, @splat(0x33)) },
+            .index = 0,
+        },
+        .unlocking_script = .empty(),
+        .sequence = 0xffff_ffff,
+        .source_output = .{
+            .satoshis = 10_000,
+            .locking_script = .{
+                .bytes = &script.templates.p2pkh.encode(crypto.hash.hash160(&good_pub.bytes)),
+            },
+        },
+    });
+    try builder.addOutput(.{
+        .satoshis = 1_000,
+        .locking_script = .{ .bytes = &[_]u8{0x51} },
+    });
+    try builder.addChangeOutputToAddress("1AdZmoAQUw4XCsCihukoHMvNWXcsd8jDN6");
+
+    const ZeroFeeModel = struct {
+        pub fn computeFee(_: @This(), _: *txmod.Transaction) !u64 {
+            return 0;
+        }
+    };
+    try std.testing.expectError(
+        error.KeyMismatch,
+        builder.finalizeSigned(wrong_key, ZeroFeeModel{}, .equal),
+    );
+
+    // applyFee and sign had mutated the builder; both are rolled back.
+    try std.testing.expectEqual(@as(usize, 0), builder.inputs.items[0].unlocking_script.bytes.len);
+    try std.testing.expectEqual(@as(i64, 0), builder.outputs.items[1].satoshis);
 }

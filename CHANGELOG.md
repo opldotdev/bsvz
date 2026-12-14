@@ -2,6 +2,32 @@
 
 All notable changes to this project are documented here.
 
+## 0.3.1 - 2026-12-14
+
+### Fixed
+
+- `standard.isP2PK` / `isMultiSigOut` propagate allocation errors instead of
+  silently classifying a script as non-standard.
+- `bip32.parseAlloc` rejects a root key with a parent fingerprint or child
+  number.
+- `OP_NUM2BIN` reports `ElementTooBig` (node `PUSH_SIZE`) for an oversized
+  target, and `OP_TUCK` uses the shared stack-depth accounting.
+- Key-share integrity tags propagate public key errors; Schnorr proof
+  verification returns false instead of an error for `z = 0`.
+- `finalizeSigned` / `finalizeSignedAllP2pkh` roll the builder back when fee
+  application or signing fails.
+- Varint parsing is canonical for BEEF, BUMP and preimage as well.
+- `nowSecs` / `nowMilli` never read an uninitialized `timespec`.
+- Benchmark `go.mod` uses a relative sibling checkout instead of the
+  author's absolute path.
+- Documented that `DerSignature.fromDer` only bounds-copies (strict DER is a
+  script policy applied later).
+
+### Changed
+
+- CI runs the test suite in ReleaseSafe too, and the Go corpus job is now a
+  required check (pinned to go-sdk `9af7ce7`).
+
 ## 0.3.0 - 2026-12-14
 
 ### Added

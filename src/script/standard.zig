@@ -50,11 +50,11 @@ pub fn isData(script: Script) bool {
 }
 
 /// go-sdk `(*Script).IsP2PK` (DecodeScript-based).
-pub fn isP2PK(script: Script) bool {
+pub fn isP2PK(script: Script) !bool {
     var buf: [16384]u8 = undefined;
     var fba = std.heap.FixedBufferAllocator.init(&buf);
     const a = fba.allocator();
-    const parts = parser.parseAlloc(a, script) catch return false;
+    const parts = try parser.parseAlloc(a, script);
     defer a.free(parts);
     if (parts.len != 2) return false;
     if (parts[0] != .push_data) return false;
@@ -70,11 +70,11 @@ pub fn isP2PK(script: Script) bool {
 }
 
 /// go-sdk `(*Script).IsMultiSigOut`.
-pub fn isMultiSigOut(script: Script) bool {
+pub fn isMultiSigOut(script: Script) !bool {
     var buf: [16384]u8 = undefined;
     var fba = std.heap.FixedBufferAllocator.init(&buf);
     const a = fba.allocator();
-    const parts = parser.parseAlloc(a, script) catch return false;
+    const parts = try parser.parseAlloc(a, script);
     defer a.free(parts);
     if (parts.len < 3) return false;
 
@@ -126,7 +126,7 @@ test "standard vectors match go-sdk script tests" {
 
     var p2pk: [35]u8 = undefined;
     _ = try std.fmt.hexToBytes(&p2pk, "2102f0d97c290e79bf2a8660c406aa56b6f189ff79f2245cc5aff82808b58131b4d5ac");
-    try std.testing.expect(isP2PK(Script.init(&p2pk)));
+    try std.testing.expect(try isP2PK(Script.init(&p2pk)));
 
     var p2sh: [23]u8 = undefined;
     _ = try std.fmt.hexToBytes(&p2sh, "a9149de5aeaff9c48431ba4dd6e8af73d51f38e451cb87");
@@ -134,7 +134,7 @@ test "standard vectors match go-sdk script tests" {
 
     var ms: [9]u8 = undefined;
     _ = try std.fmt.hexToBytes(&ms, "5201110122013353ae");
-    try std.testing.expect(isMultiSigOut(Script.init(&ms)));
+    try std.testing.expect(try isMultiSigOut(Script.init(&ms)));
 
     var pkh_expect: [20]u8 = undefined;
     _ = try std.fmt.hexToBytes(&pkh_expect, "04d03f746652cfcb6cb55119ab473a045137d265");
@@ -146,17 +146,17 @@ test "standard vectors match go-sdk script tests" {
 test "isMultiSigOut rejects mismatched declared key count" {
     var ms: [9]u8 = undefined;
     _ = try std.fmt.hexToBytes(&ms, "5201110122013352ae");
-    try std.testing.expect(!isMultiSigOut(Script.init(&ms)));
+    try std.testing.expect(!try isMultiSigOut(Script.init(&ms)));
 }
 
 test "isMultiSigOut rejects m greater than n" {
     var ms: [8]u8 = undefined;
     _ = try std.fmt.hexToBytes(&ms, "520111012251ae");
-    try std.testing.expect(!isMultiSigOut(Script.init(&ms)));
+    try std.testing.expect(!try isMultiSigOut(Script.init(&ms)));
 }
 
 test "isMultiSigOut rejects zero of n" {
     var ms: [8]u8 = undefined;
     _ = try std.fmt.hexToBytes(&ms, "000111012251ae");
-    try std.testing.expect(!isMultiSigOut(Script.init(&ms)));
+    try std.testing.expect(!try isMultiSigOut(Script.init(&ms)));
 }

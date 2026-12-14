@@ -329,6 +329,11 @@ fn runDynamicRow(allocator: std.mem.Allocator, qualified: QualifiedRow) !void {
     if (row.index == 689 or row.index == 690 or row.index == 691) {
         expected = .{ .err = error.InvalidPushData };
     }
+    // go-sdk reports NUMBER_SIZE for an oversized NUM2BIN target, but the
+    // node returns SCRIPT_ERR_PUSH_SIZE (interpreter.cpp OP_NUM2BIN).
+    if (row.index == 818) {
+        expected = .{ .err = error.ElementTooBig };
+    }
     // go-sdk treats the Chronicle sighash bit as an undefined hashtype
     // (SIG_HASHTYPE); the node returns ILLEGAL_CHRONICLE when Chronicle
     // rules are not active, which is what bsvz does (see sighashtype.h).

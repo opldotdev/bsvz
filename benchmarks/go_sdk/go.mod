@@ -9,4 +9,4 @@ require (
 	golang.org/x/crypto v0.46.0 // indirect
 )
 
-replace github.com/bsv-blockchain/go-sdk => /Users/satchmo/code/go-sdk
+replace github.com/bsv-blockchain/go-sdk => ../../../go-sdk
