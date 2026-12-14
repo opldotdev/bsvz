@@ -975,3 +975,71 @@ test "thread verifyPrevoutSpendOutcome exposes compact results directly" {
         ),
     );
 }
+
+test "thread legacy P2SH verifies CHECKSIG inside the redeem script" {
+    const allocator = std.testing.allocator;
+    const crypto = @import("../crypto/lib.zig");
+    const sighash = @import("../transaction/sighash.zig");
+    const hash = @import("../crypto/hash.zig");
+
+    const private_key = try crypto.PrivateKey.fromBytes(@as([32]u8, @splat(0x33)));
+    const pubkey = try private_key.publicKey();
+    const pubkey_sec1 = pubkey.toCompressedSec1();
+
+    var tx = Transaction{
+        .version = 1,
+        .inputs = &[_]@import("../transaction/input.zig").Input{
+            .{
+                .previous_outpoint = .{
+                    .txid = .{ .bytes = @as([32]u8, @splat(0x55)) },
+                    .index = 0,
+                },
+                .unlocking_script = Script.init(&[_]u8{}),
+                .sequence = 0xffff_ffff,
+            },
+        },
+        .outputs = &[_]Output{
+            .{
+                .satoshis = 900,
+                .locking_script = Script.init(&[_]u8{0x51}),
+            },
+        },
+        .lock_time = 0,
+    };
+
+    // Redeem script: <pubkey> OP_CHECKSIG
+    var redeem: [35]u8 = undefined;
+    redeem[0] = 33;
+    @memcpy(redeem[1..34], &pubkey_sec1);
+    redeem[34] = @intFromEnum(@import("opcode.zig").Opcode.OP_CHECKSIG);
+
+    const digest = try sighash.digest(allocator, &tx, 0, Script.init(&redeem), 1_000, sighash.SigHashType.all);
+    const der = try private_key.signDigest256(digest.bytes);
+    const tx_sig = crypto.TxSignature{ .der = der, .sighash_type = sighash.SigHashType.all };
+    const sig_bytes = try tx_sig.toChecksigFormat(allocator);
+    defer allocator.free(sig_bytes);
+
+    // P2SH locking script: OP_HASH160 <hash160(redeem)> OP_EQUAL
+    const redeem_hash = hash.hash160(&redeem).bytes;
+    var locking: [23]u8 = undefined;
+    locking[0] = @intFromEnum(@import("opcode.zig").Opcode.OP_HASH160);
+    locking[1] = 20;
+    @memcpy(locking[2..22], &redeem_hash);
+    locking[22] = @intFromEnum(@import("opcode.zig").Opcode.OP_EQUAL);
+
+    var unlocking: std.ArrayListUnmanaged(u8) = .empty;
+    defer unlocking.deinit(allocator);
+    try unlocking.append(allocator, @intCast(sig_bytes.len));
+    try unlocking.appendSlice(allocator, sig_bytes);
+    try unlocking.append(allocator, @intCast(redeem.len));
+    try unlocking.appendSlice(allocator, &redeem);
+
+    var ctx = ExecutionContext.forSpend(allocator, &tx, 0, 1_000);
+    ctx.flags = ExecutionFlags.legacyReference();
+    try std.testing.expect(try verifyScriptsWithLegacyP2SH(
+        ctx,
+        Script.init(unlocking.items),
+        Script.init(&locking),
+        true,
+    ));
+}

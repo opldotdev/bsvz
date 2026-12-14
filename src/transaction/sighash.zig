@@ -733,3 +733,71 @@ test "legacy sighash strips OP_CODESEPARATOR from the subscript" {
     try std.testing.expect(std.mem.indexOf(u8, preimage, &[_]u8{ 0x02, 0x51, 0x52 }) != null);
     try std.testing.expect(std.mem.indexOf(u8, preimage, &[_]u8{0xab}) == null);
 }
+
+test "sighash digests match an independent reference for every base type" {
+    const allocator = std.testing.allocator;
+
+    const inputs = [_]@import("input.zig").Input{
+        .{
+            .previous_outpoint = .{ .txid = .{ .bytes = @as([32]u8, @splat(0x11)) }, .index = 0 },
+            .unlocking_script = .{ .bytes = "" },
+            .sequence = 0xffff_ffff,
+        },
+        .{
+            .previous_outpoint = .{ .txid = .{ .bytes = @as([32]u8, @splat(0x22)) }, .index = 1 },
+            .unlocking_script = .{ .bytes = "" },
+            .sequence = 0xffff_fffe,
+        },
+    };
+    const outputs = [_]Output{
+        .{ .satoshis = 1_000, .locking_script = .{ .bytes = &[_]u8{0x51} } },
+        .{ .satoshis = 2_000, .locking_script = .{ .bytes = &[_]u8{ 0x6a, 0x01, 0xaa } } },
+    };
+    const tx = Transaction{
+        .version = 2,
+        .inputs = &inputs,
+        .outputs = &outputs,
+        .lock_time = 42,
+    };
+
+    var subscript_bytes: [25]u8 = undefined;
+    subscript_bytes[0] = 0x76;
+    subscript_bytes[1] = 0xa9;
+    subscript_bytes[2] = 0x14;
+    for (0..20) |i| subscript_bytes[3 + i] = @intCast(i);
+    subscript_bytes[23] = 0x88;
+    subscript_bytes[24] = 0xac;
+    const subscript = Script.init(&subscript_bytes);
+
+    // Reference values computed independently (Python) for this fixture:
+    // legacy for 0x01/02/03/81/82/83 and 0x61/62/63/e1/e2/e3 (Chronicle uses
+    // the legacy preimage), BIP143 for 0x41/42/43/c1/c2/c3.
+    const Case = struct { scope: u32, expected: []const u8 };
+    const cases = [_]Case{
+        .{ .scope = 0x01, .expected = "b24889e00df4003055cc54d58e7889050916e654a4ac7c09454ee6237711b388" },
+        .{ .scope = 0x02, .expected = "67af5b617a3aa0a8a159415bc0ecb7af88e279496a77e731566515ce0b2491cb" },
+        .{ .scope = 0x03, .expected = "63ba98947a7df7b64b6463a28a4644ea1b8173447b676d888a8ecd9b5bae98be" },
+        .{ .scope = 0x81, .expected = "c3fdf46b62bf6d225fdecc3b06be561a2f7645830a8918186db5070541ed2889" },
+        .{ .scope = 0x82, .expected = "3ddde42f2bc2b49a92bbd24ea301b5bdbddc493896fea5fa0942f6ee050507de" },
+        .{ .scope = 0x83, .expected = "664342c0235fcaef823278463d0a2b2585f99d304316fa26cc3df2bc22c973b4" },
+        .{ .scope = 0x41, .expected = "34243e0f587d0353596c19283bbee86e90cc6b8892dd90730532c4ba0da62ac2" },
+        .{ .scope = 0x42, .expected = "b600fa61fa349cf6596c4788a2cb60d89d72eff13897d9fc07884b159189cf0b" },
+        .{ .scope = 0x43, .expected = "a9c129bd94bad816a101e1457a2bba73ec650d9b26290b92beee3b3f2b123c1d" },
+        .{ .scope = 0xc1, .expected = "2956dd13999f03abd53c67397ad87b6d6c2363aa5267d8e21ac7e7b10d669af3" },
+        .{ .scope = 0xc2, .expected = "fb7f612eeb74ea0cfd1035cdeb6a24d4871fbb90d700cf3780721f560c2e8f1f" },
+        .{ .scope = 0xc3, .expected = "85070079d2e6e68c4279fcf220328b4273e571c600154b69a59e305ea9c8129d" },
+        .{ .scope = 0x61, .expected = "08f9e4b1a53eb5280650d264a64112a8af5c21a5ebc9b63a137e52035a4ffba4" },
+        .{ .scope = 0x62, .expected = "c25be725a2f935c77d0e53c4def655c470d1cbbddcbc6fceeadc7a82bf4d39fb" },
+        .{ .scope = 0x63, .expected = "0b17c2b5c7f1f0326d449a1e83bbab3915480860280f38b1709b5bf121cdc748" },
+        .{ .scope = 0xe1, .expected = "c6997c3f9035af8c7a74657a40812551e476f66d4da2ef4fe62e95d3c0357606" },
+        .{ .scope = 0xe2, .expected = "116e00636f1ea385f5564227b149647cb7d713022364026d1c01e2b9ec8e946e" },
+        .{ .scope = 0xe3, .expected = "8e93a55312704edff952c1a141ef576bae5626f19bf36de44b7fa3763c809785" },
+    };
+
+    for (cases) |case| {
+        const actual = try digest(allocator, &tx, 0, subscript, 12_345, case.scope);
+        var hex_buf: [64]u8 = undefined;
+        const actual_hex = try primitives.hex.encodeLower(&actual.bytes, &hex_buf);
+        try std.testing.expectEqualStrings(case.expected, actual_hex);
+    }
+}
