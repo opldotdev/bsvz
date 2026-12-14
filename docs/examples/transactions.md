@@ -27,7 +27,7 @@ try builder.addInputFromTx(&source_tx, 0);
 try builder.payToAddress("1AdZmoAQUw4XCsCihukoHMvNWXcsd8jDN6", 1_000);
 try builder.addChangeOutputToAddress("1AdZmoAQUw4XCsCihukoHMvNWXcsd8jDN6");
 
-const fee_model = bsvz.transaction.fee_model.SatoshisPerKilobyte{ .value = 10 };
+const fee_model = bsvz.transaction.fee_model.SatoshisPerKilobyte{ .satoshis = 10 };
 try builder.applyFee(fee_model, .equal);
 try builder.sign(private_key);
 
@@ -45,7 +45,7 @@ If you want the builder to do both fee application and signing, use:
 The transaction surface also exposes totals and fee wrappers:
 
 - `tx.totalInputSatoshis()`
-- `tx.totalOutputSatoshis()`
+- `bsvz.transaction.fees.totalOutputSatoshis(&tx)`
 - `tx.getFee()`
 - `tx.applyFee(...)`
 

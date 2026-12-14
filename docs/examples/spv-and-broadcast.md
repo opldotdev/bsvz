@@ -47,7 +47,7 @@ Relevant `bsvz.spv.MerklePath` helpers include:
 Available clients:
 
 - `bsvz.broadcast.woc.WhatsOnChain`
-- `bsvz.broadcast.taal.Taal`
+- `bsvz.broadcast.taal.TAALBroadcast`
 - `bsvz.broadcast.arc.Arc`
 
 ARC is generic. GorillaPool is just an ARC base URL:
@@ -57,7 +57,7 @@ const broadcaster = bsvz.broadcast.arc.Arc{
     .api_url = "https://arc.gorillapool.io",
 };
 
-var result = try broadcaster.broadcast(allocator, &tx);
+var result = try broadcaster.broadcast(allocator, io, &tx);
 defer result.deinit(allocator);
 ```
 

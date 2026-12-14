@@ -19,7 +19,7 @@ BSV foundation library for Zig.
 
 ## Status
 
-Crypto, keys, script, transactions, SPV, BEEF, and broadcast. 27 BRC standards covered.
+Crypto, keys, script, transactions, SPV, BEEF, broadcast and a C ABI. Script execution follows post-Chronicle rules by default. 27 BRC standards covered (3 partially).
 
 <details>
 <summary>Details</summary>
@@ -45,12 +45,12 @@ Crypto, keys, script, transactions, SPV, BEEF, and broadcast. 27 BRC standards c
 
 ## Getting Started
 
-**Requirements:** Zig `0.16.0` or newer — CI continuously verifies both the latest stable release and current master (`0.17` dev).
+**Requirements:** Zig `0.16.0` or newer — CI verifies Zig `0.16.0` and current master (`0.17` dev).
 
 Fetch the dependency:
 
 ```bash
-zig fetch --save git+https://github.com/b-open-io/bsvz.git
+zig fetch --save git+https://github.com/samooth/bsvz.git
 ```
 
 Then expose the module in your `build.zig`:
@@ -77,6 +77,7 @@ exe.root_module.addImport("bsvz", bsvz.module("bsvz"));
 | `bsvz.primitives.bip32` | HD key derivation: ExtendedKey, xpriv/xpub, child paths, mainnet/testnet, `masterFromMnemonic` |
 | `bsvz.primitives.bip39` | Mnemonic generation, English wordlist, entropy, PBKDF2 seed derivation |
 | `bsvz.primitives.brc43` | BRC-43 protocol ID normalization and `<level>-<protocol>-<key>` invoice strings |
+| `bsvz.primitives.key_deriver` | BRC-42/43 key deriver: protocol/key-id derivation for private and public keys |
 | `bsvz.crypto` | SHA256, SHA512, RIPEMD160, HASH160, HASH256, HMAC-SHA256, HMAC-SHA512, secp256k1 keys and point API, DER and compact signatures, ECIES |
 | `bsvz.script` | Script parser, opcode set, execution engine, policy flags, ASM encode/decode, script builder, type detection |
 | `bsvz.transaction` | Parse, serialize (standard + extended format), sighash, P2PKH spend helpers |
@@ -88,6 +89,20 @@ exe.root_module.addImport("bsvz", bsvz.module("bsvz"));
 | `bsvz.compat` | P2PKH address, WIF encode/decode, Bitcoin Signed Message, ECIES |
 | `bsvz.spv` | MerklePath, MerkleTreeParent, BlockHeader, SPV and BEEF verification |
 | `bsvz.broadcast` | WhatsOnChain, TAAL, Arc HTTP broadcast clients |
+
+## C ABI
+
+`zig build` also produces `libbsvz_c.a` and installs `include/bsvz.h` under `zig-out/include`. Every output buffer is paired with its capacity, and a short buffer returns `-3` (`ERR_BUFFER_TOO_SMALL`) instead of writing past it:
+
+```c
+char mnemonic[256];
+size_t mnemonic_len = 0;
+if (bsvz_mnemonic_generate(128, mnemonic, sizeof(mnemonic), &mnemonic_len) != 0) {
+    /* handle error */
+}
+```
+
+A C smoke test (`tests/c_abi_test.c`) is compiled against the header and run as part of `zig build test`.
 
 ## Documentation
 
@@ -112,10 +127,10 @@ exe.root_module.addImport("bsvz", bsvz.module("bsvz"));
 | BRC&#8209;16 | [Pay to Public Key Hash](https://bsv.brc.dev/scripts/0016) | `script.templates.p2pkh`, `compat.address` |
 | BRC&#8209;17 | [Pay to R Puzzle Hash](https://bsv.brc.dev/scripts/0017) | `script.templates.r_puzzle` |
 | BRC&#8209;18 | [Pay to False Return](https://bsv.brc.dev/scripts/0018) | `script.templates.op_return` |
-| BRC&#8209;19 | [Pay to True Return](https://bsv.brc.dev/scripts/0019) | `script.templates.op_true` |
+| BRC&#8209;19 | [Pay to True Return](https://bsv.brc.dev/scripts/0019) | `script.templates.op_true` (partial: `OP_TRUE` only) |
 | BRC&#8209;30 | [Transaction Extended Format (EF)](https://bsv.brc.dev/transactions/0030) | `transaction` |
 | BRC&#8209;32 | [BIP32 Key Derivation](https://bsv.brc.dev/key-derivation/0032) | `primitives.bip32` |
-| BRC&#8209;36 | [Format for Bitcoin Outpoints](https://bsv.brc.dev/outpoints/0036) | `transaction.OutPoint` |
+| BRC&#8209;36 | [Format for Bitcoin Outpoints](https://bsv.brc.dev/outpoints/0036) | `transaction.OutPoint` (partial: outpoint type only) |
 | BRC&#8209;42 | [BSV Key Derivation Scheme (Type&#8209;42)](https://bsv.brc.dev/key-derivation/0042) | `primitives.ec` (`deriveChild`, `deriveSharedSecret`) |
 | BRC&#8209;43 | [Security Levels, Protocol IDs, Key IDs](https://bsv.brc.dev/key-derivation/0043) | `primitives.brc43`, `primitives.ec` (`deriveChild`) |
 | BRC&#8209;47 | [Bare Multi-Signature](https://bsv.brc.dev/scripts/0047) | `script` |
@@ -124,7 +139,7 @@ exe.root_module.addImport("bsvz", bsvz.module("bsvz"));
 | BRC&#8209;62 | [BEEF Transactions](https://bsv.brc.dev/transactions/0062) | `transaction.beef` |
 | BRC&#8209;67 | [Simplified Payment Verification](https://bsv.brc.dev/transactions/0067) | `spv` |
 | BRC&#8209;74 | [BSV Unified Merkle Path (BUMP)](https://bsv.brc.dev/transactions/0074) | `spv.MerklePath` |
-| BRC&#8209;75 | [Mnemonic for Master Private Key](https://bsv.brc.dev/key-derivation/0075) | `primitives.bip39` |
+| BRC&#8209;75 | [Mnemonic for Master Private Key](https://bsv.brc.dev/key-derivation/0075) | `primitives.bip39` (partial: seed derivation) |
 | BRC&#8209;77 | [Message Signature Creation and Verification](https://bsv.brc.dev/peer-to-peer/0077) | `message.signed` (portable wire); legacy BSM: `compat.bsm`, `crypto.compact` |
 | BRC&#8209;78 | [Portable Encrypted Messages](https://bsv.brc.dev/peer-to-peer/0078) | `message.encrypted` (BRC-78 wire); Electrum/Bitcore ECIES: `crypto.ecies`, `compat.ecies` |
 | BRC&#8209;94 | [Schnorr Shared Secret Revelation](https://bsv.brc.dev/key-derivation/0094) | `primitives.schnorr` |
@@ -162,7 +177,7 @@ The verification surface covers plain script pairs, full prevout spends, detaile
 
 **Detailed result fields:** `result.phase`, `result.script_error`
 
-**Trace step fields:** phase, opcode offset, opcode byte, pre-step stack/altstack/condition-stack snapshots, `ops_executed`, `last_code_separator`
+**Trace step fields:** phase, opcode offset, opcode byte, pre-step stack/altstack/condition-stack snapshots, `ops_executed_before`, `last_code_separator_before`
 
 Both `VerificationResult` and traced results have `writeDebug(...)` helpers.
 
@@ -231,7 +246,7 @@ var raw = try allocator.alloc(u8, output.serializedLen());
 defer allocator.free(raw);
 _ = output.writeInto(raw);
 
-const parsed = try bsvz.transaction.Output.parse(raw);
+const parsed = try bsvz.transaction.Output.parse(allocator, raw);
 const hash_all = try bsvz.transaction.Output.hashAll(allocator, &[_]bsvz.transaction.Output{output});
 ```
 
@@ -276,7 +291,7 @@ const hash_all = try bsvz.transaction.Output.hashAll(allocator, &[_]bsvz.transac
 
 **Scope:**
 
-- Modern post-Genesis BSV script execution by default, plus legacy-reference semantics and opt-in legacy P2SH for compatibility and corpus parity
+- Post-Chronicle BSV script execution by default, plus post-Genesis, legacy-reference semantics and opt-in legacy P2SH for compatibility and corpus parity (see [Chronicle notes](./docs/low-level/chronicle.md))
 
 </details>
 

@@ -6,7 +6,7 @@ pub fn encode(allocator: std.mem.Allocator, data: []const u8) ![]u8 {
     if (data.len > 75) return error.UnsupportedDataPush;
 
     var out = try allocator.alloc(u8, 2 + data.len);
-    out[0] = @intFromEnum(opcode.OP_RETURN);
+    out[0] = @backingInt(opcode.OP_RETURN);
     out[1] = @intCast(data.len);
     @memcpy(out[2..], data);
     return out;
@@ -17,15 +17,18 @@ pub fn encodeWithFalsePrelude(allocator: std.mem.Allocator, data: []const u8) ![
     if (data.len > 75) return error.UnsupportedDataPush;
 
     var out = try allocator.alloc(u8, 3 + data.len);
-    out[0] = @intFromEnum(opcode.OP_0);
-    out[1] = @intFromEnum(opcode.OP_RETURN);
+    out[0] = @backingInt(opcode.OP_0);
+    out[1] = @backingInt(opcode.OP_RETURN);
     out[2] = @intCast(data.len);
     @memcpy(out[3..], data);
     return out;
 }
 
 pub fn matches(script_bytes: []const u8) bool {
-    return script_bytes.len >= 1 and script_bytes[0] == @intFromEnum(opcode.OP_RETURN);
+    if (script_bytes.len >= 1 and script_bytes[0] == @backingInt(opcode.OP_RETURN)) return true;
+    return script_bytes.len >= 2 and
+        script_bytes[0] == @backingInt(opcode.OP_0) and
+        script_bytes[1] == @backingInt(opcode.OP_RETURN);
 }
 
 test "op_return encode emits a direct push" {
@@ -62,6 +65,18 @@ test "op_return encode handles zero-length and max direct pushes" {
 test "op_return encode rejects oversized direct pushes" {
     const allocator = std.testing.allocator;
     try std.testing.expectError(error.UnsupportedDataPush, encode(allocator, &(@as([76]u8, @splat(0)))));
+}
+
+test "op_return matches both encodings" {
+    const allocator = std.testing.allocator;
+
+    const plain = try encode(allocator, "bsvz");
+    defer allocator.free(plain);
+    try std.testing.expect(matches(plain));
+
+    const prelude = try encodeWithFalsePrelude(allocator, "bsvz");
+    defer allocator.free(prelude);
+    try std.testing.expect(matches(prelude));
 }
 
 test "op_return matches rejects non-op-return scripts" {
