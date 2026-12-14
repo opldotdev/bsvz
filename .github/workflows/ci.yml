@@ -47,6 +47,19 @@ jobs:
             echo "no changed Zig files"
           fi
 
+  # Bounded fuzzing of the parsers/interpreter (tests/fuzz.zig). The fuzz
+  # artifact uses the LLVM backend: the self-hosted x86_64 backend emits no
+  # sancov instrumentation and the fuzzer aborts with "pcs_len was zero".
+  fuzz:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: master
+      - name: Fuzz (bounded)
+        run: zig build fuzz --fuzz=2000 --summary all
+
   # The Go script corpus lives in a sibling checkout of bsv-blockchain/go-sdk.
   # It is not a required check yet because a few rows still disagree with the
   # corpus revision used by the checked-in vectors, so it runs as a report.

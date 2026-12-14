@@ -99,9 +99,14 @@ pub fn build(b: *std.Build) void {
 
     // Fuzz targets live in tests/fuzz.zig; run them bounded with
     //   zig build fuzz --fuzz=10000
-    // (a separate step keeps the unit-test artifact from sharing the fuzz
-    // coverage cache).
-    const run_fuzz = b.addRunArtifact(integration_tests);
+    // The fuzz artifact is built with the LLVM backend: the self-hosted x86_64
+    // backend does not emit the sancov instrumentation the fuzzer needs, which
+    // shows up as "corrupted coverage file ... pcs_len was zero".
+    const fuzz_tests = b.addTest(.{
+        .root_module = test_module,
+        .use_llvm = true,
+    });
+    const run_fuzz = b.addRunArtifact(fuzz_tests);
     run_fuzz.setCwd(b.path("."));
     const fuzz_step = b.step("fuzz", "Run fuzz targets (bound with --fuzz=N)");
     fuzz_step.dependOn(&run_fuzz.step);
