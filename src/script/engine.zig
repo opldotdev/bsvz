@@ -7575,4 +7575,160 @@ test "engine signs unlocking-script CHECKSIG against the unlocking script pre-Ch
 
     try std.testing.expectEqual(@as(usize, 1), state.stack.items.len);
     try std.testing.expect(isTruthy(state.stack.items[0]));
+
+    // OP_CODESEPARATOR in the unlocking script shifts the scriptCode start;
+    // the signature above still covers the normalized suffix.
+    var unlocking_codesep: std.ArrayListUnmanaged(u8) = .empty;
+    defer unlocking_codesep.deinit(allocator);
+    try unlocking_codesep.append(allocator, @intFromEnum(opcode.Opcode.OP_CODESEPARATOR));
+    try unlocking_codesep.appendSlice(allocator, unlocking.items);
+
+    var codesep_state: ExecutionState = .{};
+    defer codesep_state.deinit(allocator);
+    try executeUnlockingScript(.{
+        .allocator = allocator,
+        .tx = &tx,
+        .previous_locking_script = Script.init(&[_]u8{0x51}),
+        .flags = ExecutionFlags.legacyReference(),
+    }, &codesep_state, Script.init(unlocking_codesep.items));
+
+    try std.testing.expectEqual(@as(usize, 1), codesep_state.stack.items.len);
+    try std.testing.expect(isTruthy(codesep_state.stack.items[0]));
+}
+
+test "engine counts ops in untaken branches and for else/endif" {
+    const allocator = std.testing.allocator;
+
+    var buf: std.ArrayListUnmanaged(u8) = .empty;
+    defer buf.deinit(allocator);
+    try buf.append(allocator, @intFromEnum(opcode.Opcode.OP_0));
+    try buf.append(allocator, @intFromEnum(opcode.Opcode.OP_IF));
+    for (0..10) |_| try buf.append(allocator, @intFromEnum(opcode.Opcode.OP_NOP));
+    try buf.append(allocator, @intFromEnum(opcode.Opcode.OP_ENDIF));
+    try buf.append(allocator, @intFromEnum(opcode.Opcode.OP_1));
+
+    try std.testing.expectError(error.OpCountLimitExceeded, executeScript(.{
+        .allocator = allocator,
+        .flags = .{ .max_ops = 5 },
+    }, Script.init(buf.items)));
+
+    // ELSE and ENDIF are counted too: IF + ELSE + ENDIF = 3.
+    try std.testing.expectError(error.OpCountLimitExceeded, executeScript(.{
+        .allocator = allocator,
+        .flags = .{ .max_ops = 2 },
+    }, Script.init(&[_]u8{
+        @intFromEnum(opcode.Opcode.OP_0),
+        @intFromEnum(opcode.Opcode.OP_IF),
+        @intFromEnum(opcode.Opcode.OP_ELSE),
+        @intFromEnum(opcode.Opcode.OP_ENDIF),
+        @intFromEnum(opcode.Opcode.OP_1),
+    })));
+}
+
+test "engine counts CHECKMULTISIG keys against the op limit" {
+    const allocator = std.testing.allocator;
+    var dummy_pubkey: [33]u8 = @splat(0);
+    dummy_pubkey[0] = 0x02;
+
+    var buf: std.ArrayListUnmanaged(u8) = .empty;
+    defer buf.deinit(allocator);
+    try buf.append(allocator, @intFromEnum(opcode.Opcode.OP_0)); // dummy
+    try buf.append(allocator, @intFromEnum(opcode.Opcode.OP_0)); // zero signatures
+    for (0..10) |_| {
+        try buf.append(allocator, dummy_pubkey.len);
+        try buf.appendSlice(allocator, &dummy_pubkey);
+    }
+    try buf.append(allocator, @intFromEnum(opcode.Opcode.OP_10)); // key count
+    try buf.append(allocator, @intFromEnum(opcode.Opcode.OP_CHECKMULTISIG));
+
+    try std.testing.expectError(error.OpCountLimitExceeded, executeScript(.{
+        .allocator = allocator,
+        .flags = .{ .max_ops = 5 },
+    }, Script.init(buf.items)));
+}
+
+test "engine applies the op limit per script" {
+    const allocator = std.testing.allocator;
+    var state: ExecutionState = .{};
+    defer state.deinit(allocator);
+    const ctx: ExecutionContext = .{ .allocator = allocator, .flags = .{ .max_ops = 3 } };
+
+    try executeUnlockingScript(ctx, &state, Script.init(&[_]u8{
+        @intFromEnum(opcode.Opcode.OP_NOP),
+        @intFromEnum(opcode.Opcode.OP_NOP),
+    }));
+    try executeLockingScript(ctx, &state, Script.init(&[_]u8{
+        @intFromEnum(opcode.Opcode.OP_NOP),
+        @intFromEnum(opcode.Opcode.OP_NOP),
+        @intFromEnum(opcode.Opcode.OP_1),
+    }));
+}
+
+test "engine limits the combined stack and altstack depth" {
+    const allocator = std.testing.allocator;
+    try std.testing.expectError(error.StackSizeLimitExceeded, executeScript(.{
+        .allocator = allocator,
+        .flags = .{ .max_stack_items = 2 },
+    }, Script.init(&[_]u8{
+        @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_TOALTSTACK),
+        @intFromEnum(opcode.Opcode.OP_1),
+    })));
+}
+
+test "engine executes a PUSHDATA4 push" {
+    const allocator = std.testing.allocator;
+    var state = try executeLockingScriptToStateForTest(allocator, &[_]u8{
+        @intFromEnum(opcode.Opcode.OP_PUSHDATA4), 3, 0, 0, 0, 'a', 'b', 'c',
+    });
+    defer state.deinit(allocator);
+    try std.testing.expectEqual(@as(usize, 1), state.stack.items.len);
+    try std.testing.expectEqualSlices(u8, "abc", state.stack.items[0]);
+}
+
+test "engine executes OP_NOTIF branches" {
+    const allocator = std.testing.allocator;
+
+    var taken = try executeScript(.{ .allocator = allocator }, Script.init(&[_]u8{
+        @intFromEnum(opcode.Opcode.OP_0),
+        @intFromEnum(opcode.Opcode.OP_NOTIF),
+        @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_ELSE),
+        @intFromEnum(opcode.Opcode.OP_2),
+        @intFromEnum(opcode.Opcode.OP_ENDIF),
+    }));
+    defer taken.deinit(allocator);
+    try std.testing.expect(taken.success);
+    try std.testing.expectEqualSlices(u8, &[_]u8{1}, taken.state.stack.items[0]);
+
+    var not_taken = try executeScript(.{ .allocator = allocator }, Script.init(&[_]u8{
+        @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_NOTIF),
+        @intFromEnum(opcode.Opcode.OP_1),
+        @intFromEnum(opcode.Opcode.OP_ELSE),
+        @intFromEnum(opcode.Opcode.OP_2),
+        @intFromEnum(opcode.Opcode.OP_ENDIF),
+    }));
+    defer not_taken.deinit(allocator);
+    try std.testing.expect(not_taken.success);
+    try std.testing.expectEqualSlices(u8, &[_]u8{2}, not_taken.state.stack.items[0]);
+}
+
+test "engine executes CHECKMULTISIGVERIFY with zero signatures" {
+    const allocator = std.testing.allocator;
+    var dummy_pubkey: [33]u8 = @splat(0);
+    dummy_pubkey[0] = 0x02;
+
+    var result = try executeScript(.{ .allocator = allocator }, Script.init(&[_]u8{
+        @intFromEnum(opcode.Opcode.OP_0), // dummy
+        @intFromEnum(opcode.Opcode.OP_0), // zero signatures
+        33,
+    } ++ dummy_pubkey ++ [_]u8{
+        @intFromEnum(opcode.Opcode.OP_1), // one key
+        @intFromEnum(opcode.Opcode.OP_CHECKMULTISIGVERIFY),
+        @intFromEnum(opcode.Opcode.OP_1),
+    }));
+    defer result.deinit(allocator);
+    try std.testing.expect(result.success);
 }
