@@ -23,6 +23,18 @@ pub fn verify(
     chain_tracker: anytype,
     fee_model: ?txmod.fee_model.SatoshisPerKilobyte,
 ) !bool {
+    return verifyWithAncestry(allocator, tx, chain_tracker, fee_model, null);
+}
+
+/// Like `verify`, but resolves ancestor transactions through `ancestry`
+/// (for example `Ancestry.fromBeef(&beef)`) instead of raw input pointers.
+pub fn verifyWithAncestry(
+    allocator: std.mem.Allocator,
+    tx: *const txmod.Transaction,
+    chain_tracker: anytype,
+    fee_model: ?txmod.fee_model.SatoshisPerKilobyte,
+    ancestry: ?txmod.beef.Ancestry,
+) !bool {
     var verified = std.AutoHashMap(@import("../primitives/lib.zig").chainhash.Hash, void).init(allocator);
     defer verified.deinit();
     var queue: std.ArrayList(*const txmod.Transaction) = .empty;
@@ -63,12 +75,14 @@ pub fn verify(
                 return error.ScriptVerificationFailed;
             }
 
-            if (txmod.sourceTransactionForInput(&input)) |source_tx| {
-                const source_txid = @import("../primitives/lib.zig").chainhash.Hash{
-                    .bytes = input.previous_outpoint.txid.bytes,
-                };
-                if (!verified.contains(source_txid)) {
-                    try queue.append(allocator, source_tx);
+            if (ancestry) |view| {
+                if (view.source(&input)) |source_tx| {
+                    const source_txid = @import("../primitives/lib.zig").chainhash.Hash{
+                        .bytes = input.previous_outpoint.txid.bytes,
+                    };
+                    if (!verified.contains(source_txid)) {
+                        try queue.append(allocator, source_tx);
+                    }
                 }
             }
         }
@@ -176,7 +190,7 @@ test "verify accepts merkle path with gullible tracker" {
     try std.testing.expect(try verify(allocator, &tx, GullibleChainTracker{}, null));
 }
 
-test "verify walks non-owning source transaction ancestry" {
+test "verify walks source transaction ancestry through an Ancestry view" {
     const allocator = std.testing.allocator;
 
     var parent = txmod.Transaction{
@@ -219,14 +233,27 @@ test "verify walks non-owning source transaction ancestry" {
         },
         .unlocking_script = .{ .bytes = &[_]u8{0x51} },
         .sequence = 0xffff_ffff,
-        .source_transaction = @ptrCast(&parent),
+        .source_output = try parent.outputs[0].clone(allocator),
     };
     @constCast(child.outputs)[0] = .{
         .satoshis = 9,
         .locking_script = .{ .bytes = &[_]u8{0x51} },
     };
 
-    try std.testing.expect(try verify(allocator, &child, GullibleChainTracker{}, null));
+    var ancestry = std.AutoHashMap(@import("../primitives/lib.zig").chainhash.Hash, txmod.BeefTx).init(allocator);
+    defer ancestry.deinit();
+    try ancestry.put(.{ .bytes = parent_txid.bytes }, .{
+        .data_format = .RawTx,
+        .transaction = parent,
+    });
+
+    try std.testing.expect(try verifyWithAncestry(
+        allocator,
+        &child,
+        GullibleChainTracker{},
+        null,
+        .{ .transactions = &ancestry },
+    ));
 }
 
 test "verifyBeef walks ancestor transactions from root txid" {

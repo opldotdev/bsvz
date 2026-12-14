@@ -14,7 +14,6 @@ pub const newBeefFromHex = beef.newBeefFromHex;
 pub const newBeefFromBytes = beef.newBeefFromBytes;
 pub const newTransactionFromBeef = beef.newTransactionFromBeef;
 pub const newTransactionFromBeefHex = beef.newTransactionFromBeefHex;
-pub const sourceTransactionForInput = @import("transaction.zig").sourceTransactionForInput;
 pub const sourceOutputForInput = @import("transaction.zig").sourceOutputForInput;
 pub const fees = @import("fees.zig");
 pub const Preimage = @import("preimage.zig").Preimage;

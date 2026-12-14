@@ -12,6 +12,10 @@ All notable changes to this project are documented here.
   the canonical types, and `ec.PrivateKey` gained the `signDigest256` alias.
   Callers that used the old low-level `crypto.PublicKey.bytes` field should use
   `toCompressedSec1()`.
+- `Input.source_transaction` was removed. Ancestry is resolved explicitly with
+  `beef.Ancestry` (passed to `atomicBeefFromTransactionWithOptions` or
+  `spv.verifyWithAncestry`), so hydrated pointers can never dangle after a map
+  mutation. `sourceOutputForInput` now returns the input's `source_output`.
 
 ## 0.3.1 - 2026-12-14
 

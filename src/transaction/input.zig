@@ -8,10 +8,6 @@ pub const Input = struct {
     unlocking_script: Script,
     sequence: u32,
     source_output: ?Output = null,
-    /// Non-owning ancestry link hydrated by higher-level containers such as
-    /// BEEF. It is only valid while the owner that hydrated it stays alive
-    /// and its storage is not moved.
-    source_transaction: ?*const anyopaque = null,
 
     pub fn empty() Input {
         return .{
@@ -22,7 +18,6 @@ pub const Input = struct {
             .unlocking_script = Script.empty(),
             .sequence = 0,
             .source_output = null,
-            .source_transaction = null,
         };
     }
 
@@ -35,7 +30,6 @@ pub const Input = struct {
                 try source_output.clone(allocator)
             else
                 null,
-            .source_transaction = null,
         };
     }
 
@@ -52,8 +46,6 @@ pub const Input = struct {
 
 test "input clone duplicates owned scripts and detaches source transaction" {
     const allocator = std.testing.allocator;
-    var marker: u8 = 0;
-
     var input = Input.empty();
     defer input.deinit(allocator);
     input.previous_outpoint = .{
@@ -66,12 +58,10 @@ test "input clone duplicates owned scripts and detaches source transaction" {
         .satoshis = 1234,
         .locking_script = try Script.init(&[_]u8{ 0x76, 0xa9 }).clone(allocator),
     };
-    input.source_transaction = @ptrCast(&marker);
 
     var cloned = try input.clone(allocator);
     defer cloned.deinit(allocator);
 
-    try std.testing.expect(cloned.source_transaction == null);
     try std.testing.expectEqual(input.sequence, cloned.sequence);
     try std.testing.expectEqualDeep(input.previous_outpoint, cloned.previous_outpoint);
 
@@ -92,20 +82,16 @@ test "input clone duplicates owned scripts and detaches source transaction" {
     );
 }
 
-test "input shallowClone returns an independent copy without ancestry" {
+test "input shallowClone returns an independent copy" {
     const allocator = std.testing.allocator;
-    var marker: u8 = 0;
-
     var input = Input.empty();
     defer input.deinit(allocator);
     input.unlocking_script = try Script.init(&[_]u8{0x6a}).clone(allocator);
     input.sequence = 1;
-    input.source_transaction = @ptrCast(&marker);
 
     var shallow = try input.shallowClone(allocator);
     defer shallow.deinit(allocator);
 
-    try std.testing.expect(shallow.source_transaction == null);
     try std.testing.expectEqual(input.sequence, shallow.sequence);
     try std.testing.expectEqualSlices(u8, input.unlocking_script.bytes, shallow.unlocking_script.bytes);
     try std.testing.expect(input.unlocking_script.bytes.ptr != shallow.unlocking_script.bytes.ptr);
@@ -126,7 +112,6 @@ test "input deinit releases owned storage and resets to empty" {
 
     try std.testing.expect(input.unlocking_script.isEmpty());
     try std.testing.expect(input.source_output == null);
-    try std.testing.expect(input.source_transaction == null);
     try std.testing.expectEqual(@as(u32, 0), input.sequence);
     try std.testing.expectEqualDeep(Input.empty(), input);
 }

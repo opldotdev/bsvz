@@ -24,12 +24,13 @@ Use the thread API when you want reuse, tracing, or more control over execution.
 
 ## Transaction ancestry
 
-Inputs can carry:
-
-- `source_output`
-- `source_transaction`
-
-That lets fee calculation, EF/BEEF serialization, script verification, and SPV traversal operate without rebuilding ancestry out-of-band.
+Inputs only carry `source_output` (the spent output, when known). There is no
+borrowed pointer to the source transaction: functions that need to walk the
+ancestry take an explicit view, such as `bsvz.transaction.beef.Ancestry`
+(`Ancestry.fromBeef(&beef)`), passed to `atomicBeefFromTransactionWithOptions`
+or `bsvz.spv.verifyWithAncestry(...)`. `Beef` hydration fills `source_output`
+from its transaction map, so fee calculation, EF/BEEF serialization, script
+verification and SPV traversal never depend on dangling pointers.
 
 ## BEEF and SPV
 

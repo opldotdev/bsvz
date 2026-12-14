@@ -713,6 +713,8 @@ pub const AtomicBeefOptions = struct {
     /// Allow omitting ancestors that cannot be resolved from source
     /// transactions. The resulting BEEF is then not self-contained.
     allow_partial: bool = false,
+    /// Graph used to resolve ancestor transactions by txid.
+    ancestry: ?Ancestry = null,
 };
 
 pub fn atomicBeefFromTransaction(
@@ -740,7 +742,7 @@ pub fn atomicBeefFromTransactionWithOptions(
     const txid = try txidFor(allocator, tx);
     // An "atomic" BEEF must carry every unproven ancestor; fail loudly
     // instead of silently emitting an incomplete package.
-    try collectAncestors(allocator, tx, txid, &collected, &ordered, &seen, options.allow_partial);
+    try collectAncestors(allocator, tx, txid, &collected, &ordered, &seen, options.ancestry, options.allow_partial);
 
     var bump_indices = std.AutoHashMap(u32, usize).init(allocator);
     defer bump_indices.deinit();
@@ -929,22 +931,35 @@ fn readTransactionsV2(beef: *Beef, bytes: []const u8, cursor: *usize) !void {
     }
 }
 
-/// Point each input at its source transaction inside `beef.transactions`.
+/// Resolve the transaction that created an input's previous output.
 ///
-/// The pointers are valid only while the map is not mutated: any later
-/// `put`/`remove` that rehashes it invalidates `Input.source_transaction`.
-/// Treat a hydrated Beef as read-only, or re-hydrate it after mutating.
+/// Views into a `Beef` are valid while its transaction map is not mutated;
+/// they hold no pointers into the map, so mutation only changes what later
+/// lookups return (no dangling pointers).
+pub const Ancestry = struct {
+    transactions: *const std.AutoHashMap(primitives.chainhash.Hash, BeefTx),
+
+    pub fn fromBeef(beef: *const Beef) Ancestry {
+        return .{ .transactions = &beef.transactions };
+    }
+
+    pub fn source(self: Ancestry, input: *const Input) ?*const txmod.Transaction {
+        const source_txid = primitives.chainhash.Hash{ .bytes = input.previous_outpoint.txid.bytes };
+        const entry = self.transactions.getPtr(source_txid) orelse return null;
+        return if (entry.transaction) |*tx| tx else null;
+    }
+};
+
+/// Fill each input's `source_output` from the transaction map.
 fn hydrateInputs(beef: *Beef) !void {
     var it = beef.transactions.iterator();
     while (it.next()) |entry| {
         if (entry.value_ptr.transaction) |*tx| {
             const inputs = @constCast(tx.inputs);
             for (inputs) |*input| {
-                input.source_transaction = null;
                 const source_txid = primitives.chainhash.Hash{ .bytes = input.previous_outpoint.txid.bytes };
                 if (beef.transactions.getPtr(source_txid)) |source_entry| {
                     if (source_entry.transaction) |*source_tx| {
-                        input.source_transaction = @ptrCast(source_tx);
                         if (input.previous_outpoint.index < source_tx.outputs.len) {
                             if (input.source_output) |*source_output| source_output.deinit(beef.allocator);
                             input.source_output = try source_tx.outputs[input.previous_outpoint.index].clone(beef.allocator);
@@ -963,6 +978,7 @@ fn collectAncestors(
     collected: *std.AutoHashMap(primitives.chainhash.Hash, *const txmod.Transaction),
     ordered: *std.ArrayList(primitives.chainhash.Hash),
     seen: *std.AutoHashMap(primitives.chainhash.Hash, void),
+    ancestry: ?Ancestry,
     allow_partial: bool,
 ) !void {
     if (seen.contains(txid)) return;
@@ -971,12 +987,13 @@ fn collectAncestors(
 
     if (tx.merkle_path == null) {
         for (tx.inputs) |input| {
-            const source_tx = txmod.sourceTransactionForInput(&input) orelse {
+            const source_tx = if (ancestry) |view| view.source(&input) else null;
+            const resolved = source_tx orelse {
                 if (allow_partial) continue;
                 return error.MissingSourceTransaction;
             };
             const source_txid = primitives.chainhash.Hash{ .bytes = input.previous_outpoint.txid.bytes };
-            try collectAncestors(allocator, source_tx, source_txid, collected, ordered, seen, allow_partial);
+            try collectAncestors(allocator, resolved, source_txid, collected, ordered, seen, ancestry, allow_partial);
         }
     }
 
@@ -1164,11 +1181,9 @@ test "BEEF v2 hydrates source outputs regardless of transaction order" {
 
     const child_entry = beef.findTransaction(try txidFor(allocator, &child)) orelse return error.TestUnexpectedResult;
     try std.testing.expect(child_entry.inputs[0].source_output != null);
-    try std.testing.expect(txmod.sourceTransactionForInput(&child_entry.inputs[0]) != null);
     const source_output = child_entry.inputs[0].source_output.?;
     try std.testing.expectEqual(@as(i64, 42), source_output.satoshis);
     try std.testing.expectEqualSlices(u8, &[_]u8{ 0x51, 0xac }, source_output.locking_script.bytes);
-    try std.testing.expectEqual(parent_txid, try txidFor(allocator, txmod.sourceTransactionForInput(&child_entry.inputs[0]).?));
 }
 
 test "newTransactionFromBeefHex round trips atomic beef hex" {
@@ -1379,7 +1394,6 @@ test "BEEF clone preserves hydrated ancestry after original deinit" {
     defer cloned.deinit();
 
     const cloned_child = cloned.findTransaction(try txidFor(allocator, &child)) orelse return error.TestUnexpectedResult;
-    try std.testing.expect(txmod.sourceTransactionForInput(&cloned_child.inputs[0]) != null);
     try std.testing.expectEqual(@as(i64, 33), txmod.sourceOutputForInput(&cloned_child.inputs[0]).?.satoshis);
 
     const serialized = try cloned_child.serialize(allocator);
@@ -1523,7 +1537,6 @@ test "atomicBeefFromTransaction includes ancestor transactions" {
         .unlocking_script = .{ .bytes = &[_]u8{0x51} },
         .sequence = 0xffff_ffff,
         .source_output = try grandparent.outputs[0].clone(allocator),
-        .source_transaction = @ptrCast(&grandparent),
     };
     @constCast(parent.outputs)[0] = .{
         .satoshis = 70,
@@ -1547,7 +1560,6 @@ test "atomicBeefFromTransaction includes ancestor transactions" {
         .unlocking_script = .{ .bytes = &[_]u8{0x51} },
         .sequence = 0xffff_ffff,
         .source_output = try parent.outputs[0].clone(allocator),
-        .source_transaction = @ptrCast(&parent),
     };
     @constCast(child.outputs)[0] = .{
         .satoshis = 50,
@@ -1555,7 +1567,20 @@ test "atomicBeefFromTransaction includes ancestor transactions" {
     };
     const child_txid = try txidFor(allocator, &child);
 
-    const atomic = try atomicBeefFromTransaction(allocator, &child);
+    var ancestry_beef = newBeefV2(allocator);
+    defer ancestry_beef.deinit();
+    try ancestry_beef.transactions.put(grandparent_txid, .{
+        .data_format = .RawTx,
+        .transaction = try grandparent.clone(allocator),
+    });
+    try ancestry_beef.transactions.put(parent_txid, .{
+        .data_format = .RawTx,
+        .transaction = try parent.clone(allocator),
+    });
+
+    const atomic = try atomicBeefFromTransactionWithOptions(allocator, &child, .{
+        .ancestry = Ancestry.fromBeef(&ancestry_beef),
+    });
     defer allocator.free(atomic);
 
     var parsed = try parseBeef(allocator, atomic);
@@ -1567,10 +1592,8 @@ test "atomicBeefFromTransaction includes ancestor transactions" {
     try std.testing.expect(parsed.beef.findTransaction(child_txid) != null);
 
     const parsed_child = parsed.beef.findTransaction(child_txid) orelse return error.TestUnexpectedResult;
-    try std.testing.expect(txmod.sourceTransactionForInput(&parsed_child.inputs[0]) != null);
     try std.testing.expectEqual(@as(i64, 70), txmod.sourceOutputForInput(&parsed_child.inputs[0]).?.satoshis);
-    const parsed_parent = txmod.sourceTransactionForInput(&parsed_child.inputs[0]).?;
-    try std.testing.expect(txmod.sourceTransactionForInput(&parsed_parent.inputs[0]) != null);
+    const parsed_parent = parsed.beef.findTransaction(parent_txid) orelse return error.TestUnexpectedResult;
     try std.testing.expectEqual(@as(i64, 100), txmod.sourceOutputForInput(&parsed_parent.inputs[0]).?.satoshis);
 }
 

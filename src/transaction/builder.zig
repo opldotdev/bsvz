@@ -321,9 +321,7 @@ pub const Builder = struct {
 };
 
 fn cloneInputPreserveAncestry(allocator: std.mem.Allocator, input: Input) !Input {
-    var cloned = try input.clone(allocator);
-    cloned.source_transaction = input.source_transaction;
-    return cloned;
+    return input.clone(allocator);
 }
 
 fn placeholderP2pkhUnlockingScript(allocator: std.mem.Allocator) !script.Script {

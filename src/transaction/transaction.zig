@@ -413,16 +413,7 @@ fn cloneScriptSlice(allocator: std.mem.Allocator, bytes: []const u8) !@import(".
     };
 }
 
-pub fn sourceTransactionForInput(input: *const Input) ?*const Transaction {
-    const ptr = input.source_transaction orelse return null;
-    return @as(*const Transaction, @ptrCast(@alignCast(ptr)));
-}
-
 pub fn sourceOutputForInput(input: *const Input) ?Output {
-    if (sourceTransactionForInput(input)) |source_tx| {
-        const index = std.math.cast(usize, input.previous_outpoint.index) orelse return input.source_output;
-        if (index < source_tx.outputs.len) return source_tx.outputs[index];
-    }
     return input.source_output;
 }
 
@@ -667,7 +658,7 @@ test "transaction clone deep copies owned scripts and merkle path" {
     try std.testing.expect(tx.merkle_path.?.path[0].ptr != cloned.merkle_path.?.path[0].ptr);
 }
 
-test "transaction clones detach non-owning ancestry pointers" {
+test "transaction clones copy source outputs independently" {
     const allocator = std.testing.allocator;
 
     var parent = Transaction{
@@ -699,7 +690,7 @@ test "transaction clones detach non-owning ancestry pointers" {
         },
         .unlocking_script = .{ .bytes = &[_]u8{0x51} },
         .sequence = 0xffff_ffff,
-        .source_transaction = @ptrCast(&parent),
+        .source_output = parent.outputs[0],
     };
     @constCast(tx.outputs)[0] = .{
         .satoshis = 1,
@@ -711,9 +702,9 @@ test "transaction clones detach non-owning ancestry pointers" {
     var deep = try tx.clone(allocator);
     defer deep.deinit(allocator);
 
-    try std.testing.expect(tx.inputs[0].source_transaction != null);
-    try std.testing.expect(shallow.inputs[0].source_transaction == null);
-    try std.testing.expect(deep.inputs[0].source_transaction == null);
+    try std.testing.expect(tx.inputs[0].source_output != null);
+    try std.testing.expect(shallow.inputs[0].source_output != null);
+    try std.testing.expect(deep.inputs[0].source_output != null);
 }
 
 test "transaction convenience wrappers expose coinbase and fee helpers" {
