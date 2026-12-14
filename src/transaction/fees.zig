@@ -224,6 +224,7 @@ test "total satoshis and fee compute" {
         .inputs = inputs,
         .outputs = outputs,
         .lock_time = 0,
+        .owns_buffers = true,
     };
     defer tx.deinit(allocator);
 
@@ -248,6 +249,7 @@ test "fee distributes remainder to first change output" {
         .inputs = inputs,
         .outputs = outputs,
         .lock_time = 0,
+        .owns_buffers = true,
     };
     defer tx.deinit(allocator);
 
@@ -288,6 +290,7 @@ test "random change distribution preserves the total" {
         .inputs = inputs,
         .outputs = outputs,
         .lock_time = 0,
+        .owns_buffers = true,
     };
     defer tx.deinit(allocator);
 

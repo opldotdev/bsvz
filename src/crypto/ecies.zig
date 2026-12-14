@@ -140,7 +140,9 @@ pub fn electrumDecryptAlloc(
     return try aescbc.aesCbcDecrypt(allocator, encrypted[37 .. encrypted.len - 32], key_e, iv);
 }
 
-/// Bitcore ECIES. `iv` null → zero IV. `from_priv` null → random ephemeral.
+/// Bitcore ECIES. `iv` null → zero IV, kept for go-sdk wire compatibility
+/// (identical plaintexts then share the first ciphertext blocks). Prefer
+/// `bitcoreEncryptRandomIvAlloc` unless the legacy default is required.
 pub fn bitcoreEncryptAlloc(
     allocator: std.mem.Allocator,
     message: []const u8,
@@ -169,6 +171,19 @@ pub fn bitcoreEncryptAlloc(
     @memcpy(out[33..][0..cc.len], cc);
     @memcpy(out[33 + cc.len ..], &d);
     return out;
+}
+
+/// Bitcore ECIES with a random IV (recommended): decryption reads the IV
+/// from the payload, so it stays interoperable.
+pub fn bitcoreEncryptRandomIvAlloc(
+    allocator: std.mem.Allocator,
+    message: []const u8,
+    to_pub: secp.PublicKey,
+    from_priv: ?secp.PrivateKey,
+) Error![]u8 {
+    var iv: [16]u8 = undefined;
+    try util.randomBytes(&iv);
+    return bitcoreEncryptAlloc(allocator, message, to_pub, from_priv, iv);
 }
 
 pub fn bitcoreDecryptAlloc(
@@ -323,4 +338,21 @@ test "bitcore decrypt go-sdk base64 ciphertexts" {
     const from_go2 = try bitcoreDecryptAlloc(allocator, buf2[0..l2], pk2);
     defer allocator.free(from_go2);
     try std.testing.expectEqualSlices(u8, "hello world", from_go2);
+}
+
+test "bitcore random IV encryption decrypts and differs per call" {
+    const allocator = std.testing.allocator;
+    const compat_wif = @import("../compat/wif.zig");
+    const pk = (try compat_wif.decode(allocator, "L211enC224G1kV8pyyq7bjVd9SxZebnRYEzzM3i7ZHCc1c5E7dQu")).private_key;
+    const pk_pub = try pk.publicKey();
+
+    const first = try bitcoreEncryptRandomIvAlloc(allocator, "hello world", pk_pub, pk);
+    defer allocator.free(first);
+    const second = try bitcoreEncryptRandomIvAlloc(allocator, "hello world", pk_pub, pk);
+    defer allocator.free(second);
+    try std.testing.expect(!std.mem.eql(u8, first, second));
+
+    const plain = try bitcoreDecryptAlloc(allocator, first, pk);
+    defer allocator.free(plain);
+    try std.testing.expectEqualSlices(u8, "hello world", plain);
 }

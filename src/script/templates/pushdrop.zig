@@ -12,6 +12,10 @@ pub const Data = struct {
 };
 
 /// Minimal push encoding matching ts-sdk `createMinimallyEncodedScriptChunk` / go-sdk `CreateMinimallyEncodedScriptChunk`.
+///
+/// Note: minimal encoding collapses the empty field and a single zero byte
+/// to `OP_0`, and decoding yields `{0}` (go-sdk behavior). The empty field
+/// therefore does not round-trip; this is inherent to the encoding.
 pub fn appendMinPush(a: std.mem.Allocator, buf: *std.ArrayListUnmanaged(u8), data: []const u8) !void {
     if (data.len == 0) {
         try buf.append(a, @backingInt(opcode.OP_0));
@@ -202,4 +206,22 @@ test "pushdrop rejects bad drop suffix and trailing junk" {
     defer allocator.free(junk);
     junk[junk.len - 1] = @backingInt(opcode.OP_1);
     try std.testing.expectEqual(@as(?Data, null), try decodeLockBefore(allocator, Script.init(junk)));
+}
+
+test "pushdrop empty and zero fields both decode as a zero byte" {
+    const a = std.testing.allocator;
+    const crypto = @import("../../crypto/secp256k1.zig");
+    const sk = [_]u8{0x01} ++ @as([31]u8, @splat(0));
+    const pk = try (try crypto.PrivateKey.fromBytes(sk)).publicKey();
+
+    // Minimal encoding collapses both to OP_0, which decodes as {0}
+    // (matching go-sdk). Documented, not roundtrippable for the empty field.
+    for ([_][]const []const u8{ &.{&[_]u8{}}, &.{&[_]u8{0}} }) |fields| {
+        const script_bytes = try encodeLockBefore(a, &pk.bytes, fields);
+        defer a.free(script_bytes);
+        var d = (try decodeLockBefore(a, .{ .bytes = script_bytes })) orelse return error.DecodeFailed;
+        defer deinitDecoded(a, &d);
+        try std.testing.expectEqual(@as(usize, 1), d.fields.len);
+        try std.testing.expectEqualSlices(u8, &[_]u8{0}, d.fields[0]);
+    }
 }

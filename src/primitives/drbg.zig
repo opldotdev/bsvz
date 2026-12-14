@@ -1,3 +1,9 @@
+//! HMAC-DRBG (NIST SP 800-90A).
+//!
+//! Like any Zig value type, `DRBG` is bitwise copyable; a copy duplicates
+//! the secret state. Do not copy an instance that is in use, and call
+//! `deinit` on every instance to wipe its state.
+
 const std = @import("std");
 const hash = @import("../crypto/hash.zig");
 
@@ -39,12 +45,12 @@ pub const DRBG = struct {
         self.reseed_counter = 0;
     }
 
-    pub fn generate(self: *DRBG, allocator: std.mem.Allocator, length: usize) Error![]u8 {
+    pub fn generate(self: *DRBG, length: usize) Error![]u8 {
         if (self.reseed_counter > 10000) return error.ReseedRequired;
         if (length > 937) return error.RequestTooLarge;
 
-        const out = try allocator.alloc(u8, length);
-        errdefer allocator.free(out);
+        const out = try self.allocator.alloc(u8, length);
+        errdefer self.allocator.free(out);
         var filled: usize = 0;
         while (filled < length) {
             self.v = hash.hmacSha256(self.v[0..], self.k[0..]);
@@ -93,7 +99,12 @@ test "drbg generate length" {
     var entropy = @as([32]u8, @splat(0x01));
     var nonce = @as([16]u8, @splat(0x02));
     var d = try DRBG.init(&entropy, &nonce, std.testing.allocator);
-    const out = try d.generate(std.testing.allocator, 64);
+    defer d.deinit();
+    const out = try d.generate(64);
     defer std.testing.allocator.free(out);
     try std.testing.expectEqual(@as(usize, 64), out.len);
+
+    const again = try d.generate(64);
+    defer std.testing.allocator.free(again);
+    try std.testing.expect(!std.mem.eql(u8, out, again));
 }

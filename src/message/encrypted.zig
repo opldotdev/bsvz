@@ -33,8 +33,8 @@ pub fn encryptAllocWithKeyId(
     const shared = try signing_priv.deriveSharedSecret(recipient_pub);
     const comp = shared.toCompressedSec1();
 
-    const sk1 = symmetric.SymmetricKey.newFromBytes(comp[1..]);
-    const sk2 = symmetric.SymmetricKey.newFromBytes(&sk1.toBytes());
+    const sk1 = try symmetric.SymmetricKey.newFromBytes(comp[1..]);
+    const sk2 = try symmetric.SymmetricKey.newFromBytes(&sk1.toBytes());
 
     const ciphertext = try sk2.encrypt(allocator, message);
     defer allocator.free(ciphertext);
@@ -105,8 +105,8 @@ pub fn decryptAlloc(allocator: std.mem.Allocator, message: []const u8, recipient
     const shared = try signing_pub.deriveSharedSecret(recipient_child_priv);
     const comp = shared.toCompressedSec1();
 
-    const sk1 = symmetric.SymmetricKey.newFromBytes(comp[1..]);
-    const sk2 = symmetric.SymmetricKey.newFromBytes(&sk1.toBytes());
+    const sk1 = symmetric.SymmetricKey.newFromBytes(comp[1..]) catch return error.InvalidCiphertext;
+    const sk2 = symmetric.SymmetricKey.newFromBytes(&sk1.toBytes()) catch return error.InvalidCiphertext;
 
     return sk2.decrypt(allocator, encrypted) catch error.InvalidCiphertext;
 }

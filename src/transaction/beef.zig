@@ -1063,6 +1063,7 @@ test "atomic BEEF clones root transaction safely" {
         .inputs = try allocator.alloc(Input, 1),
         .outputs = try allocator.alloc(Output, 1),
         .lock_time = 0,
+        .owns_buffers = true,
     };
     defer tx.deinit(allocator);
 
@@ -1104,6 +1105,7 @@ test "BEEF v2 hydrates source outputs regardless of transaction order" {
         .inputs = try allocator.alloc(Input, 0),
         .outputs = try allocator.alloc(Output, 1),
         .lock_time = 0,
+        .owns_buffers = true,
     };
     defer parent.deinit(allocator);
     @constCast(parent.outputs)[0] = .{
@@ -1117,6 +1119,7 @@ test "BEEF v2 hydrates source outputs regardless of transaction order" {
         .inputs = try allocator.alloc(Input, 1),
         .outputs = try allocator.alloc(Output, 1),
         .lock_time = 0,
+        .owns_buffers = true,
     };
     defer child.deinit(allocator);
     @constCast(child.inputs)[0] = .{
@@ -1170,6 +1173,7 @@ test "newTransactionFromBeefHex round trips atomic beef hex" {
         .inputs = try allocator.alloc(Input, 0),
         .outputs = try allocator.alloc(Output, 1),
         .lock_time = 0,
+        .owns_buffers = true,
     };
     defer tx.deinit(allocator);
     @constCast(tx.outputs)[0] = .{
@@ -1237,6 +1241,7 @@ test "BEEF validateTransactions resolves proven ancestor chains" {
         .inputs = try allocator.alloc(Input, 0),
         .outputs = try allocator.alloc(Output, 1),
         .lock_time = 0,
+        .owns_buffers = true,
     };
     defer parent.deinit(allocator);
     @constCast(parent.outputs)[0] = .{
@@ -1251,6 +1256,7 @@ test "BEEF validateTransactions resolves proven ancestor chains" {
         .inputs = try allocator.alloc(Input, 1),
         .outputs = try allocator.alloc(Output, 1),
         .lock_time = 0,
+        .owns_buffers = true,
     };
     defer child.deinit(allocator);
     @constCast(child.inputs)[0] = .{
@@ -1314,6 +1320,7 @@ test "BEEF clone preserves hydrated ancestry after original deinit" {
         .inputs = try allocator.alloc(Input, 0),
         .outputs = try allocator.alloc(Output, 1),
         .lock_time = 0,
+        .owns_buffers = true,
     };
     defer parent.deinit(allocator);
     @constCast(parent.outputs)[0] = .{
@@ -1327,6 +1334,7 @@ test "BEEF clone preserves hydrated ancestry after original deinit" {
         .inputs = try allocator.alloc(Input, 1),
         .outputs = try allocator.alloc(Output, 1),
         .lock_time = 0,
+        .owns_buffers = true,
     };
     defer child.deinit(allocator);
     @constCast(child.inputs)[0] = .{
@@ -1381,6 +1389,7 @@ test "BEEF verify checks chain tracker roots" {
         .inputs = try allocator.alloc(Input, 0),
         .outputs = try allocator.alloc(Output, 1),
         .lock_time = 0,
+        .owns_buffers = true,
     };
     defer tx.deinit(allocator);
     @constCast(tx.outputs)[0] = .{
@@ -1472,6 +1481,7 @@ test "atomicBeefFromTransaction includes ancestor transactions" {
         .inputs = try allocator.alloc(Input, 0),
         .outputs = try allocator.alloc(Output, 1),
         .lock_time = 0,
+        .owns_buffers = true,
     };
     defer grandparent.deinit(allocator);
     @constCast(grandparent.outputs)[0] = .{
@@ -1496,6 +1506,7 @@ test "atomicBeefFromTransaction includes ancestor transactions" {
         .inputs = try allocator.alloc(Input, 1),
         .outputs = try allocator.alloc(Output, 1),
         .lock_time = 0,
+        .owns_buffers = true,
     };
     defer parent.deinit(allocator);
     @constCast(parent.inputs)[0] = .{
@@ -1519,6 +1530,7 @@ test "atomicBeefFromTransaction includes ancestor transactions" {
         .inputs = try allocator.alloc(Input, 1),
         .outputs = try allocator.alloc(Output, 1),
         .lock_time = 0,
+        .owns_buffers = true,
     };
     defer child.deinit(allocator);
     @constCast(child.inputs)[0] = .{
@@ -1564,6 +1576,7 @@ test "parseBeef returns the last transaction for legacy BEEF v1" {
         .inputs = try allocator.alloc(Input, 0),
         .outputs = try allocator.alloc(Output, 1),
         .lock_time = 0,
+        .owns_buffers = true,
     };
     defer parent.deinit(allocator);
     @constCast(parent.outputs)[0] = .{
@@ -1577,6 +1590,7 @@ test "parseBeef returns the last transaction for legacy BEEF v1" {
         .inputs = try allocator.alloc(Input, 1),
         .outputs = try allocator.alloc(Output, 1),
         .lock_time = 0,
+        .owns_buffers = true,
     };
     defer child.deinit(allocator);
     @constCast(child.inputs)[0] = .{
@@ -1648,6 +1662,7 @@ test "newBeefFromBytes rejects duplicate transaction entries" {
         .inputs = try allocator.alloc(Input, 0),
         .outputs = try allocator.alloc(Output, 1),
         .lock_time = 0,
+        .owns_buffers = true,
     };
     defer tx.deinit(allocator);
     @constCast(tx.outputs)[0] = .{
@@ -1681,6 +1696,7 @@ test "newBeefFromBytes rejects trailing bytes" {
         .inputs = try allocator.alloc(Input, 0),
         .outputs = try allocator.alloc(Output, 1),
         .lock_time = 0,
+        .owns_buffers = true,
     };
     defer tx.deinit(allocator);
     @constCast(tx.outputs)[0] = .{
@@ -1749,6 +1765,7 @@ test "newTransactionFromBeef reads BEEF v2 raw transactions" {
         .inputs = try allocator.alloc(Input, 0),
         .outputs = try allocator.alloc(Output, 1),
         .lock_time = 0,
+        .owns_buffers = true,
     };
     defer tx.deinit(allocator);
     @constCast(tx.outputs)[0] = .{ .satoshis = 7, .locking_script = .{ .bytes = &[_]u8{0x51} } };
@@ -1778,6 +1795,7 @@ test "atomicBeefFromTransaction rejects unresolved ancestry by default" {
         .inputs = try allocator.alloc(Input, 1),
         .outputs = try allocator.alloc(Output, 0),
         .lock_time = 0,
+        .owns_buffers = true,
     };
     defer tx.deinit(allocator);
     @constCast(tx.inputs)[0] = .{
@@ -1803,6 +1821,7 @@ test "BEEF v1 serializes ancestors first and round trips" {
         .inputs = try allocator.alloc(Input, 0),
         .outputs = try allocator.alloc(Output, 1),
         .lock_time = 0,
+        .owns_buffers = true,
     };
     defer parent.deinit(allocator);
     @constCast(parent.outputs)[0] = .{ .satoshis = 10, .locking_script = .{ .bytes = &[_]u8{0x51} } };
@@ -1813,6 +1832,7 @@ test "BEEF v1 serializes ancestors first and round trips" {
         .inputs = try allocator.alloc(Input, 1),
         .outputs = try allocator.alloc(Output, 1),
         .lock_time = 0,
+        .owns_buffers = true,
     };
     defer child.deinit(allocator);
     @constCast(child.inputs)[0] = .{

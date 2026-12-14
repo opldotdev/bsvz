@@ -4,19 +4,17 @@ const aesgcm = @import("aesgcm.zig");
 
 pub const Error = error{
     InvalidCiphertext,
+    InvalidKeyLength,
 };
 
 pub const SymmetricKey = struct {
     key: [32]u8,
 
-    pub fn newFromBytes(bytes: []const u8) SymmetricKey {
-        var out = @as([32]u8, @splat(0));
-        if (bytes.len >= 32) {
-            @memcpy(&out, bytes[bytes.len - 32 ..]);
-        } else {
-            @memcpy(out[32 - bytes.len ..], bytes);
-        }
-        return .{ .key = out };
+    /// Exactly 32 bytes are required: shorter input used to be zero-padded
+    /// and longer input truncated, silently weakening the key.
+    pub fn newFromBytes(bytes: []const u8) Error!SymmetricKey {
+        if (bytes.len != 32) return error.InvalidKeyLength;
+        return .{ .key = bytes[0..32].* };
     }
 
     pub fn newFromRandom() util.RandomError!SymmetricKey {
@@ -31,7 +29,7 @@ pub const SymmetricKey = struct {
         if (out_len > buf.len) return error.InvalidCiphertext;
         const out = buf[0..out_len];
         std.base64.standard.Decoder.decode(out, text) catch return error.InvalidCiphertext;
-        return newFromBytes(out);
+        return try newFromBytes(out);
     }
 
     pub fn toBytes(self: SymmetricKey) [32]u8 {
@@ -79,4 +77,13 @@ test "symmetric key encrypt/decrypt roundtrip" {
     const dec = try key.decrypt(allocator, enc);
     defer allocator.free(dec);
     try std.testing.expectEqualSlices(u8, msg, dec);
+}
+
+test "symmetric key requires exactly 32 bytes" {
+    var long: [33]u8 = @splat(0);
+    try std.testing.expectError(error.InvalidKeyLength, SymmetricKey.newFromBytes(&[_]u8{ 1, 2, 3 }));
+    try std.testing.expectError(error.InvalidKeyLength, SymmetricKey.newFromBytes(&long));
+
+    const key = try SymmetricKey.newFromBytes(&(@as([32]u8, @splat(7))));
+    try std.testing.expectEqual(@as([32]u8, @splat(7)), key.toBytes());
 }

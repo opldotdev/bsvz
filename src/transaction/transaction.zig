@@ -15,6 +15,22 @@ pub const Transaction = struct {
     merkle_path: ?@import("../spv/merkle_path.zig").MerklePath = null,
     /// When true, `deinit` frees `merkle_path` inner allocations.
     owns_merkle_path: bool = false,
+    /// True when `inputs`/`outputs` were allocated by the library and are
+    /// released by `deinit`. Struct literals with borrowed slices (for
+    /// example `&[_]Input{...}`) must leave this false, which is the safe
+    /// default: `deinit` then only releases owned scripts and merkle paths.
+    owns_buffers: bool = false,
+
+    /// Build a transaction that borrows `inputs`/`outputs`; `deinit` will
+    /// not free them.
+    pub fn initBorrowed(inputs: []const Input, outputs: []const Output) Transaction {
+        return .{
+            .version = 1,
+            .inputs = inputs,
+            .outputs = outputs,
+            .lock_time = 0,
+        };
+    }
 
     pub fn serializedLen(self: *const Transaction) usize {
         var len: usize = 4;
@@ -125,6 +141,7 @@ pub const Transaction = struct {
                         .inputs = empty_inputs,
                         .outputs = empty_outputs,
                         .lock_time = @byteSwap(lock_bytes),
+                        .owns_buffers = true,
                     };
                 }
             } else {
@@ -227,6 +244,7 @@ pub const Transaction = struct {
             .inputs = inputs,
             .outputs = outputs,
             .lock_time = lock_time,
+            .owns_buffers = true,
         };
     }
 
@@ -237,6 +255,7 @@ pub const Transaction = struct {
                 mut.deinit(allocator);
             }
         }
+        if (!self.owns_buffers) return;
         for (self.inputs) |input| {
             var mut = input;
             mut.deinit(allocator);
@@ -257,6 +276,7 @@ pub const Transaction = struct {
             .lock_time = self.lock_time,
             .merkle_path = self.merkle_path,
             .owns_merkle_path = false,
+            .owns_buffers = true,
         };
     }
 
@@ -476,6 +496,7 @@ test "transaction serializes, parses, and hashes canonically" {
             },
         }),
         .lock_time = 99,
+        .owns_buffers = true,
     };
 
     const serialized = try tx.serialize(allocator);
@@ -654,6 +675,7 @@ test "transaction clones detach non-owning ancestry pointers" {
         .inputs = try allocator.alloc(Input, 0),
         .outputs = try allocator.alloc(Output, 1),
         .lock_time = 0,
+        .owns_buffers = true,
     };
     defer parent.deinit(allocator);
     @constCast(parent.outputs)[0] = .{
@@ -667,6 +689,7 @@ test "transaction clones detach non-owning ancestry pointers" {
         .inputs = try allocator.alloc(Input, 1),
         .outputs = try allocator.alloc(Output, 1),
         .lock_time = 0,
+        .owns_buffers = true,
     };
     defer tx.deinit(allocator);
     @constCast(tx.inputs)[0] = .{
@@ -703,6 +726,7 @@ test "transaction convenience wrappers expose coinbase and fee helpers" {
         .inputs = inputs,
         .outputs = outputs,
         .lock_time = 0,
+        .owns_buffers = true,
     };
     defer tx.deinit(allocator);
 
@@ -750,4 +774,18 @@ test "transaction parse rejects non-canonical varints" {
     );
     defer allocator.free(raw);
     try std.testing.expectError(error.NonCanonical, Transaction.parse(allocator, raw));
+}
+
+test "deinit on a borrowed transaction does not free caller buffers" {
+    const allocator = std.testing.allocator;
+
+    const inputs = [_]Input{.{
+        .previous_outpoint = .{ .txid = .zero(), .index = 0 },
+        .unlocking_script = .{ .bytes = "" },
+        .sequence = 0,
+    }};
+    const outputs = [_]Output{.{ .satoshis = 0, .locking_script = .{ .bytes = "" } }};
+
+    const tx = Transaction.initBorrowed(&inputs, &outputs);
+    tx.deinit(allocator); // must be a no-op for borrowed buffers
 }

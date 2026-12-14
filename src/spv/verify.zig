@@ -156,6 +156,7 @@ test "verify accepts merkle path with gullible tracker" {
         .inputs = &.{},
         .outputs = &.{},
         .lock_time = 0,
+        .owns_buffers = true,
     };
     const txid = try tx.txid(allocator);
 
@@ -183,6 +184,7 @@ test "verify walks non-owning source transaction ancestry" {
         .inputs = try allocator.alloc(txmod.Input, 0),
         .outputs = try allocator.alloc(txmod.Output, 1),
         .lock_time = 0,
+        .owns_buffers = true,
     };
     defer parent.deinit(allocator);
     @constCast(parent.outputs)[0] = .{
@@ -207,6 +209,7 @@ test "verify walks non-owning source transaction ancestry" {
         .inputs = try allocator.alloc(txmod.Input, 1),
         .outputs = try allocator.alloc(txmod.Output, 1),
         .lock_time = 0,
+        .owns_buffers = true,
     };
     defer child.deinit(allocator);
     @constCast(child.inputs)[0] = .{
@@ -234,6 +237,7 @@ test "verifyBeef walks ancestor transactions from root txid" {
         .inputs = try allocator.alloc(txmod.Input, 0),
         .outputs = try allocator.alloc(txmod.Output, 1),
         .lock_time = 0,
+        .owns_buffers = true,
     };
     defer parent.deinit(allocator);
     @constCast(parent.outputs)[0] = .{
@@ -247,6 +251,7 @@ test "verifyBeef walks ancestor transactions from root txid" {
         .inputs = try allocator.alloc(txmod.Input, 1),
         .outputs = try allocator.alloc(txmod.Output, 1),
         .lock_time = 0,
+        .owns_buffers = true,
     };
     defer child.deinit(allocator);
     @constCast(child.inputs)[0] = .{
@@ -334,6 +339,7 @@ test "verify fee model paid vs required" {
         .inputs = inputs,
         .outputs = outputs,
         .lock_time = 0,
+        .owns_buffers = true,
     };
     defer tx.deinit(allocator);
 

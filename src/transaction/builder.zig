@@ -244,6 +244,7 @@ pub const Builder = struct {
             .inputs = built_inputs,
             .outputs = built_outputs,
             .lock_time = self.lock_time,
+            .owns_buffers = true,
         };
     }
 
