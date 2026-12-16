@@ -2,7 +2,7 @@
 
 ## Building and testing
 
-Requirements: Zig `0.17.0` or newer.
+Requirements: Zig `0.16.0` or newer (CI verifies 0.16.0 and 0.17.0).
 
 ```bash
 zig build                 # libraries (bsvz, bsvz_c) + benchmark binary
@@ -41,7 +41,9 @@ backend does not emit the sancov instrumentation the fuzzer needs
 
 ## Code style
 
-- Format Zig sources with `zig fmt`. CI checks changed files.
+- Format Zig sources with `zig fmt` from **Zig 0.16.0**. The 0.17 formatter
+  rewrites `@intFromEnum`/`@enumFromInt` into builtins that do not exist in
+  0.16, so do not run it on this repository.
 - Keep public APIs documented with `///` and modules with `//!`.
 - Memory ownership is explicit: functions that allocate take an allocator and
   document who frees the result.

@@ -11,11 +11,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        zig: ["0.17.0"]
+        zig: ["0.16.0", "0.17.0"]
     steps:
       - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
       - uses: mlugg/setup-zig@v2
         with:
           version: ${{ matrix.zig }}
@@ -29,24 +27,6 @@ jobs:
         run: zig build test -Doptimize=ReleaseFast --summary all
       - name: Compile examples
         run: zig build examples --summary all
-      - name: Format check (changed Zig files)
-        run: |
-          if [ -n "${{ github.event.pull_request.base.sha }}" ]; then
-            base=$(git merge-base "${{ github.event.pull_request.base.sha }}" HEAD)
-          else
-            base="${{ github.event.before }}"
-          fi
-          if [ -z "$base" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
-            echo "no base commit available; skipping format check"
-            exit 0
-          fi
-          files=$(git diff --name-only --diff-filter=ACMR "$base" HEAD -- '*.zig' || true)
-          if [ -n "$files" ]; then
-            echo "$files"
-            zig fmt --check $files
-          else
-            echo "no changed Zig files"
-          fi
 
   # Bounded fuzzing of the parsers/interpreter (tests/fuzz.zig). The fuzz
   # artifact uses the LLVM backend: the self-hosted x86_64 backend emits no

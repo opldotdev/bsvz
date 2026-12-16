@@ -144,7 +144,7 @@ test "interpreter verifyDetailed exposes structured false results" {
             .{
                 .satoshis = 1,
                 .locking_script = Script.init(&[_]u8{
-                    @backingInt(@import("opcode.zig").Opcode.OP_0),
+                    @intFromEnum(@import("opcode.zig").Opcode.OP_0),
                 }),
             },
         },
@@ -184,7 +184,7 @@ test "interpreter verifyOutcome exposes compact false results" {
             .{
                 .satoshis = 1,
                 .locking_script = Script.init(&[_]u8{
-                    @backingInt(@import("opcode.zig").Opcode.OP_0),
+                    @intFromEnum(@import("opcode.zig").Opcode.OP_0),
                 }),
             },
         },
@@ -219,7 +219,7 @@ test "interpreter verifyPrevoutDetailed exposes structured false results" {
             .{
                 .satoshis = 1,
                 .locking_script = Script.init(&[_]u8{
-                    @backingInt(@import("opcode.zig").Opcode.OP_0),
+                    @intFromEnum(@import("opcode.zig").Opcode.OP_0),
                 }),
             },
         },
@@ -258,7 +258,7 @@ test "interpreter verifyPrevoutOutcome exposes compact false results" {
             .{
                 .satoshis = 1,
                 .locking_script = Script.init(&[_]u8{
-                    @backingInt(@import("opcode.zig").Opcode.OP_0),
+                    @intFromEnum(@import("opcode.zig").Opcode.OP_0),
                 }),
             },
         },
@@ -279,12 +279,12 @@ test "interpreter verifyPrevout can explicitly execute legacy P2SH redeem script
     const hash = @import("../crypto/hash.zig");
     const Opcode = @import("opcode.zig").Opcode;
 
-    const redeem_script_bytes = [_]u8{@backingInt(Opcode.OP_0)};
+    const redeem_script_bytes = [_]u8{@intFromEnum(Opcode.OP_0)};
     const redeem_hash = hash.hash160(&redeem_script_bytes);
     const p2sh_locking_script = [_]u8{
-        @backingInt(Opcode.OP_HASH160),
+        @intFromEnum(Opcode.OP_HASH160),
         0x14,
-    } ++ redeem_hash.bytes ++ [_]u8{@backingInt(Opcode.OP_EQUAL)};
+    } ++ redeem_hash.bytes ++ [_]u8{@intFromEnum(Opcode.OP_EQUAL)};
     const unlocking_script_bytes = [_]u8{ 0x01, 0x00 };
 
     var tx = Transaction{
@@ -302,7 +302,7 @@ test "interpreter verifyPrevout can explicitly execute legacy P2SH redeem script
         .outputs = &[_]Output{
             .{
                 .satoshis = 1,
-                .locking_script = Script.init(&[_]u8{@backingInt(Opcode.OP_1)}),
+                .locking_script = Script.init(&[_]u8{@intFromEnum(Opcode.OP_1)}),
             },
         },
         .lock_time = 0,

@@ -467,7 +467,7 @@ fn stripCodeSeparators(allocator: std.mem.Allocator, script_bytes: []const u8) !
             continue;
         }
 
-        if (byte == @backingInt(@import("../script/opcode.zig").Opcode.OP_PUSHDATA1)) {
+        if (byte == @intFromEnum(@import("../script/opcode.zig").Opcode.OP_PUSHDATA1)) {
             if (1 > script_bytes.len - cursor) return error.EndOfStream;
             const len = script_bytes[cursor];
             if (len > script_bytes.len - cursor - 1) return error.EndOfStream;
@@ -478,7 +478,7 @@ fn stripCodeSeparators(allocator: std.mem.Allocator, script_bytes: []const u8) !
             continue;
         }
 
-        if (byte == @backingInt(@import("../script/opcode.zig").Opcode.OP_PUSHDATA2)) {
+        if (byte == @intFromEnum(@import("../script/opcode.zig").Opcode.OP_PUSHDATA2)) {
             if (2 > script_bytes.len - cursor) return error.EndOfStream;
             const len = std.mem.readInt(u16, script_bytes[cursor..][0..2], .little);
             if (len > script_bytes.len - cursor - 2) return error.EndOfStream;
@@ -489,7 +489,7 @@ fn stripCodeSeparators(allocator: std.mem.Allocator, script_bytes: []const u8) !
             continue;
         }
 
-        if (byte == @backingInt(@import("../script/opcode.zig").Opcode.OP_PUSHDATA4)) {
+        if (byte == @intFromEnum(@import("../script/opcode.zig").Opcode.OP_PUSHDATA4)) {
             if (4 > script_bytes.len - cursor) return error.EndOfStream;
             const len = std.mem.readInt(u32, script_bytes[cursor..][0..4], .little);
             if (len > script_bytes.len - cursor - 4) return error.EndOfStream;
@@ -500,7 +500,7 @@ fn stripCodeSeparators(allocator: std.mem.Allocator, script_bytes: []const u8) !
             continue;
         }
 
-        if (byte != @backingInt(@import("../script/opcode.zig").Opcode.OP_CODESEPARATOR)) {
+        if (byte != @intFromEnum(@import("../script/opcode.zig").Opcode.OP_CODESEPARATOR)) {
             try out.append(allocator, byte);
         }
     }

@@ -46,8 +46,8 @@ pub fn isP2SH(script: Script) bool {
 /// go-sdk `(*Script).IsData`.
 pub fn isData(script: Script) bool {
     const b = script.bytes;
-    return (b.len > 0 and b[0] == @backingInt(Opcode.OP_RETURN)) or
-        (b.len > 1 and b[0] == @backingInt(Opcode.OP_0) and b[1] == @backingInt(Opcode.OP_RETURN));
+    return (b.len > 0 and b[0] == @intFromEnum(Opcode.OP_RETURN)) or
+        (b.len > 1 and b[0] == @intFromEnum(Opcode.OP_0) and b[1] == @intFromEnum(Opcode.OP_RETURN));
 }
 
 /// go-sdk `(*Script).IsP2PK` (DecodeScript-based).

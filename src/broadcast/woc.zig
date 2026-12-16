@@ -63,7 +63,7 @@ pub const WhatsOnChain = struct {
         defer allocator.free(post.body);
 
         if (post.status != .ok) {
-            const code = try std.fmt.allocPrint(allocator, "{d}", .{@backingInt(post.status)});
+            const code = try std.fmt.allocPrint(allocator, "{d}", .{@intFromEnum(post.status)});
             errdefer allocator.free(code);
             const desc = try allocator.dupe(u8, post.body);
             return .{ .err = .{ .code = code, .description = desc } };

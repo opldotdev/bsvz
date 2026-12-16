@@ -28,7 +28,7 @@ pub fn appendPushData(
 pub fn scriptHexForOps(allocator: std.mem.Allocator, ops: []const bsvz.script.opcode.Opcode) ![]u8 {
     var bytes: std.ArrayListUnmanaged(u8) = .empty;
     defer bytes.deinit(allocator);
-    for (ops) |op| try bytes.append(allocator, @backingInt(op));
+    for (ops) |op| try bytes.append(allocator, @intFromEnum(op));
     return scriptHexFromBytes(allocator, bytes.items);
 }
 
@@ -67,8 +67,8 @@ pub fn buildSyntheticCheckmultisigNotHexes(
     try locking_bytes.appendSlice(allocator, &[_]u8{
         0x01,
         0x14,
-        @backingInt(bsvz.script.opcode.Opcode.OP_CHECKMULTISIG),
-        @backingInt(bsvz.script.opcode.Opcode.OP_NOT),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_CHECKMULTISIG),
+        @intFromEnum(bsvz.script.opcode.Opcode.OP_NOT),
     });
 
     return .{
