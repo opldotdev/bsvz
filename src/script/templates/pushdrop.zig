@@ -1,5 +1,9 @@
 //! go-sdk `transaction/template/pushdrop.Decode` + ts-sdk `PushDrop` — lock-before pattern:
 //! `[pubkey push, OP_CHECKSIG, field pushes..., OP_DROP|OP_2DROP...]`.
+//!
+//! Decoding reads the fields up to the first OP_DROP or OP_2DROP and examines nothing after it, as both
+//! references do (go-sdk `pushdrop.Decode`, ts-sdk `PushDrop.decode`): neither the number of drops nor
+//! what follows them (for example a 1Sat inscription envelope) is checked.
 const std = @import("std");
 const opcode = @import("../opcode.zig").Opcode;
 const parser = @import("../parser.zig");
@@ -90,23 +94,6 @@ fn fieldFromChunk(a: std.mem.Allocator, ch: @import("../chunk.zig").ScriptChunk)
     }
 }
 
-fn verifyDropSuffix(chunks: []const @import("../chunk.zig").ScriptChunk, start: usize, field_count: usize) bool {
-    var i = start;
-    var n = field_count;
-    while (n > 1) {
-        if (i >= chunks.len) return false;
-        if (chunks[i] != .opcode or chunks[i].opcode != .OP_2DROP) return false;
-        i += 1;
-        n -= 2;
-    }
-    if (n != 0) {
-        if (i >= chunks.len) return false;
-        if (chunks[i] != .opcode or chunks[i].opcode != .OP_DROP) return false;
-        i += 1;
-    }
-    return i == chunks.len;
-}
-
 fn freeDecodedFields(allocator: std.mem.Allocator, fields: *std.ArrayList([]const u8)) void {
     for (fields.items) |field| allocator.free(field);
     fields.deinit(allocator);
@@ -136,11 +123,6 @@ pub fn decodeLockBefore(allocator: std.mem.Allocator, script: Script) !?Data {
         };
         try fields.append(allocator, field);
         i += 1;
-    }
-
-    if (!verifyDropSuffix(chunks, i, fields.items.len)) {
-        freeDecodedFields(allocator, &fields);
-        return null;
     }
 
     const owned = try fields.toOwnedSlice(allocator);
@@ -186,20 +168,42 @@ test "pushdrop small-int field roundtrip" {
     try std.testing.expectEqualSlices(u8, &[_]u8{1}, d.fields[0]);
 }
 
-test "pushdrop rejects bad drop suffix and trailing junk" {
+test "pushdrop reads the fields up to the first drop and nothing after it (go-sdk, ts-sdk)" {
     const allocator = std.testing.allocator;
     const crypto = @import("../../crypto/secp256k1.zig");
     const sk = [_]u8{0x01} ++ @as([31]u8, @splat(0));
     const pk = try (try crypto.PrivateKey.fromBytes(sk)).publicKey();
+    const three: []const []const u8 = &.{ "one", "two", "three" };
 
-    var wrong = try encodeLockBefore(allocator, &pk.bytes, &[_][]const u8{ "one", "two", "three" });
+    // Drops that do not match the field count: the references stop at the first drop and do not count them.
+    var wrong = try encodeLockBefore(allocator, &pk.bytes, three);
     defer allocator.free(wrong);
     wrong[wrong.len - 1] = @intFromEnum(opcode.OP_2DROP);
-    try std.testing.expectEqual(@as(?Data, null), try decodeLockBefore(allocator, Script.init(wrong)));
+    var d1 = (try decodeLockBefore(allocator, Script.init(wrong))) orelse return error.DecodeFailed;
+    defer deinitDecoded(allocator, &d1);
+    try std.testing.expectEqual(@as(usize, 3), d1.fields.len);
+    for (three, d1.fields) |x, y| try std.testing.expectEqualSlices(u8, x, y);
 
+    // An opcode after the drops.
     var junk = try encodeLockBefore(allocator, &pk.bytes, &[_][]const u8{"field"});
     junk = try allocator.realloc(junk, junk.len + 1);
     defer allocator.free(junk);
     junk[junk.len - 1] = @intFromEnum(opcode.OP_1);
-    try std.testing.expectEqual(@as(?Data, null), try decodeLockBefore(allocator, Script.init(junk)));
+    var d2 = (try decodeLockBefore(allocator, Script.init(junk))) orelse return error.DecodeFailed;
+    defer deinitDecoded(allocator, &d2);
+    try std.testing.expectEqual(@as(usize, 1), d2.fields.len);
+    try std.testing.expectEqualSlices(u8, "field", d2.fields[0]);
+
+    // A 1Sat inscription envelope after the drops:
+    // OP_FALSE OP_IF "ord" OP_1 "text/plain" OP_0 "hi" OP_ENDIF.
+    const base = try encodeLockBefore(allocator, &pk.bytes, three);
+    defer allocator.free(base);
+    const envelope = [_]u8{ 0x00, 0x63, 0x03, 'o', 'r', 'd', 0x51, 0x0a } ++ "text/plain".* ++ [_]u8{ 0x00, 0x02, 'h', 'i', 0x68 };
+    const inscribed = try std.mem.concat(allocator, u8, &.{ base, &envelope });
+    defer allocator.free(inscribed);
+    var d3 = (try decodeLockBefore(allocator, Script.init(inscribed))) orelse return error.DecodeFailed;
+    defer deinitDecoded(allocator, &d3);
+    try std.testing.expectEqual(@as(usize, 3), d3.fields.len);
+    for (three, d3.fields) |x, y| try std.testing.expectEqualSlices(u8, x, y);
+    try std.testing.expectEqualSlices(u8, &pk.bytes, &d3.locking_pubkey.bytes);
 }
